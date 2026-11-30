@@ -3,9 +3,6 @@
 // - CPUがカーネルモードへ移って飛ぶ先の関数(以下，ハンドラ)．システムコールハンドラ・割り込みハンドラ・例外ハンドラの3つ
 // - ハンドラの番地と割り込み周期をCPUへ設定する処理
 // - プロセスを終わらせた例外の原因を出力する処理
-// システムコールハンドラと割り込みハンドラは，プロセスのレジスタをプロセステーブルへ退避し，プロセスへ戻るときに復元する
-// プロセスへ入る前と，CPUがハンドラへ飛んだ後は，SPをカーネルモードのスタック(カーネル用の範囲の末尾から下へ伸びる)に置く．
-// 子を起動するシステムコールでは，親のシステムコールを処理している途中のカーネルモードのスタックの上に，子を実行する関数のフレームを積む．子が終わるとそこへ戻り，親のシステムコールの処理を続ける
 // 次の関数は，フレームの大きさが0になるよう，引数・ローカル変数を持たず，値はグローバル変数に置く
 // - SPを書き換える関数(フレームを持つと，書き換えた後のSPを基準にフレームを読み書きしてしまうため)
 // - ハンドラへ飛んだ時点のレジスタを扱う関数(フレームを確保する命令が，レジスタを書き換えるため)
@@ -114,6 +111,7 @@ static void exec_restore_context(int process) {
     // 領域を設定する
     UBASE = process_table[process].base;
     USIZE = process_table[process].size;
+
     // SPと，再開する命令のPCを写す
     exec_user_sp = process_table[process].sp;
     KRET = process_table[process].pc;
@@ -194,6 +192,7 @@ static void exec_resume(void) {
 static int exec_enter(void) {
     // システムコールハンドラ・例外ハンドラが呼び出し元へ戻れるよう，戻り先を指すSPを，カーネルモードのSPとして書き込む
     exec_kernel_sp = SP;
+
     // レジスタを復元し，KRETの命令(領域の先頭の命令)へユーザーモードで移る
     exec_resume();
 }
@@ -242,6 +241,7 @@ static void exec_interrupt_entry(void) {
 static void exec_exception_entry(void) {
     // SPをカーネルモードのSPへ切り替える
     SP = exec_kernel_sp;
+
     // 例外の原因と，例外を起こした命令のPCを控える
     exec_exception_cause = (int)ECAUSE;
     exec_exception_pc = KRET;
@@ -301,8 +301,10 @@ static void exec_run(int process, char *line, struct ExecResult *result) {
 
     // コマンド名と引数を領域の末尾に置き，実行ファイルへ入るときのSPを決める
     exec_user_sp = exec_place_args(line);
+
     // 実行ファイルへ入り，システムコールハンドラか例外ハンドラから戻ってきた値を終了状態とする
     result->exit_status = exec_enter();
+
     // 例外の原因とPCを写し，次に終わるプロセスの終わり方を見分けられるよう，例外の原因を例外で終わっていないことを表す番号へ戻す
     result->exception_cause = exec_exception_cause;
     result->exception_pc = exec_exception_pc;
