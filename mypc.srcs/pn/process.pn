@@ -150,7 +150,7 @@ int process_create(unsigned int code_size, unsigned int reserve_size, unsigned i
     process_table[index].base = base;
     process_table[index].size = size;
 
-    // 退避用の値を，先頭の命令から実行を始める値にする(レジスタはすべて0とし，SPは実行ファイルへ入るときに決める)
+    // 退避用の値を，先頭の命令から実行を始める値にする(レジスタはすべて0とする．SPとカーネルモードのSPは，実行ファイルへ入るときに決める)
     process_table[index].sp = 0;
     process_table[index].pc = 0;
     for (int i = 0; i < PROCESS_REGISTER_COUNT; i++) {

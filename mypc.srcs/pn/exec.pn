@@ -6,8 +6,10 @@
 // システムコールハンドラと割り込みハンドラは，プロセスのレジスタをプロセステーブルへ退避し，プロセスへ戻るときに復元する
 // プロセスへ入る前と，CPUがハンドラへ飛んだ後は，SPをカーネルモードのスタック(カーネル用の範囲の末尾から下へ伸びる)に置く．
 // 子を起動するシステムコールでは，親のシステムコールを処理している途中のカーネルモードのスタックの上に，子を実行する関数のフレームを積む．子が終わるとそこへ戻り，親のシステムコールの処理を続ける
-// SPを書き換える関数と，ハンドラへ飛んだ時点のレジスタを扱う関数は，フレームの大きさが0になるよう，引数・ローカル変数を持たず，値はグローバル変数に置く
-// (フレームを持つ関数は，書き換えた後のSPを基準にフレームを読み書きしてしまい，フレームを確保する命令がレジスタを書き換えるため)
+// 次の関数は，フレームの大きさが0になるよう，引数・ローカル変数を持たず，値はグローバル変数に置く
+// - SPを書き換える関数(フレームを持つと，書き換えた後のSPを基準にフレームを読み書きしてしまうため)
+// - ハンドラへ飛んだ時点のレジスタを扱う関数(フレームを確保する命令が，レジスタを書き換えるため)
+// - 実行ファイルへ入る関数(カーネルモードのSPとして書き込むSPが，この関数の戻り先を指すようにするため)
 #pragma once
 #include "args.pn"
 #include "console.pn"
@@ -29,11 +31,11 @@ struct ExecResult {
     unsigned int exception_pc;  // 例外を起こした命令のPC(例外で終わった場合だけ意味を持つ)
 };
 
-// 実行中のプロセスのレジスタの退避用
+// 実行中のプロセスの退避用の変数(asm文にはコンパイル時に決まる番地しか書けないため，プロセステーブルの要素との間は，固定の番地のこの変数を経て写す)
 static unsigned int exec_user_sp;                                 // SP(領域の中の番地)
 static unsigned int exec_user_registers[PROCESS_REGISTER_COUNT];  // r0〜r15・RSI・RAX
+static unsigned int exec_kernel_sp;                               // このプロセスが終わったときに戻るカーネルモードのSP(実行ファイルへ入る関数の戻り先を指す)
 
-static unsigned int exec_kernel_sp;                // 実行中のプロセスへ入るときに控えておく，カーネルモードのSP．実行ファイルへ入る関数の戻り先を指す
 static int exec_exit_status;                       // プロセスが終了のシステムコールで伝えた終了状態
 static int exec_exception_cause = EXCEPTION_NONE;  // プロセスを終わらせた例外の原因の番号(例外で終わったプロセスの終わり方を，子を実行する関数が受け取るまでの間だけ0以外)
 static unsigned int exec_exception_pc;             // プロセスを終わらせた例外を起こした命令のPC(例外で終わった場合だけ意味を持つ)
@@ -90,7 +92,7 @@ static unsigned int exec_place_args(char *line) {
     return sp;
 }
 
-// 退避したレジスタと，再開する命令のPC(KRET)・カーネルモードのSPを，プロセステーブルの要素へ写す
+// 退避用の変数の値と，再開する命令のPC(KRET)を，プロセステーブルの要素へ写す
 // process: 写す先の要素のプロセステーブルでの位置
 static void exec_save_context(int process) {
     // SPと，再開する命令のPCを写す
@@ -106,27 +108,27 @@ static void exec_save_context(int process) {
     process_table[process].kernel_sp = exec_kernel_sp;
 }
 
-// プロセステーブルの要素から，領域(UBASE・USIZE)と再開する命令のPC(KRET)をCPUへ戻し，レジスタとカーネルモードのSPを退避用の変数へ戻す
-// process: 戻す元の要素のプロセステーブルでの位置
+// プロセステーブルの要素から，領域をUBASE・USIZEへ，再開する命令のPCをKRETへ，それ以外を退避用の変数へ写す
+// process: 写す元の要素のプロセステーブルでの位置
 static void exec_restore_context(int process) {
     // 領域を設定する
     UBASE = process_table[process].base;
     USIZE = process_table[process].size;
-    // 再開する命令のPCと，SPを戻す
-    KRET = process_table[process].pc;
+    // SPと，再開する命令のPCを写す
     exec_user_sp = process_table[process].sp;
+    KRET = process_table[process].pc;
 
-    // r0〜r15・RSI・RAXを，並びの順に戻す
+    // r0〜r15・RSI・RAXを，並びの順に写す
     for (int i = 0; i < PROCESS_REGISTER_COUNT; i++) {
         exec_user_registers[i] = process_table[process].registers[i];
     }
 
-    // 終わったときに戻るカーネルモードのSPを戻す
+    // 終わったときに戻るカーネルモードのSPを写す
     exec_kernel_sp = process_table[process].kernel_sp;
 }
 
 // r0〜r15・RSI・RAXを退避用の変数へ書き込む(フレームの大きさは0)
-// ハンドラが，SPをカーネルモードのスタックへ切り替えた直後に，asm文のcallで呼ぶ
+// SPがカーネルモードのスタックを指し，r0〜r15・RSI・RAXがハンドラへ飛んだ時点のままのときに，asm文のcallで呼ぶ
 static void exec_save_registers(void) {
     // 各レジスタを，並びの位置へ書き込む
     asm("wm fh r0 r0 %0\n"    // r0
@@ -155,6 +157,7 @@ static void exec_save_registers(void) {
 }
 
 // 退避用の変数からSPとr0〜r15・RSI・RAXを復元し，KRETの命令からユーザーモードで実行する(フレームの大きさは0．呼び出し元へは戻らない)
+// SPがカーネルモードのスタックを指すときに呼ぶ
 static void exec_resume(void) {
     // 各レジスタを並びの位置から読み込み，最後にSPを読み込んでユーザーモードへ移る(SPを読み込んだ後は，SPを使う命令を置かない)
     asm("rm fh r0 r0 %0\n"    // r0
@@ -185,11 +188,11 @@ static void exec_resume(void) {
 }
 
 // 実行ファイルへ入り，領域の先頭の命令からユーザーモードで実行する(フレームの大きさは0)
-// この関数の呼び出し元へは，次のどちらかの場合に，システムコールハンドラか例外ハンドラがSPを戻してから直接戻る．このため，どちらの場合もこの関数の末尾の命令は実行されない
+// この関数の呼び出し元へは，次のどちらかの場合に，システムコールハンドラか例外ハンドラがSPをカーネルモードのSPへ切り替えてから直接戻る．このため，どちらの場合もこの関数の末尾の命令は実行されない
 // - 実行ファイルが終了のシステムコールを実行した場合: システムコールハンドラが，終了状態を返して戻る
 // - 実行ファイルが例外を起こした場合: 例外ハンドラが，例外の原因とPCを控えて戻る(戻り値は不定)
 static int exec_enter(void) {
-    // システムコールハンドラ・例外ハンドラが呼び出し元へ戻れるよう，戻り先を指すSPを控える
+    // システムコールハンドラ・例外ハンドラが呼び出し元へ戻れるよう，戻り先を指すSPを，カーネルモードのSPとして書き込む
     exec_kernel_sp = SP;
     // レジスタを復元し，KRETの命令(領域の先頭の命令)へユーザーモードで移る
     exec_resume();
@@ -204,15 +207,15 @@ static int exec_syscall_entry(void) {
         "call %2"            // r0〜r15・RSI・RAXを退避する
         : : "i"(&exec_user_sp), "i"(&exec_kernel_sp), "i"(exec_save_registers));
 
-    // 退避したレジスタを，実行中のプロセスの要素へ写す(子を起動すると退避用の変数が子の値に変わるため)
+    // 退避用の変数の値を，実行中のプロセスの要素へ写す(子を起動すると退避用の変数が子の値に変わるため)
     exec_save_context(process_current);
 
-    // 機能を実行する．終了を求められていれば，SPを実行ファイルへ入るときに控えた値へ戻した状態のまま，実行ファイルへ入る関数の呼び出し元へ戻る
+    // 機能を実行する．終了を求められていれば，SPをカーネルモードのSPへ切り替えた状態のまま，実行ファイルへ入る関数の呼び出し元へ戻る
     if (syscall_handle(exec_user_sp, &exec_exit_status)) {
         return exec_exit_status;
     }
 
-    // レジスタを復元し，システムコールの命令の次の命令へユーザーモードで戻る(子を起動した場合は，子が終わった後に退避用の変数を親の値へ戻してある)
+    // レジスタを復元し，システムコールの命令の次の命令へユーザーモードで戻る(子を起動した場合は，子が終わった後に，親の要素から退避用の変数へ写してある)
     exec_resume();
 }
 
@@ -225,7 +228,8 @@ static void exec_interrupt_entry(void) {
         "call %2"            // r0〜r15・RSI・RAXを退避する
         : : "i"(&exec_user_sp), "i"(&exec_kernel_sp), "i"(exec_save_registers));
 
-    // 退避したレジスタを実行中のプロセスの要素へ写し，同じ要素から戻す(プロセスは切り替えない)
+    // 退避用の変数の値を実行中のプロセスの要素へ写し，同じ要素から退避用の変数へ写す
+    // (プロセスは切り替えないため値は変わらないが，起動するときや親へ戻るときと同じく，要素の値から再開するため)
     exec_save_context(process_current);
     exec_restore_context(process_current);
 
@@ -236,7 +240,7 @@ static void exec_interrupt_entry(void) {
 // 例外ハンドラ．実行ファイルが例外を起こすと，CPUがカーネルモードへ移ってここへ飛ぶ(フレームの大きさは0)
 // 例外の原因と例外を起こした命令のPCを控え，実行ファイルへ入る関数の呼び出し元へ戻る．例外を起こした命令から先は実行しない
 static void exec_exception_entry(void) {
-    // SPを実行ファイルへ入るときに控えた値へ戻し，カーネルモードのスタックへ切り替える
+    // SPをカーネルモードのSPへ切り替える
     SP = exec_kernel_sp;
     // 例外の原因と，例外を起こした命令のPCを控える
     exec_exception_cause = (int)ECAUSE;
@@ -290,7 +294,7 @@ void exec_print_exception(struct ExecResult *result) {
 static void exec_run(int process, char *line, struct ExecResult *result) {
     int parent = process_table[process].parent;  // 親のプロセステーブルでの位置(シェルが起動したプロセスは，どのプロセスも指さない位置)
 
-    // 起動するプロセスを実行中のプロセスにし，その要素から領域と退避用の値を戻す
+    // 起動するプロセスを実行中のプロセスにし，その要素から領域と退避用の値を写す
     // (親がある場合，親のレジスタは，子を起動するシステムコールで親の要素へ退避してあるため，子が終わった後に戻せる)
     process_current = process;
     exec_restore_context(process);
@@ -304,7 +308,7 @@ static void exec_run(int process, char *line, struct ExecResult *result) {
     result->exception_pc = exec_exception_pc;
     exec_exception_cause = EXCEPTION_NONE;
 
-    // 親を実行中のプロセスへ戻し，親があれば，退避した値を戻して親のシステムコールの処理を続けられるようにする
+    // 親を実行中のプロセスへ戻し，親があれば，親の要素から写して親のシステムコールの処理を続けられるようにする
     process_current = parent;
     if (parent != PROCESS_NONE) {
         exec_restore_context(parent);
