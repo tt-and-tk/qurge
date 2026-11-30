@@ -443,17 +443,22 @@ static int boot(void) {
 
     // ハンドラの番地と割り込み周期をCPUへ設定する
     exec_init();
+
     // ハードウェアを初期化し，ファイルシステムをマウントする
     mounted = init_storage();
+
     // ネットワークの設定でEthernetモジュールをリセットすると接続が切れるため，先に相手へ切断を伝えて閉じる
     // 閉じた後の出力は，UARTで接続した端末にだけ届く
     console_tcp_close();
+
     // SDカードとEthernetモジュールは互いに依存しないため，マウントの成否によらずネットワークを設定する
     init_network();
+
     // マウントに失敗していれば，起動の失敗とする
     if (mounted == 0) {
         return EXIT_FAILURE;
     }
+
     return EXIT_SUCCESS;
 }
 
