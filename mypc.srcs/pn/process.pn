@@ -11,9 +11,9 @@ static const unsigned int PROCESS_ARGS_AREA_SIZE = 256;  // 領域の末尾の�
 static const int PROCESS_MAX = 16;                       // プロセステーブルの要素数(同時にメモリに置けるプロセスの数．子を起動するたびにカーネルモードのスタックを約180バイト積むため，16段でもカーネル用の範囲に収まる数とした)
 const int PROCESS_NONE = -1;                             // どのプロセスも指さないことを表す，プロセステーブルでの位置
 
-// プロセスがカーネルモードへ入った時点のレジスタのうち，SPとPC以外に控えるレジスタの並び
-// r0〜r15はレジスタ番地と同じ位置に，その後ろにRSI・RAXを置く(FLGはどの命令も書き換えず，UBASE・USIZEは領域から戻せるため控えない)
-const int PROCESS_REGISTER_COUNT = 18;  // 控えるレジスタの数
+// SPとPC以外に退避するレジスタの並び
+// r0〜r15はレジスタ番地と同じ位置に，その後ろにRSI・RAXを置く(FLGはどの命令も書き換えず，UBASE・USIZEは領域から戻せるため退避しない)
+const int PROCESS_REGISTER_COUNT = 18;  // 退避するレジスタの数
 const int PROCESS_REGISTER_RSI = 16;    // RSIの位置
 const int PROCESS_REGISTER_RAX = 17;    // RAXの位置
 
@@ -28,13 +28,11 @@ struct Process {
     int parent;                                      // 親(このプロセスを起動し，終了を待つプロセス)のプロセステーブルでの位置．シェルが起動したプロセスは，どのプロセスも指さない位置
     unsigned int base;                               // 領域の先頭のメモリの番地
     unsigned int size;                               // 領域の大きさ(8の倍数)
-    // 再開するための値(止めたプロセスを再開するのに要る値)．プロセスがシステムコールの命令かタイマー割り込みでカーネルモードへ入るたびに控える
-    // プロセスを起動するとき，子が終わって親へ戻るとき，割り込みで止めたプロセスへ戻るときに，CPUのレジスタと実行中のプロセスの値を置く変数へ戻す
-    // (子の終了を待つ親や割り込みで止めたプロセスを，CPUのレジスタと変数が別のプロセスの値に変わった後も再開できるようにするため)
-    unsigned int sp;                                 // カーネルモードへ入った時点のSP(領域の中の番地)
+    // プロセスを止めている間の退避用
+    unsigned int sp;                                 // SP(領域の中の番地)
     unsigned int pc;                                 // 再開する命令のPC
-    unsigned int registers[PROCESS_REGISTER_COUNT];  // カーネルモードへ入った時点のr0〜r15・RSI・RAX
-    unsigned int kernel_sp;                          // このプロセスが終わったときに戻るカーネルモードのSP(実行ファイルへ入るときに決まり，カーネルモードへ入るたびに控え直す)
+    unsigned int registers[PROCESS_REGISTER_COUNT];  // r0〜r15・RSI・RAX
+    unsigned int kernel_sp;                          // このプロセスが終わったときに戻るカーネルモードのSP
 };
 
 // プロセステーブル(親をプロセステーブルでの位置で指すため，各要素は動かさない)
@@ -146,12 +144,13 @@ int process_create(unsigned int code_size, unsigned int reserve_size, unsigned i
         return PROCESS_NO_MEMORY;
     }
 
-    // 空いている要素に，実行中のプロセスを親として領域を記録し，再開するための値を，実行ファイルを先頭の命令からレジスタをすべて0にして始める値にする
-    // (SPとカーネルモードのSPはここでは0とする．どちらも，実行ファイルへ入るときに，要素ではなく実行中のプロセスの値を置く変数のほうへ決める)
+    // 空いている要素に，実行中のプロセスを親として領域を記録する
     process_table[index].used = 1;
     process_table[index].parent = process_current;
     process_table[index].base = base;
     process_table[index].size = size;
+
+    // 退避用の値を，先頭の命令から実行を始める値にする(レジスタはすべて0とし，SPは実行ファイルへ入るときに決める)
     process_table[index].sp = 0;
     process_table[index].pc = 0;
     for (int i = 0; i < PROCESS_REGISTER_COUNT; i++) {
