@@ -141,7 +141,7 @@ static int syscall_spawn(int a, int b, int *result) {
     int *exit_status = (int *)process_buffer(b, 4);  // 終了状態の格納先(子が終わるときには領域の設定が子のものへ変わっているため，メモリの番地へ変換して控える)
     int length = 0;                                  // 1行の文字数
     int process;                                     // 加えた子のプロセステーブルでの位置
-    int load;                                        // 子を加えた結果
+    int status;                                      // 子を加えた結果(FAT_OKか，加えられなかった理由)
 
     // 子を加える前に，引数をすべて確かめる
     // 子を加えた後に引数の誤りを返すと，子の処理だけが残るため
@@ -172,26 +172,26 @@ static int syscall_spawn(int a, int b, int *result) {
     }
 
     // 子をプロセステーブルに加える
-    load = exec_spawn(line, &process);
+    status = exec_spawn(line, &process);
 
     // 大きさかヘッダが条件に合わなければ，実行ファイルではないことを返す
-    if (load == EXEC_INVALID) {
+    if (status == EXEC_INVALID) {
         return SYSCALL_ERR_NOT_EXECUTABLE;
     }
 
     // 領域が空きに収まらなければ，メモリが足りないことを返す
-    if (load == EXEC_NO_MEMORY) {
+    if (status == EXEC_NO_MEMORY) {
         return SYSCALL_ERR_NO_MEMORY;
     }
 
     // プロセステーブルに空いている要素が無ければ，プロセスが多すぎることを返す
-    if (load == EXEC_TOO_MANY_PROCESSES) {
+    if (status == EXEC_TOO_MANY_PROCESSES) {
         return SYSCALL_ERR_TOO_MANY_PROCESSES;
     }
 
     // それ以外の失敗は，FAT32の各関数の失敗として変換して返す
-    if (load != FAT_OK) {
-        return syscall_fat_error(load);
+    if (status != FAT_OK) {
+        return syscall_fat_error(status);
     }
 
     // 子の終わり方の書き込み先を親の要素に控え，親を子の終了を待つ状態にする
@@ -202,7 +202,7 @@ static int syscall_spawn(int a, int b, int *result) {
 }
 
 // 番号numberのシステムコールの処理を引数a〜dで実行し，その結果を返す(戻り値: 0以上は成功，負の値はエラー)
-// 実行中のプロセスの終了と子の起動は，プロセスを続けないため，ここでは扱わない
+// 実行中のプロセスの終了と子の起動は，プロセスを続けない場合があるため，ここでは扱わない
 // コンソールへ出すのは，プロセスが出力を求めたバイト列と，1行を受け取る間のエコーだけである(エラーを表示するかどうかは，呼び出したプロセスが決めるため)
 static int syscall_dispatch(int number, int a, int b, int c, int d) {
     // 番号に対応する機能を実行する
@@ -235,7 +235,7 @@ static int syscall_dispatch(int number, int a, int b, int c, int d) {
 // - それ以外の機能: その機能を実行して戻り値を置き場へ書き込み，EXEC_REASON_SYSCALL_DONEを返す
 enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
     int *args = (int *)process_buffer(user_sp, SYSCALL_ARGS_SIZE);  // SPから並べた値
-    int spawn;                                                      // 子を加えた結果
+    int spawn_error;                                                // 子を加えられなかった理由のエラー(加えた場合は0)
 
     // 並べた値を読めなければ，何もしない
     if (
@@ -254,12 +254,12 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
 
     // 子の起動を求めていれば，子を加えて子の終了を待つことを伝える．加えられなければ，エラーを置き場へ書き込む
     if (args[SYSCALL_ARG_NUMBER] == SYS_SPAWN) {
-        spawn = syscall_spawn(args[SYSCALL_ARG_A], args[SYSCALL_ARG_B], &args[SYSCALL_ARG_RESULT]);
-        if (spawn == 0) {
+        spawn_error = syscall_spawn(args[SYSCALL_ARG_A], args[SYSCALL_ARG_B], &args[SYSCALL_ARG_RESULT]);
+        if (spawn_error == 0) {
             return EXEC_REASON_WAIT_CHILD;
         }
 
-        args[SYSCALL_ARG_RESULT] = spawn;
+        args[SYSCALL_ARG_RESULT] = spawn_error;
         return EXEC_REASON_SYSCALL_DONE;
     }
 

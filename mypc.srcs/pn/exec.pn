@@ -1,6 +1,6 @@
 // プロセスを，領域の中でユーザーモードとして動かす処理．次のものを置く
 // - 実行ファイルを起動する処理(実行中のプロセスがあれば，その子として起動する)と，シェルが起動したプロセスの終わりを待つ処理
-// - 動かせるプロセスを順に選んで動かす処理．プロセスがカーネルへ戻るたびに，次に動かすプロセスを選び直す
+// - 動かせるプロセスを順に選んで動かす処理．プロセスがシステムコールの処理を終えた以外の理由でカーネルへ戻るたびに，次に動かすプロセスを選び直す
 // - CPUがカーネルモードへ移って飛ぶ先の関数(以下，ハンドラ)．システムコールハンドラ・割り込みハンドラ・例外ハンドラの3つ
 // - ハンドラの番地と割り込み周期をCPUへ設定し，すべてのプロセスを終わらせる処理
 // - 終わったプロセスの終わり方を起動した側へ伝える処理(シェルが起動したプロセスを終わらせた例外の出力を含む)
@@ -242,6 +242,7 @@ static enum ExecReason exec_interrupt_entry(void) {
         "call %2"            // r0〜r15・RSI・RAXを退避する
         : : "i"(&exec_user_sp), "i"(&exec_kernel_sp), "i"(exec_save_registers));
 
+    // 割り込まれたことを返す
     return EXEC_REASON_INTERRUPT;
 }
 
@@ -255,6 +256,7 @@ static enum ExecReason exec_exception_entry(void) {
     exec_exception_cause = (int)ECAUSE;
     exec_exception_pc = KRET;
 
+    // 例外を起こしたことを返す
     return EXEC_REASON_EXCEPTION;
 }
 
@@ -274,12 +276,12 @@ void exec_init(void) {
     exec_last_run = PROCESS_NONE;
 }
 
-// 前に動かしたプロセスの次の要素から順に見て(末尾の次は先頭へ戻る)，最初に見つかった動かせるプロセスの，プロセステーブルでの位置を返す
-// 動かせるプロセスが無ければ，どのプロセスも指さない位置を返す．動かせるプロセスが前に動かしたプロセスだけなら，そのプロセスを返す
+// 次に動かすプロセスを選び，そのプロセステーブルでの位置を返す．動かせるプロセスが無ければ，どのプロセスも指さない位置を返す
 static int exec_select(void) {
     int process;  // 見ている要素のプロセステーブルでの位置
 
-    // 前に動かしたプロセスの次から，前に動かしたプロセスまでの全要素を1周見る(前に動かしたプロセスが無ければ，先頭から見る)
+    // 前に動かしたプロセスの次から，前に動かしたプロセスまでの全要素を1周見て，最初に見つかった動かせるプロセスを選ぶ
+    // (前に動かしたプロセスが無ければ先頭から見る．動かせるプロセスが前に動かしたプロセスだけなら，そのプロセスを選ぶ)
     for (int i = 1; i <= PROCESS_MAX; i++) {
         // 末尾を超えたら先頭へ戻る
         process = exec_last_run + i;
@@ -293,6 +295,7 @@ static int exec_select(void) {
         }
     }
 
+    // 動かせるプロセスが無い
     return PROCESS_NONE;
 }
 
@@ -341,13 +344,17 @@ static void exec_finish(int process, enum ExecReason reason) {
         result.exception_cause = exec_exception_cause;
     }
 
-    // 親があれば，親のspawnの戻り値と子の終了状態を親の領域へ書き込み，親を動かせる状態に戻す
-    // (戻り値は，終了のシステムコールで終わっていれば0，例外で終わっていれば例外の原因の番号．終了状態は，終了のシステムコールで終わった場合だけ書き込む)
+    // 終わり方を，親があれば親へ，親が無ければシェルへ伝える
     if (parent != PROCESS_NONE) {
+        // 親のspawnの戻り値として，終了のシステムコールで終わっていれば0を，例外で終わっていれば例外の原因の番号を，親の領域へ書き込む
         *process_table[parent].spawn_result = result.exception_cause;
+
+        // 終了のシステムコールで終わっていれば，子の終了状態を親の領域へ書き込む
         if (result.exception_cause == EXCEPTION_NONE) {
             *process_table[parent].spawn_exit_status = result.exit_status;
         }
+
+        // 親を動かせる状態に戻す
         process_table[parent].state = PROCESS_READY;
     } else {
         // シェルが起動したプロセスが例外で終われば，フォアグラウンドかバックグラウンドかによらず，"<コマンド名>: <原因のメッセージ> (pc 0x????????)"の1行を出力する
@@ -365,6 +372,7 @@ static void exec_finish(int process, enum ExecReason reason) {
         }
     }
 
+    // プロセステーブルから外し，領域を空きに戻す
     process_destroy(process);
 }
 

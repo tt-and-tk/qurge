@@ -669,6 +669,7 @@ static int dispatch(int pos, int background) {
             return exit_status;
         }
 
+        // statusコマンドを実行する
         return handle_status(pos);
     }
 
@@ -686,11 +687,12 @@ static int dispatch(int pos, int background) {
         return EXIT_FAILURE;
     }
 
+    // 組み込みコマンドを実行する
     return handler(pos);
 }
 
 // 入力行lineの末尾(末尾の空白を除く)が'&'なら，'&'をヌル終端に置き換えて1を返す．'&'でなければ何もせず0を返す
-// '&'は，コマンドをバックグラウンドで実行することを表す．'&'の手前の空白は，引数の区切りとして読み飛ばされるため残してよい
+// '&'は，コマンドをバックグラウンドで実行することを表す
 static int strip_background(char *line) {
     int end = 0;  // 最後の空白でない文字の次の位置
 
@@ -706,7 +708,7 @@ static int strip_background(char *line) {
         return 0;
     }
 
-    // '&'から後ろを取り除く
+    // '&'から後ろを取り除く('&'の手前の空白は，引数の区切りとして読み飛ばされるため残してよい)
     line[end - 1] = '\0';
     return 1;
 }
