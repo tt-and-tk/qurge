@@ -8,14 +8,22 @@
 static const unsigned int PROCESS_MEMORY_BASE = 0x8000;  // プロセス用の範囲の先頭のメモリの番地(カーネル用の範囲の直後．カーネルモードのCALL/RETはカーネル用の範囲にだけ戻り先を積むため，カーネルモードのスタックと重ならない)
 static const unsigned int PROCESS_MEMORY_END = 0x20000;  // プロセス用の範囲の末尾の次のメモリの番地(メモリの容量)
 static const unsigned int PROCESS_ARGS_AREA_SIZE = 256;  // 領域の末尾のうち，プロセスへ渡すコマンド名と引数を置くために取る大きさ
-static const int PROCESS_MAX = 16;                       // プロセステーブルの要素数(同時にメモリに置けるプロセスの数．子を起動するたびにカーネルモードのスタックを約180バイト積むため，16段でもカーネル用の範囲に収まる数とした)
+const int PROCESS_MAX = 16;                              // プロセステーブルの要素数(同時にメモリに置けるプロセスの数．同時に動かすプロセスの数として十分で，要素は約120バイトのため16要素でもカーネル用の範囲に収まる数とした)
 const int PROCESS_NONE = -1;                             // どのプロセスも指さないことを表す，プロセステーブルでの位置
+const int PROCESS_NAME_SIZE = 9;                         // 要素に控えるコマンド名の配列の要素数(実行ファイルの名前は拡張子の無い8.3形式で8文字以内のため，ヌル終端を足した数)
 
 // SPとPC以外に退避するレジスタの並び
 // r0〜r15はレジスタ番地と同じ位置に，その後ろにRSI・RAXを置く(FLGはどの命令も書き換えず，UBASE・USIZEは領域から戻せるため退避しない)
 const int PROCESS_REGISTER_COUNT = 18;  // 退避するレジスタの数
 const int PROCESS_REGISTER_RSI = 16;    // RSIの位置
 const int PROCESS_REGISTER_RAX = 17;    // RAXの位置
+
+// プロセスの状態
+enum ProcessState {
+    PROCESS_UNUSED,         // 要素を使っていない(どのプロセスも表さない)
+    PROCESS_READY,          // 動かせる
+    PROCESS_WAITING_CHILD,  // spawnで起動した子の終了を待つ
+};
 
 // プロセスを加える関数の結果
 const int PROCESS_CREATED = 0;     // 加えた
@@ -24,20 +32,23 @@ const int PROCESS_NO_MEMORY = 2;   // 必要な大きさの領域が空きに収
 
 // プロセステーブルの要素．1つのプロセスを表す
 struct Process {
-    int used;                                        // 要素を使っているか(1: 使っている / 0: 空いている)
+    enum ProcessState state;                         // 状態
     int parent;                                      // 親(このプロセスを起動し，終了を待つプロセス)のプロセステーブルでの位置．シェルが起動したプロセスは，どのプロセスも指さない位置
     unsigned int base;                               // 領域の先頭のメモリの番地
     unsigned int size;                               // 領域の大きさ(8の倍数)
+    char name[PROCESS_NAME_SIZE];                    // コマンド名(起動を求める1行の先頭．例外で終わったことを伝える行に使う)
     // プロセスを止めている間の退避用
     unsigned int sp;                                 // SP(領域の中の番地)
     unsigned int pc;                                 // 再開する命令のPC
     unsigned int registers[PROCESS_REGISTER_COUNT];  // r0〜r15・RSI・RAX
-    unsigned int kernel_sp;                          // このプロセスが終わったときに戻るカーネルモードのSP
+    // 子の終了を待つ間だけ意味を持つ，子の終わり方の書き込み先(親の領域の中にあるため，メモリの番地で控える)
+    int *spawn_result;                               // spawnの戻り値
+    int *spawn_exit_status;                          // 子の終了状態
 };
 
 // プロセステーブル(親をプロセステーブルでの位置で指すため，各要素は動かさない)
 struct Process process_table[PROCESS_MAX];
-int process_current = PROCESS_NONE;  // 実行中のプロセスのプロセステーブルでの位置(シェルが動いている間は，どのプロセスも指さない位置)
+int process_current = PROCESS_NONE;  // 実行中のプロセス(ユーザーモードで動いているか，そのプロセスのシステムコールを処理している)のプロセステーブルでの位置．シェルが動いている間は，どのプロセスも指さない位置
 
 // 先頭のメモリの番地baseから大きさsizeの候補の範囲に，領域を割り振れるかを返す(baseはプロセス用の範囲の中にあること)
 // 戻り値: 1(割り振れる) / 0(割り振れない)
@@ -52,7 +63,7 @@ static int process_fits(unsigned int base, unsigned int size) {
         // 重なれば，その範囲には割り振れない
         if (
             // 要素を使っている
-            process_table[i].used
+            process_table[i].state != PROCESS_UNUSED
             // かつ，候補の範囲の先頭が領域の末尾より前にある
             && base < process_table[i].base + process_table[i].size
             // かつ，領域の先頭が候補の範囲の末尾より前にある
@@ -78,7 +89,7 @@ static unsigned int process_find_free(unsigned int size) {
     // (プロセス用の範囲の先頭に収まらなければ，番地の最も小さい位置はいずれかの領域の直後になるため，それらだけを調べる)
     for (int i = 0; i < PROCESS_MAX; i++) {
         // 空いている要素は領域を持たないため調べない
-        if (!process_table[i].used) {
+        if (process_table[i].state == PROCESS_UNUSED) {
             continue;
         }
 
@@ -110,7 +121,7 @@ int process_create(unsigned int code_size, unsigned int reserve_size, unsigned i
 
     // 空いている要素を探し，無ければ加えられない
     for (int i = 0; i < PROCESS_MAX; i++) {
-        if (!process_table[i].used) {
+        if (process_table[i].state == PROCESS_UNUSED) {
             index = i;
             break;
         }
@@ -144,19 +155,18 @@ int process_create(unsigned int code_size, unsigned int reserve_size, unsigned i
         return PROCESS_NO_MEMORY;
     }
 
-    // 空いている要素に，実行中のプロセスを親として領域を記録する
-    process_table[index].used = 1;
+    // 空いている要素に，実行中のプロセスを親とする動かせるプロセスとして，領域を記録する
+    process_table[index].state = PROCESS_READY;
     process_table[index].parent = process_current;
     process_table[index].base = base;
     process_table[index].size = size;
 
-    // 退避用の値を，先頭の命令から実行を始める値にする(レジスタはすべて0とする．SPとカーネルモードのSPは，プロセスへ入るときに決める)
+    // 退避用の値を，先頭の命令から実行を始める値にする(レジスタはすべて0とする．SPは，引数を領域に置くときに決める)
     process_table[index].sp = 0;
     process_table[index].pc = 0;
     for (int i = 0; i < PROCESS_REGISTER_COUNT; i++) {
         process_table[index].registers[i] = 0;
     }
-    process_table[index].kernel_sp = 0;
 
     // 加えた要素の位置を書き込む
     *process = index;
@@ -166,7 +176,18 @@ int process_create(unsigned int code_size, unsigned int reserve_size, unsigned i
 // プロセステーブルでの位置processのプロセスを，プロセステーブルから外す
 void process_destroy(int process) {
     // 要素を空ける(領域はどの要素からも指されなくなるため，空きに戻る)
-    process_table[process].used = 0;
+    process_table[process].state = PROCESS_UNUSED;
+}
+
+// すべてのプロセスをプロセステーブルから外し，実行中のプロセスが無い状態(シェルが動く状態)にする
+void process_destroy_all(void) {
+    // すべての要素を空ける(メモリはCPUのリセットで初期化されないため，前に動いていたプロセスの要素も空ける)
+    for (int i = 0; i < PROCESS_MAX; i++) {
+        process_destroy(i);
+    }
+
+    // シェルが動く状態に戻す
+    process_current = PROCESS_NONE;
 }
 
 // 実行中のプロセスの領域の中の番地addrを，メモリの番地を指すポインタへ変換する．addrからsizeバイトの範囲が領域に収まらなければnullptrを返す
