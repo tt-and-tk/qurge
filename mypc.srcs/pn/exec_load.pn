@@ -1,5 +1,5 @@
 // 実行ファイルを既定のディレクトリ/binから探し，プロセスとしてメモリへ読み込む処理
-// エラーは出力せず，結果を呼び出し元へ返す(出力するかどうかは，起動を求めたシェルか実行ファイルが決めるため)
+// エラーは出力せず，結果を呼び出し元へ返す(出力するかどうかは，起動を求めたシェルかプロセスが決めるため)
 #pragma once
 #include "fat.pn"
 #include "process.pn"
@@ -8,7 +8,7 @@ static const int INSTRUCTION_SIZE = 8;                          // 1命令のバ
 static const int EXEC_HEADER_SIZE = 16;                         // 実行ファイルの先頭のヘッダのバイト数(4バイトのワードを4つ並べる)
 static const unsigned int EXEC_SIGNATURE = 0x0053517F;          // ヘッダのファイルシグネチャ(ファイル上で0x7F・'Q'・'S'・版数0の順に並ぶ4バイトを，ワードとして読んだ値)
 static const unsigned int EXEC_STACK_UNSPECIFIED = 0xFFFFFFFF;  // ヘッダのスタックの量のうち，量が未定であることを表す値
-static const unsigned int EXEC_DEFAULT_STACK_SIZE = 4096;       // スタックの量が未定の実行ファイルに割り振るスタックの量
+static const unsigned int EXEC_DEFAULT_STACK_SIZE = 4096;       // スタックの量を未定とした実行ファイルのプロセスに割り振るスタックの量
 
 // 実行ファイルを読み込む関数が，読み込めなかった理由を表す戻り値(FAT32の各関数の結果と重ならない値)
 const int EXEC_INVALID = -1;             // 大きさかヘッダが条件に合わない
