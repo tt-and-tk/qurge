@@ -545,11 +545,12 @@ static int console_receive_char(void) {
 }
 
 // コンソールに届いている文字を，届くのを待たずにすべて受け取り，受け取り途中の1行へ加える(何を返すかは戻り値の説明を参照)
-// 1行がそろうまで，呼び出すたびに同じ大きさを渡す．1行がそろったら，ヌル終端付きでbufへ写す
-// size: bufの要素数(1以上)．受け取り途中の1行に格納する文字数は，size-1とコンソールの1行の大きさ-1の小さい方までとする
+// 受け取り途中の1行は，呼び出す側によらず1つを共有する．1行がそろったら，bufに収まる分をヌル終端付きでbufへ写す
+// size: bufの要素数(1以上)．bufへ写す文字数と，受け取り途中の1行へ加える文字数は，size-1とコンソールの1行の大きさ-1の小さい方までとする
 // 戻り値: CONSOLE_LINE_DONE(1行がそろった) / CONSOLE_LINE_PENDING(まだそろっていない) / CONSOLE_LINE_NEW_CONNECTION(新たな端末がtelnetで接続した)
 int console_poll_line(char *buf, int size) {
-    int limit = CONSOLE_LINE_SIZE - 1;  // 受け取り途中の1行に格納する文字数の上限
+    int limit = CONSOLE_LINE_SIZE - 1;  // 受け取り途中の1行へ加える文字数と，bufへ写す文字数の上限
+    int length;                         // bufへ写す文字数
     int c;                              // 受け取った文字の値
 
     // 格納先がコンソールの1行より小さければ，格納先に収まる文字数までとする
@@ -576,11 +577,16 @@ int console_poll_line(char *buf, int size) {
         }
         // 復帰か改行であれば，行を確定する
         if (c == '\r' || c == '\n') {
-            // 受け取り途中の1行を，ヌル終端付きで写す
-            for (int i = 0; i < console_line_length; i++) {
+            // 受け取り途中の1行のうち上限までを，ヌル終端付きで写す
+            // (別の大きさで受け取っていた途中の1行を引き継ぐと，上限を超えた文字が残っていることがあるため，上限で打ち切る)
+            length = console_line_length;
+            if (length > limit) {
+                length = limit;
+            }
+            for (int i = 0; i < length; i++) {
                 buf[i] = console_line[i];
             }
-            buf[console_line_length] = '\0';
+            buf[length] = '\0';
             // 次の1行を空から受け取る
             console_line_length = 0;
             // 次の出力が次の行から始まるよう，復帰と改行をエコーする
