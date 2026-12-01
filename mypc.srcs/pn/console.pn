@@ -49,13 +49,13 @@ const int CONSOLE_TCP_LISTENING = 1;  // 待ち受け中
 const int CONSOLE_TCP_CONNECTED = 2;  // 接続中
 
 // 入力を受け取る関数が，文字の代わりに返す値
-static const int CONSOLE_NEW_CONNECTION = -1;  // 受け取る前に，新たな端末がtelnetで接続した
 static const int CONSOLE_NO_CHAR = -2;         // どちらの端末からも文字が届いていない
+static const int CONSOLE_NEW_CONNECTION = -1;  // 受け取る前に，新たな端末がtelnetで接続した
 
 // 1行の入力の結果
-const int CONSOLE_LINE_DONE = 1;            // 1行を受け取った
-const int CONSOLE_LINE_NEW_CONNECTION = 0;  // 受け取る途中で，新たな端末がtelnetで接続した(受け取り途中の行は捨てる)
+const int CONSOLE_LINE_DONE = 1;            // 1行がそろった
 const int CONSOLE_LINE_PENDING = 2;         // 1行がまだそろっていない
+const int CONSOLE_LINE_NEW_CONNECTION = 0;  // 受け取る途中で，新たな端末がtelnetで接続した(受け取り途中の行は捨てる)
 
 // telnetのコマンドの値
 static const unsigned char TELNET_IAC = 0xff;   // IAC(続くバイトがコマンドであることを示す)
@@ -629,7 +629,7 @@ int console_poll_line(char *buf, int size) {
 }
 
 // コンソールから改行までの1行を受け取るか，新たな端末がtelnetで接続するまで待つ(受け取り方と引数は，届いている文字を受け取る関数と同じ)
-// 戻り値: CONSOLE_LINE_DONE(1行を受け取った) / CONSOLE_LINE_NEW_CONNECTION(新たな端末がtelnetで接続した．受け取り途中の行は捨てる)
+// 戻り値: CONSOLE_LINE_DONE(1行がそろった) / CONSOLE_LINE_NEW_CONNECTION(新たな端末がtelnetで接続した．受け取り途中の行は捨てる)
 int console_read_line(char *buf, int size) {
     int status;  // 届いている文字を受け取った結果
 

@@ -2,7 +2,7 @@
 // - 実行ファイルを起動する処理(実行中のプロセスがあれば，その子として起動する)と，シェルが起動したプロセスの終わりを待つ処理
 // - 動かせるプロセスを順に選んで動かす処理．プロセスがカーネルへ戻るたびに，次に動かすプロセスを選び直す
 // - CPUがカーネルモードへ移って飛ぶ先の関数(以下，ハンドラ)．システムコールハンドラ・割り込みハンドラ・例外ハンドラの3つ
-// - ハンドラの番地と割り込み周期をCPUへ設定する処理
+// - ハンドラの番地と割り込み周期をCPUへ設定し，すべてのプロセスを終わらせる処理
 // - 終わったプロセスの終わり方を起動した側へ伝える処理(シェルが起動したプロセスを終わらせた例外の出力を含む)
 // プロセスからカーネルへ戻ると，どのハンドラも，プロセスへ入る関数の呼び出し元へ戻る．プロセスへ戻るときは，常にプロセステーブルの要素から復元して入る
 // 次の関数は，フレームの大きさが0になるよう，引数・ローカル変数を持たず，値はグローバル変数に置く
@@ -42,7 +42,8 @@ struct ExecResult {
 // 実行中のプロセスの退避用の変数(asm文にはコンパイル時に決まる番地しか書けないため，プロセステーブルの要素との間は，固定の番地のこの変数を経て写す)
 static unsigned int exec_user_sp;                                 // SP(領域の中の番地)
 static unsigned int exec_user_registers[PROCESS_REGISTER_COUNT];  // r0〜r15・RSI・RAX
-static unsigned int exec_kernel_sp;                               // ハンドラがプロセスへ入る関数の呼び出し元へ戻るときのカーネルモードのSP(プロセスへ入る関数の戻り先を指す)
+
+static unsigned int exec_kernel_sp;  // ハンドラがプロセスへ入る関数の呼び出し元へ戻るときのカーネルモードのSP(プロセスへ入る関数の戻り先を指す)
 
 static int exec_exit_status;            // プロセスが終了のシステムコールで伝えた終了状態
 static int exec_exception_cause;        // プロセスを終わらせた例外の原因の番号(例外で終わった場合だけ意味を持つ)
@@ -53,7 +54,7 @@ static int exec_foreground = PROCESS_NONE;        // フォアグラウンドの
 static struct ExecResult exec_foreground_result;  // フォアグラウンドのプロセスが終わったときの終わり方(シェルが受け取るまで置く)
 
 // プロセスへ渡すコマンド名と引数(lineを半角空白で区切ったもの)をプロセスの領域の末尾に置き，プロセスへ入るときのSP(領域の中の番地)を返す
-// process: 引数を置くプロセスのプロセステーブルでの位置(実行中のプロセスに限らない)
+// process: 引数を置くプロセスのプロセステーブルでの位置
 // 渡す1行は，ヌル終端を含めてコンソールの1行の大きさ(64バイト)以内であること(置く大きさが，領域の末尾に取った引数の置き場に収まる前提のため)
 // 置く内容と，返すSPから見た位置は次のとおり．argc・argvは，CALLで呼んだ直後と同じ位置(引数の並びの先頭がSP-8)になる
 // - 領域の末尾: コマンド名と各引数の文字列(区切りの空白をヌル終端に置き換えたもの)
@@ -273,6 +274,28 @@ void exec_init(void) {
     exec_last_run = PROCESS_NONE;
 }
 
+// 前に動かしたプロセスの次の要素から順に見て(末尾の次は先頭へ戻る)，最初に見つかった動かせるプロセスの，プロセステーブルでの位置を返す
+// 動かせるプロセスが無ければ，どのプロセスも指さない位置を返す．動かせるプロセスが前に動かしたプロセスだけなら，そのプロセスを返す
+static int exec_select(void) {
+    int process;  // 見ている要素のプロセステーブルでの位置
+
+    // 前に動かしたプロセスの次から，前に動かしたプロセスまでの全要素を1周見る(前に動かしたプロセスが無ければ，先頭から見る)
+    for (int i = 1; i <= PROCESS_MAX; i++) {
+        // 末尾を超えたら先頭へ戻る
+        process = exec_last_run + i;
+        if (process >= PROCESS_MAX) {
+            process -= PROCESS_MAX;
+        }
+
+        // 動かせるプロセスであれば選ぶ
+        if (process_table[process].state == PROCESS_READY) {
+            return process;
+        }
+    }
+
+    return PROCESS_NONE;
+}
+
 // プロセスを終わらせた例外の原因と，例外を起こした命令のPCを，resultから"<原因のメッセージ> (pc 0x????????)"の形式で改行を付けて出力する
 static void exec_print_exception(struct ExecResult *result) {
     // 原因ごとに決めたメッセージを出力する(想定外の番号もメッセージ無しにはしない)
@@ -301,28 +324,6 @@ static void exec_print_exception(struct ExecResult *result) {
     console_print(" (pc ");
     print_hex_word(result->exception_pc);
     console_print(")\n");
-}
-
-// 前に動かしたプロセスの次の要素から順に見て(末尾の次は先頭へ戻る)，最初に見つかった動かせるプロセスの，プロセステーブルでの位置を返す
-// 動かせるプロセスが無ければ，どのプロセスも指さない位置を返す．動かせるプロセスが前に動かしたプロセスだけなら，そのプロセスを返す
-static int exec_select(void) {
-    int process;  // 見ている要素のプロセステーブルでの位置
-
-    // 前に動かしたプロセスの次から，前に動かしたプロセスまでの全要素を1周見る(前に動かしたプロセスが無ければ，先頭から見る)
-    for (int i = 1; i <= PROCESS_MAX; i++) {
-        // 末尾を超えたら先頭へ戻る
-        process = exec_last_run + i;
-        if (process >= PROCESS_MAX) {
-            process -= PROCESS_MAX;
-        }
-
-        // 動かせるプロセスであれば選ぶ
-        if (process_table[process].state == PROCESS_READY) {
-            return process;
-        }
-    }
-
-    return PROCESS_NONE;
 }
 
 // 終わったプロセスの終わり方を，起動した側へ伝え，プロセスをプロセステーブルから外す(領域は空きに戻る)
