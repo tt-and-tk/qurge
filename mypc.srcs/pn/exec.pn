@@ -270,7 +270,7 @@ void exec_init(void) {
     // 割り込み周期を書き込み，タイマー割り込みを有効にする(この後は止めない)
     TINTERVAL = EXEC_INTERRUPT_PERIOD;
 
-    // すべてのプロセスをプロセステーブルから外し，フォアグラウンドのプロセスも，前に動かしたプロセスも無い状態にする
+    // すべてのプロセスをプロセステーブルから外し，フォアグラウンドのプロセスも，前に動かしたプロセスも無い状態にする(rebootのときは，前に動いていたプロセスとそれを指す値が残っているため)
     process_destroy_all();
     exec_foreground = PROCESS_NONE;
     exec_last_run = PROCESS_NONE;
