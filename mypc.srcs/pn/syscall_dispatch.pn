@@ -201,41 +201,18 @@ static int syscall_spawn(int a, int b, int *result) {
     return 0;
 }
 
-// 番号numberのシステムコールの処理を引数a〜dで実行し，その結果を返す(戻り値: 0以上は成功，負の値はエラー)
-// 実行中のプロセスの終了と子の起動は，プロセスを続けない場合があるため，ここでは扱わない
+// プロセスが求めたシステムコールを実行し，プロセスからカーネルへ戻った理由を返す
+// SPが4の倍数でないか，並べた値が領域に収まらなければ，値を読めず戻り値も書き込めないため，何もしない
 // コンソールへ出すのは，プロセスが出力を求めたバイト列と，1行を受け取る間のエコーだけである(エラーを表示するかどうかは，呼び出したプロセスが決めるため)
-static int syscall_dispatch(int number, int a, int b, int c, int d) {
-    // 番号に対応する機能を実行する
-    switch (number) {
-        // ファイルの大きさを返す
-        case SYS_FILE_SIZE:
-            return syscall_file_size(a);
-        // ファイルの内容を丸ごと読み込む
-        case SYS_FILE_READ:
-            return syscall_file_read(a, b, c);
-        // ファイルの内容を丸ごと書き込む
-        case SYS_FILE_WRITE:
-            return syscall_file_write(a, b, c);
-        // コンソールから1行を受け取る
-        case SYS_CONSOLE_READ:
-            return syscall_console_read(a, b);
-        // コンソールへ出力する
-        case SYS_CONSOLE_WRITE:
-            return syscall_console_write(a, b);
-    }
-    // どの番号とも一致しなければ，未定義の番号としてエラーを返す
-    return SYSCALL_ERR_UNKNOWN;
-}
-
-// プロセスが求めたシステムコールを実行し，プロセスからカーネルへ戻った理由を返す．user_spには，プロセスがシステムコールの命令を実行した時点のSP(領域の中の番地)を渡す
-// SPが4の倍数でないか，並べた値が領域に収まらなければ，値を読めず戻り値も書き込めないため，何もせずEXEC_REASON_SYSCALL_DONEを返す
-// 値を読めた場合は，SPから並べた値のうち番号を見て，次のように処理する
-// - プロセスを終える機能: 終了状態をexit_statusの指す先へ書き込み，EXEC_REASON_EXITを返す
-// - 子を起動する機能: 子を加えられればEXEC_REASON_WAIT_CHILDを返す(戻り値は子が終わったときに書き込まれる)．加えられなければ，エラーを置き場へ書き込み，EXEC_REASON_SYSCALL_DONEを返す
-// - それ以外の機能: その機能を実行して戻り値を置き場へ書き込み，EXEC_REASON_SYSCALL_DONEを返す
+// user_sp: プロセスがシステムコールの命令を実行した時点のSP(領域の中の番地)
+// exit_status: 終了状態の書き込み先(プロセスが終了を求めた場合だけ書き込む)
+// 戻り値: EXEC_REASON_EXIT(プロセスが終了を求めた) / EXEC_REASON_WAIT_CHILD(プロセスが子を起動した) / EXEC_REASON_SYSCALL_DONE(それ以外)
 enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
     int *args = (int *)process_buffer(user_sp, SYSCALL_ARGS_SIZE);  // SPから並べた値
-    int spawn_error;                                                // 子を加えられなかった理由のエラー(加えた場合は0)
+    int a;                                                          // 1つ目の引数
+    int b;                                                          // 2つ目の引数
+    int c;                                                          // 3つ目の引数
+    int result;                                                     // 戻り値
 
     // 並べた値を読めなければ，何もしない
     if (
@@ -246,25 +223,51 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
         return EXEC_REASON_SYSCALL_DONE;
     }
 
-    // 終了を求めていれば，終了状態を控えて終了を伝える
-    if (args[SYSCALL_ARG_NUMBER] == SYS_EXIT) {
-        *exit_status = args[SYSCALL_ARG_A];
-        return EXEC_REASON_EXIT;
+    // 引数を取り出す
+    a = args[SYSCALL_ARG_A];
+    b = args[SYSCALL_ARG_B];
+    c = args[SYSCALL_ARG_C];
+
+    // 番号に対応する機能を実行する
+    switch (args[SYSCALL_ARG_NUMBER]) {
+        // ファイルの大きさを返す
+        case SYS_FILE_SIZE:
+            result = syscall_file_size(a);
+            break;
+        // ファイルの内容を丸ごと読み込む
+        case SYS_FILE_READ:
+            result = syscall_file_read(a, b, c);
+            break;
+        // ファイルの内容を丸ごと書き込む
+        case SYS_FILE_WRITE:
+            result = syscall_file_write(a, b, c);
+            break;
+        // コンソールから1行を受け取る
+        case SYS_CONSOLE_READ:
+            result = syscall_console_read(a, b);
+            break;
+        // コンソールへ出力する
+        case SYS_CONSOLE_WRITE:
+            result = syscall_console_write(a, b);
+            break;
+        // プロセスを終える(戻り値は書き込まない)
+        case SYS_EXIT:
+            *exit_status = a;
+            return EXEC_REASON_EXIT;
+        // 実行ファイルを子として起動する(起動できた場合，戻り値は子が終わったときに書き込まれる)
+        case SYS_SPAWN:
+            result = syscall_spawn(a, b, &args[SYSCALL_ARG_RESULT]);
+            if (result == 0) {
+                return EXEC_REASON_WAIT_CHILD;
+            }
+            break;
+        // どの番号とも一致しなければ，未定義の番号としてエラーを返す
+        default:
+            result = SYSCALL_ERR_UNKNOWN;
+            break;
     }
 
-    // 子の起動を求めていれば，子を加えて子の終了を待つことを伝える．加えられなければ，エラーを置き場へ書き込む
-    if (args[SYSCALL_ARG_NUMBER] == SYS_SPAWN) {
-        spawn_error = syscall_spawn(args[SYSCALL_ARG_A], args[SYSCALL_ARG_B], &args[SYSCALL_ARG_RESULT]);
-        if (spawn_error == 0) {
-            return EXEC_REASON_WAIT_CHILD;
-        }
-
-        args[SYSCALL_ARG_RESULT] = spawn_error;
-        return EXEC_REASON_SYSCALL_DONE;
-    }
-
-    // 番号に対応する機能を実行し，戻り値を置き場へ書き込む
-    args[SYSCALL_ARG_RESULT] = syscall_dispatch(args[SYSCALL_ARG_NUMBER], args[SYSCALL_ARG_A], args[SYSCALL_ARG_B],
-                                                args[SYSCALL_ARG_C], args[SYSCALL_ARG_D]);
+    // 戻り値を置き場へ書き込む
+    args[SYSCALL_ARG_RESULT] = result;
     return EXEC_REASON_SYSCALL_DONE;
 }

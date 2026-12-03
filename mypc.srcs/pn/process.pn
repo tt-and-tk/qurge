@@ -41,14 +41,15 @@ struct Process {
     unsigned int sp;                                 // SP(領域の中の番地)
     unsigned int pc;                                 // 再開する命令のPC
     unsigned int registers[PROCESS_REGISTER_COUNT];  // r0〜r15・RSI・RAX
-    // 子の終了を待つ間だけ意味を持つ，子の終わり方の書き込み先(親の領域の中にあるため，メモリの番地で控える)
-    int *spawn_result;                               // spawnの戻り値
-    int *spawn_exit_status;                          // 子の終了状態
+    // このプロセスがspawnで起動した子の，終わり方の書き込み先(このプロセスの領域の中を指すメモリの番地．子の終了を待つ間だけ使う)
+    int *spawn_result;                               // spawnの戻り値の書き込み先
+    int *spawn_exit_status;                          // 子の終了状態の書き込み先
 };
 
 // プロセステーブル(親・実行中のプロセスなどをプロセステーブルでの位置で指すため，各要素は動かさない)
 struct Process process_table[PROCESS_MAX];
-int process_current = PROCESS_NONE;  // 実行中のプロセス(ユーザーモードで動いているか，そのプロセスのシステムコールを処理している)のプロセステーブルでの位置．シェルが動いている間は，どのプロセスも指さない位置
+// 実行中のプロセス(ユーザーモードで動いているか，システムコールを処理しているプロセス)のプロセステーブルでの位置．シェルが動いている間は，どのプロセスも指さない位置
+int process_current = PROCESS_NONE;
 
 // 先頭のメモリの番地baseから大きさsizeの候補の範囲に，領域を割り振れるかを返す(baseはプロセス用の範囲の中にあること)
 // 戻り値: 1(割り振れる) / 0(割り振れない)
@@ -181,7 +182,8 @@ void process_destroy(int process) {
 
 // すべてのプロセスをプロセステーブルから外し，実行中のプロセスが無い状態(シェルが動く状態)にする
 void process_destroy_all(void) {
-    // すべての要素を空ける(構造体の配列には初期化子を書けず，電源を入れた直後の値は保証されない．rebootのときは前に動いていたプロセスの要素が残っている．どちらの場合もここで空ける)
+    // すべての要素を空ける
+    // (電源を入れた直後は，構造体の配列に初期化子を書けず値が保証されないため．rebootのときは，それまで動いていたプロセスの要素が残っているため)
     for (int i = 0; i < PROCESS_MAX; i++) {
         process_destroy(i);
     }

@@ -10,8 +10,8 @@
 #include "exec.pn"
 
 static const int INPUT_SIZE = CONSOLE_LINE_SIZE;  // 1行分の入力バッファの要素数(引数を取り出す配列も同じ幅で確保し，打ち切りを起こさない)
-static const int EXIT_SUCCESS = 0;                // 組み込みコマンドが成功した場合と，バックグラウンドのプロセスを起動した場合の終了状態
-static const int EXIT_FAILURE = 1;                // コマンドがエラーになった場合(実行ファイルを実行できなかった場合と，'&'のエラーを含む)と，フォアグラウンドのプロセスが例外で終わった場合の終了状態
+static const int EXIT_SUCCESS = 0;                // コマンドが成功した場合(実行ファイルをバックグラウンドで実行する場合は，起動できた場合)の終了状態
+static const int EXIT_FAILURE = 1;                // コマンドがエラーになった場合と，フォアグラウンドのプロセスが例外で終わった場合の終了状態
 
 static char input[INPUT_SIZE];                     // 1行分の入力バッファ
 static char cmd[INPUT_SIZE];                       // 入力の先頭トークン(コマンド名)
@@ -532,7 +532,7 @@ static int handle_help(int pos) {
 // - 直前のコマンドが例外で終わった場合: "exception <原因の番号>"(プロセスが返しうる数値と区別するため)
 // - それ以外の場合: 保持している終了状態の10進数
 // 何度実行しても同じ値を確かめられるよう，保持している終了状態をそのまま返し，終了状態と例外の原因を変えない
-// ほかの組み込みコマンドはエラーで終了状態を1にするが，このコマンドは引数が多すぎるエラーと，バックグラウンドでの実行を求められたエラーでも変えない
+// ほかの組み込みコマンドはエラーで終了状態を1にするが，このコマンドはエラーでも変えない
 static int handle_status(int pos) {
     // 引数を取らないコマンドのため，引数が指定されていればエラーを出力し，終了状態を変えずに返す
     if (has_extra_args(input, pos)) {
@@ -662,7 +662,7 @@ static int dispatch(int pos, int background) {
         handler = handle_exit;
     }
 
-    // statusコマンドは，直前のコマンドの終了状態と例外の原因を変えずに処理する(バックグラウンドでの実行を求められたエラーでも変えない)
+    // statusコマンドは，直前のコマンドの終了状態と例外の原因を変えずに処理する
     if (handler == handle_status) {
         if (background) {
             print_error("cannot run in background\n");
