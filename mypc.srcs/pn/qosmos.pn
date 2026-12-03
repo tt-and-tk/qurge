@@ -531,8 +531,7 @@ static int handle_help(int pos) {
 // statusコマンド: 直前のコマンドの終わり方(電源を入れたときの起動の成否か，直前のコマンドの成否)を1行で出力する．出力は次のどちらかである
 // - 直前のコマンドが例外で終わった場合: "exception <原因の番号>"(プロセスが返しうる数値と区別するため)
 // - それ以外の場合: 保持している終了状態の10進数
-// 何度実行しても同じ値を確かめられるよう，保持している終了状態をそのまま返し，終了状態と例外の原因を変えない
-// ほかの組み込みコマンドはエラーで終了状態を1にするが，このコマンドはエラーでも変えない
+// 何度実行しても同じ値を確かめられるよう，エラーの場合も含めて終了状態と例外の原因を変えず，保持している終了状態をそのまま返す
 static int handle_status(int pos) {
     // 引数を取らないコマンドのため，引数が指定されていればエラーを出力し，終了状態を変えずに返す
     if (has_extra_args(input, pos)) {
@@ -664,6 +663,7 @@ static int dispatch(int pos, int background) {
 
     // statusコマンドは，直前のコマンドの終了状態と例外の原因を変えずに処理する
     if (handler == handle_status) {
+        // バックグラウンドでの実行を求められれば，実行しない
         if (background) {
             print_error("cannot run in background\n");
             return exit_status;
@@ -681,7 +681,7 @@ static int dispatch(int pos, int background) {
         return run_executable(background);
     }
 
-    // 組み込みコマンドは，バックグラウンドでの実行を求められれば実行しない
+    // バックグラウンドでの実行を求められれば，実行しない
     if (background) {
         print_error("cannot run in background\n");
         return EXIT_FAILURE;
@@ -733,8 +733,8 @@ void main(void) {
         // 入力待ちであることを示すプロンプトを出力する
         console_print("> ");
 
-        // コンソールから1行受け取る．1行がそろうまで，届いている文字を受け取る処理と，動かせるプロセスを1つ選んでカーネルへ戻るまで動かす処理を交互に行う
-        // (プロセスはタイマー割り込みで止められるたびにカーネルへ戻るため，バックグラウンドのプロセスが動く間も入力できる)
+        // コンソールから1行受け取る．1行がそろうまで，届いている文字を受け取る処理と，動かせるプロセスを1つ選んで動かす処理を交互に行う
+        // (プロセスを動かす処理は，遅くともタイマー割り込みで戻るため，プロセスが動く間も入力できる)
         line = console_poll_line(input, INPUT_SIZE);
         while (line == CONSOLE_LINE_PENDING) {
             exec_schedule();
