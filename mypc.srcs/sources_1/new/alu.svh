@@ -75,8 +75,12 @@ package alu_p;
         else if (addr == 6'h18) begin
             is_readable = util_p::TRUE;
         end
+        // タイマーが数えたサイクル数
+        else if (addr == 6'h19) begin
+            is_readable = util_p::TRUE;
+        end
         // 空き
-        else if (6'h19 <= addr && addr <= 6'h1b) begin
+        else if (6'h1a <= addr && addr <= 6'h1b) begin
             is_readable = util_p::FALSE;
         end
         // フラグ
@@ -178,8 +182,12 @@ package alu_p;
         else if (addr == 6'h18) begin
             is_writable = util_p::TRUE;
         end
+        // タイマーが数えたサイクル数
+        else if (addr == 6'h19) begin
+            is_writable = util_p::TRUE;
+        end
         // 空き
-        else if (6'h19 <= addr && addr <= 6'h1b) begin
+        else if (6'h1a <= addr && addr <= 6'h1b) begin
             is_writable = util_p::FALSE;
         end
         // フラグ
@@ -283,8 +291,12 @@ package alu_p;
         else if (addr == 6'h18) begin
             used_bits = '1;
         end
+        // タイマーが数えたサイクル数
+        else if (addr == 6'h19) begin
+            used_bits = '1;
+        end
         // 空き
-        else if (6'h19 <= addr && addr <= 6'h1b) begin
+        else if (6'h1a <= addr && addr <= 6'h1b) begin
             used_bits = '0;
         end
         // フラグ．値を格納する命令がない
@@ -385,8 +397,8 @@ package alu_p;
             || addr == 6'h15 || addr == 6'h16
             // または，割り込みハンドラの番地(ユーザーモードのプログラムに，割り込みの飛び先を変えさせない)
             || addr == 6'h17
-            // または，割り込み周期(ユーザーモードのプログラムに，割り込みを止めさせない)
-            || addr == 6'h18
+            // または，割り込み周期とタイマーが数えたサイクル数(ユーザーモードのプログラムに，割り込みを止めさせたり遅らせたりさせない)
+            || addr == 6'h18 || addr == 6'h19
             // または，周辺機器のレジスタ(OSが状態を持つため，ユーザーモードのプログラムに書き換えさせない)
             || addr >= 6'h20;
     endfunction
