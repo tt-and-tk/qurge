@@ -2087,6 +2087,7 @@ module cpu_tb;
         int interrupted_after_div;   // 割り込み周期を変えながら実行したうち，割り算の次の命令を取得する前に割り込まれた回数
         int interrupted_after_jump;  // 割り込み周期を変えながら実行したうち，ジャンプの飛び先の命令を取得する前に割り込まれた回数
         int stop_pc;                 // 割り算・ジャンプを含む命令列を割り込み周期を変えながら実行するテストケースで，割り込みで止めた命令のPC(割り込まれずに正常終了した場合は，正常終了を表す命令のPC)
+        int timer_reads[$];          // TCOUNTを読み出す前のNOPの数を変えながら実行したときの，各実行で読み出したTCOUNT
 
         // 0以外を書き込んで実行した後に，リセットしてから読み出す(リセットで0に戻ることを確かめるため)．
         // 読み出す前にr1・r2へ0以外を入れておき，読み出した値で書き換わることを確かめる
@@ -2115,14 +2116,38 @@ module cpu_tb;
         expect_reg(1, 32'd1234);
         expect_reg(TCOUNT_ADDR, 32'd1234);
 
-        // 割り込み周期を長くし，TCOUNTへ100を書き込んだ直後に読み出し，10回繰り返すループ(約50サイクル)の後にもう一度読み出す
-        `BEGIN_TEST("TCOUNTへ書き込むと，書き込んだ値から1サイクルに1つ数える");
-        run({movi(TINTERVAL_ADDR, 32'd1000), movi(TCOUNT_ADDR, 32'd100), movr(1, TCOUNT_ADDR), kernel_busy_loop(10), movr(2, TCOUNT_ADDR)});
-        // 直後に読み出すと書き込んだ値が読め，ループの後はループのサイクル数ほど増えている
+        // 割り込み周期を長くし，TCOUNTへ100を書き込んだ直後に読み出す
+        `BEGIN_TEST("TCOUNTへ書き込んだ直後に読み出すと，書き込んだ値が読める");
+        run('{movi(TINTERVAL_ADDR, 32'd1000), movi(TCOUNT_ADDR, 32'd100), movr(1, TCOUNT_ADDR)});
+        // 書き込んだ値が読める
         expect_end();
         expect_reg(1, 32'd100);
-        if (regs[2] < 120 || regs[2] >= 300) begin
-            fail($sformatf("ループの後に読み出したTCOUNTが，ループのサイクル数に見合わない(%0d)", regs[2]));
+
+        // 割り込み周期を10サイクルにしてTCOUNTへ0を書き込み，NOP(1サイクルに1つずつ進む)の数を1つずつ変えてからTCOUNTを読み出す．
+        // NOPは3個以上置く(2個以下では，TCOUNTへの書き込みを終える前に読み出し，数え始める前の書き込む値が読めるため)
+        `BEGIN_TEST("TINTERVALが0以外の間，TCOUNTは1サイクルに1つ増え，割り込み周期に達すると0に戻る");
+        timer_reads.delete();
+        // NOPの数を3個から27個まで変えながら実行し，読み出したTCOUNTを控える
+        for (int nops = 3; nops <= 27; nops++) begin
+            machine_queue_t body;  // ROMへ書き込む命令列
+
+            // 割り込み周期とTCOUNTを書き込み，指定した数のNOPを置いてから読み出す命令列を組む
+            body = {movi(TINTERVAL_ADDR, 32'd10), movi(TCOUNT_ADDR, 32'd0)};
+            repeat (nops) begin
+                body.push_back(nop());
+            end
+            body.push_back(movr(1, TCOUNT_ADDR));
+
+            // 実行し，読み出したTCOUNTを控える
+            run(body);
+            expect_end();
+            timer_reads.push_back(regs[1]);
+        end
+        // NOPが1個多いと読み出す値は1つ進み，割り込み周期の10に達すると0に戻る(NOP3個のときの値を基準に，NOPの増分を10で割った余りだけ進む)
+        foreach (timer_reads[i]) begin
+            if (timer_reads[i] != (timer_reads[0] + i) % 10) begin
+                fail($sformatf("NOP%0d個で読み出したTCOUNTが%0dである(NOP3個では%0d)", i + 3, timer_reads[i], timer_reads[0]));
+            end
         end
 
         // 割り込みハンドラを正常終了を表す命令(ROMのPC 6)にし，割り込み周期を0にしてユーザーモードで15命令を実行する
@@ -2357,6 +2382,28 @@ module cpu_tb;
         expect_interrupt_jump(0);
         expect_reg(1, 32'd0);
 
+        // 割り込み周期を1サイクルにして割り込みを保留中にしたまま実行を終え，次の実行では割り込み周期を長い値にしてユーザーモードへ移る．
+        // 割り込みハンドラはROMのPC 6(正常終了を表す命令)に置く
+        `BEGIN_TEST("リセットすると，保留中の割り込みを取り消す");
+        run('{movi(TINTERVAL_ADDR, 32'd1), nop(), nop()});
+        user_code = '{movi(1, 32'd1)};
+        run({movi(IENTRY_ADDR, 32'd6), movi(TINTERVAL_ADDR, 32'd1000), enter_user_mode()});
+        // 割り込まれずに，ユーザーモードで正常終了する
+        expect_end();
+        expect_kernel_mode(1'b0);
+        expect_reg(1, 32'd1);
+
+        // 割り込み周期を1サイクルにして割り込みを保留中にしてから，割り込み周期を0にしてTCOUNTへ0を書き込み，割り込み周期を長い値に戻してユーザーモードへ移る．
+        // 割り込みハンドラはROMのPC 11(正常終了を表す命令)に置く
+        `BEGIN_TEST("TINTERVALが0の間にTCOUNTへ書き込んでも，保留中の割り込みを取り消す");
+        user_code = '{movi(1, 32'd1)};
+        run({movi(IENTRY_ADDR, 32'd11), movi(TINTERVAL_ADDR, 32'd1), nop(), nop(), movi(TINTERVAL_ADDR, 32'd0), movi(TCOUNT_ADDR, 32'd0),
+             movi(TINTERVAL_ADDR, 32'd1000), enter_user_mode()});
+        // 割り込まれずに，ユーザーモードで正常終了する
+        expect_end();
+        expect_kernel_mode(1'b0);
+        expect_reg(1, 32'd1);
+
         // 割り込み周期を1サイクルにして割り込みを保留中にしてから，割り込み周期を長い値に書き換え，TCOUNTへ0を書き込んでユーザーモードへ移る．
         // 割り込みハンドラはROMのPC 10(正常終了を表す命令)に置く
         `BEGIN_TEST("TCOUNTへ書き込むと，保留中の割り込みを取り消す");
@@ -2388,23 +2435,41 @@ module cpu_tb;
         expect_kernel_mode(1'b0);
         expect_reg(1, 32'd1);
 
-        // 割り込み周期を長くし，TCOUNTを割り込み周期の少し手前にしてから，NOPの数を変えて，タイマーが割り込み周期に達するサイクルとTCOUNTへ500を書き込むサイクルを重ねる．
+        // メモリの0x100番地に500を置き，割り込み周期を長くしてTCOUNTを割り込み周期の少し手前にしてから，NOPの数を変えて，
+        // タイマーが割り込み周期に達するサイクルとTCOUNTへ500を書き込むサイクルを重ねる．書き込みは，即値の代入とメモリからの読み込みの両方で行う．
         // その後，数命令おいてTCOUNTを読み出し，ユーザーモードへ移る．割り込みハンドラは正常終了を表す命令に置く
         `BEGIN_TEST("タイマーが割り込み周期に達するサイクルにTCOUNTへ書き込んでも，書き込んだ値から数え，保留中の割り込みを取り消す");
-        for (int nops = 0; nops <= 15; nops++) begin
-            machine_queue_t body;  // ROMへ書き込む命令列(先頭に置く割り込みハンドラの番地の書き込みを除く)
-            body = {movi(TINTERVAL_ADDR, 32'd1000), movi(TCOUNT_ADDR, 32'd990)};
-            repeat (nops) body.push_back(nop());
-            body = {body, movi(TCOUNT_ADDR, 32'd500), nop(), nop(), movr(1, TCOUNT_ADDR), enter_user_mode()};
-            user_code = '{movi(2, 32'd2)};
-            run({movi(IENTRY_ADDR, body.size() + 1), body});
-            // 割り込まれずに，ユーザーモードで正常終了する
-            expect_end();
-            expect_kernel_mode(1'b0);
-            expect_reg(2, 32'd2);
-            // 読み出したTCOUNTは，書き込んだ500から数え進めた値である
-            if (regs[1] < 500 || regs[1] >= 600) begin
-                fail($sformatf("書き込んだ値から数えていない(NOP%0d個で%0d)", nops, regs[1]));
+        // TCOUNTへ書き込む命令を，即値の代入とメモリからの読み込みに切り替えて実行する
+        for (int from_memory = 0; from_memory <= 1; from_memory++) begin
+            // NOPの数を0個から15個まで変えながら実行する
+            for (int nops = 0; nops <= 15; nops++) begin
+                machine_queue_t body;  // ROMへ書き込む命令列(先頭に置く割り込みハンドラの番地の書き込みを除く)
+
+                // メモリへ500を置き，割り込み周期とTCOUNTを書き込み，指定した数のNOPを置いてからTCOUNTへ500を書き込んで，数命令後に読み出す命令列を組む
+                body = {movi(3, 32'd500), wm(4'hf, 6'h00, 3, im(32'h100)), movi(TINTERVAL_ADDR, 32'd1000), movi(TCOUNT_ADDR, 32'd990)};
+                repeat (nops) begin
+                    body.push_back(nop());
+                end
+                body.push_back(from_memory ? rm(4'hf, 6'h00, TCOUNT_ADDR, im(32'h100)) : movi(TCOUNT_ADDR, 32'd500));
+                body = {body, nop(), nop(), movr(1, TCOUNT_ADDR), enter_user_mode()};
+
+                // ユーザーモードではr2へ代入し，割り込みハンドラの番地を正常終了を表す命令にして実行する
+                user_code = '{movi(2, 32'd2)};
+                run({movi(IENTRY_ADDR, body.size() + 1), body});
+
+                // 割り込まれずに，ユーザーモードで正常終了する
+                expect_end();
+                expect_kernel_mode(1'b0);
+                expect_reg(2, 32'd2);
+                // 読み出したTCOUNTは，書き込んだ500から数え進めた値である
+                if (
+                    // 書き込んだ値より小さい
+                    regs[1] < 500
+                    // または，書き込んでから数命令の間に数えるサイクル数を大きく超えている
+                    || regs[1] >= 600
+                ) begin
+                    fail($sformatf("書き込んだ値から数えていない(%s，NOP%0d個で%0d)", from_memory ? "メモリからの読み込み" : "即値の代入", nops, regs[1]));
+                end
             end
         end
 
