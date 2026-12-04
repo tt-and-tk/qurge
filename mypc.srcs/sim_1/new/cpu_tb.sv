@@ -2084,10 +2084,11 @@ module cpu_tb;
 
     // タイマー割り込みと，IENTRY・TINTERVAL・TCOUNT
     task automatic test_interrupt();
+        int timer_reads[$];          // TCOUNTを読み出す前のNOPの数を変えながら実行したときの，各実行で読み出したTCOUNT
+        bit tcount_write_from_memory[2] = '{1'b0, 1'b1};  // TCOUNTへ書き込む命令の種類(0: 即値の代入，1: メモリからの読み込み)
         int interrupted_after_div;   // 割り込み周期を変えながら実行したうち，割り算の次の命令を取得する前に割り込まれた回数
         int interrupted_after_jump;  // 割り込み周期を変えながら実行したうち，ジャンプの飛び先の命令を取得する前に割り込まれた回数
         int stop_pc;                 // 割り算・ジャンプを含む命令列を割り込み周期を変えながら実行するテストケースで，割り込みで止めた命令のPC(割り込まれずに正常終了した場合は，正常終了を表す命令のPC)
-        int timer_reads[$];          // TCOUNTを読み出す前のNOPの数を変えながら実行したときの，各実行で読み出したTCOUNT
 
         // 0以外を書き込んで実行した後に，リセットしてから読み出す(リセットで0に戻ることを確かめるため)．
         // 読み出す前にr1〜r3へ0以外を入れておき，読み出した値で書き換わることを確かめる
@@ -2119,12 +2120,13 @@ module cpu_tb;
         // 割り込み周期を長くし，TCOUNTへ100を書き込んだ直後に読み出す
         `BEGIN_TEST("TCOUNTへ書き込んだ直後に読み出すと，書き込んだ値が読める");
         run('{movi(TINTERVAL_ADDR, 32'd1000), movi(TCOUNT_ADDR, 32'd100), movr(1, TCOUNT_ADDR)});
+
         // 書き込んだ値が読める
         expect_end();
         expect_reg(1, 32'd100);
 
         // 割り込み周期を10サイクルにしてTCOUNTへ0を書き込み，NOP(1サイクルに1つずつ進む)の数を1つずつ変えてからTCOUNTを読み出す．
-        // NOPは3個以上置く(2個以下では，TCOUNTへの書き込みを終える前に読み出し，数え始める前の書き込む値が読めるため)
+        // NOPは3個以上置く(2個以下では，読み出す命令がTCOUNTへの書き込みを終える前の時点で読み出し，数えた値ではなく書き込む0を受け取るため)
         `BEGIN_TEST("TINTERVALが0以外の間，TCOUNTは1サイクルに1つ増え，割り込み周期に達すると0に戻る");
         timer_reads.delete();
         // NOPの数を3個から27個まで変えながら実行し，読み出したTCOUNTを控える
@@ -2143,7 +2145,7 @@ module cpu_tb;
             expect_end();
             timer_reads.push_back(regs[1]);
         end
-        // NOPが1個多いと読み出す値は1つ進み，割り込み周期の10に達すると0に戻る(NOP3個のときの値を基準に，NOPの増分を10で割った余りだけ進む)
+        // 控えた各値が，NOP3個のときの値から，NOPが1個多いごとに1つ進み，割り込み周期の10に達すると0に戻ることを確かめる
         foreach (timer_reads[i]) begin
             if (timer_reads[i] != (timer_reads[0] + i) % 10) begin
                 fail($sformatf("NOP%0d個で読み出したTCOUNTが%0dである(NOP3個では%0d)", i + 3, timer_reads[i], timer_reads[0]));
@@ -2361,6 +2363,7 @@ module cpu_tb;
         `BEGIN_TEST("TINTERVALが0なら，割り込みが保留中でも，ユーザーモードの実行は割り込まれない");
         user_code = '{movi(1, 32'd1)};
         run({movi(IENTRY_ADDR, 32'd9), movi(TINTERVAL_ADDR, 32'd1), nop(), nop(), movi(TINTERVAL_ADDR, 32'd0), enter_user_mode()});
+
         // 割り込まれずに，ユーザーモードで正常終了する
         expect_end();
         expect_kernel_mode(1'b0);
@@ -2370,6 +2373,7 @@ module cpu_tb;
         `BEGIN_TEST("TINTERVALを0にしても保留中の割り込みは残り，0以外に戻すとユーザーモードへ移った直後に割り込む");
         user_code = '{movi(1, 32'd1)};
         run({movi(IENTRY_ADDR, 32'd10), movi(TINTERVAL_ADDR, 32'd1), nop(), nop(), movi(TINTERVAL_ADDR, 32'd0), movi(TINTERVAL_ADDR, 32'd1000), enter_user_mode()});
+
         // ユーザーモードの最初の命令を取得する前に割り込む
         expect_interrupt_jump(0);
         expect_reg(1, 32'd0);
@@ -2378,27 +2382,18 @@ module cpu_tb;
         `BEGIN_TEST("TCOUNTへ書き込まなければ，TINTERVALを書き換えても保留中の割り込みは残る");
         user_code = '{movi(1, 32'd1)};
         run({movi(IENTRY_ADDR, 32'd9), movi(TINTERVAL_ADDR, 32'd1), nop(), nop(), movi(TINTERVAL_ADDR, 32'd1000), enter_user_mode()});
+
         // ユーザーモードの最初の命令を取得する前に割り込む
         expect_interrupt_jump(0);
         expect_reg(1, 32'd0);
 
         // 割り込み周期を1サイクルにして割り込みを保留中にしたまま実行を終え，次の実行では割り込み周期を長い値にしてユーザーモードへ移る．
-        // 割り込みハンドラはROMのPC 6(正常終了を表す命令)に置く
+        // 次の実行は，実行を始める前にリセットを入れる．割り込みハンドラはROMのPC 6(正常終了を表す命令)に置く
         `BEGIN_TEST("リセットすると，保留中の割り込みを取り消す");
         run('{movi(TINTERVAL_ADDR, 32'd1), nop(), nop()});
         user_code = '{movi(1, 32'd1)};
         run({movi(IENTRY_ADDR, 32'd6), movi(TINTERVAL_ADDR, 32'd1000), enter_user_mode()});
-        // 割り込まれずに，ユーザーモードで正常終了する
-        expect_end();
-        expect_kernel_mode(1'b0);
-        expect_reg(1, 32'd1);
 
-        // 割り込み周期を1サイクルにして割り込みを保留中にしてから，割り込み周期を0にしてTCOUNTへ0を書き込み，割り込み周期を長い値に戻してユーザーモードへ移る．
-        // 割り込みハンドラはROMのPC 11(正常終了を表す命令)に置く
-        `BEGIN_TEST("TINTERVALが0の間にTCOUNTへ書き込んでも，保留中の割り込みを取り消す");
-        user_code = '{movi(1, 32'd1)};
-        run({movi(IENTRY_ADDR, 32'd11), movi(TINTERVAL_ADDR, 32'd1), nop(), nop(), movi(TINTERVAL_ADDR, 32'd0), movi(TCOUNT_ADDR, 32'd0),
-             movi(TINTERVAL_ADDR, 32'd1000), enter_user_mode()});
         // 割り込まれずに，ユーザーモードで正常終了する
         expect_end();
         expect_kernel_mode(1'b0);
@@ -2409,6 +2404,7 @@ module cpu_tb;
         `BEGIN_TEST("TCOUNTへ書き込むと，保留中の割り込みを取り消す");
         user_code = '{movi(1, 32'd1)};
         run({movi(IENTRY_ADDR, 32'd10), movi(TINTERVAL_ADDR, 32'd1), nop(), nop(), movi(TINTERVAL_ADDR, 32'd1000), movi(TCOUNT_ADDR, 32'd0), enter_user_mode()});
+
         // 割り込まれずに，ユーザーモードで正常終了する
         expect_end();
         expect_kernel_mode(1'b0);
@@ -2420,6 +2416,7 @@ module cpu_tb;
         user_code = '{movi(1, 32'd1)};
         run({movi(2, 32'd0), wm(4'hf, 6'h00, 2, im(32'h100)), movi(IENTRY_ADDR, 32'd11), movi(TINTERVAL_ADDR, 32'd1), nop(),
              movi(TINTERVAL_ADDR, 32'd1000), rm(4'hf, 6'h00, TCOUNT_ADDR, im(32'h100)), enter_user_mode()});
+
         // 割り込まれずに，ユーザーモードで正常終了する
         expect_end();
         expect_kernel_mode(1'b0);
@@ -2430,17 +2427,32 @@ module cpu_tb;
         `BEGIN_TEST("同時実行の2番目の命令でTCOUNTへ書き込んでも，保留中の割り込みを取り消す");
         user_code = '{movi(1, 32'd1)};
         run({movi(IENTRY_ADDR, 32'd11), movi(TINTERVAL_ADDR, 32'd1), nop(), nop(), movi(TINTERVAL_ADDR, 32'd1000), nop(), movi(TCOUNT_ADDR, 32'd0), enter_user_mode()});
+
+        // 割り込まれずに，ユーザーモードで正常終了する
+        expect_end();
+        expect_kernel_mode(1'b0);
+        expect_reg(1, 32'd1);
+
+        // 割り込み周期を1サイクルにして割り込みを保留中にしてから，割り込み周期を0にしてTCOUNTへ0を書き込み，割り込み周期を長い値に戻してユーザーモードへ移る．
+        // 割り込みハンドラはROMのPC 11(正常終了を表す命令)に置く
+        `BEGIN_TEST("TINTERVALが0の間にTCOUNTへ書き込んでも，保留中の割り込みを取り消す");
+        user_code = '{movi(1, 32'd1)};
+        run({movi(IENTRY_ADDR, 32'd11), movi(TINTERVAL_ADDR, 32'd1), nop(), nop(), movi(TINTERVAL_ADDR, 32'd0), movi(TCOUNT_ADDR, 32'd0),
+             movi(TINTERVAL_ADDR, 32'd1000), enter_user_mode()});
+
         // 割り込まれずに，ユーザーモードで正常終了する
         expect_end();
         expect_kernel_mode(1'b0);
         expect_reg(1, 32'd1);
 
         // メモリの0x100番地に500を置き，割り込み周期を長くしてTCOUNTを割り込み周期の少し手前にしてから，NOPの数を変えて，
-        // タイマーが割り込み周期に達するサイクルとTCOUNTへ500を書き込むサイクルを重ねる．書き込みは，即値の代入とメモリからの読み込みの両方で行う．
+        // タイマーが割り込み周期に達するサイクルと，即値の代入かメモリからの読み込みでTCOUNTへ500を書き込むサイクルを重ねる．
         // その後，数命令おいてTCOUNTを読み出し，ユーザーモードへ移る．割り込みハンドラは正常終了を表す命令に置く
         `BEGIN_TEST("タイマーが割り込み周期に達するサイクルにTCOUNTへ書き込んでも，書き込んだ値から数え，保留中の割り込みを取り消す");
         // TCOUNTへ書き込む命令を，即値の代入とメモリからの読み込みに切り替えて実行する
-        for (int from_memory = 0; from_memory <= 1; from_memory++) begin
+        foreach (tcount_write_from_memory[k]) begin
+            bit from_memory = tcount_write_from_memory[k];  // メモリからの読み込みでTCOUNTへ書き込むか
+
             // NOPの数を0個から15個まで変えながら実行する
             for (int nops = 0; nops <= 15; nops++) begin
                 machine_queue_t body;  // ROMへ書き込む命令列(先頭に置く割り込みハンドラの番地の書き込みを除く)
@@ -2461,6 +2473,7 @@ module cpu_tb;
                 expect_end();
                 expect_kernel_mode(1'b0);
                 expect_reg(2, 32'd2);
+
                 // 読み出したTCOUNTは，書き込んだ500から数え進めた値である
                 if (
                     // 書き込んだ値より小さい
@@ -2477,6 +2490,7 @@ module cpu_tb;
         `BEGIN_TEST("TCOUNTへ割り込み周期以上の値を書き込むと，次に数えるサイクルに割り込みを保留中にする");
         user_code = '{movi(1, 32'd1)};
         run({movi(IENTRY_ADDR, 32'd7), movi(TINTERVAL_ADDR, 32'd1000), movi(TCOUNT_ADDR, 32'hffff_0000), enter_user_mode()});
+
         // ユーザーモードの最初の命令を取得する前に割り込む
         expect_interrupt_jump(0);
         expect_reg(1, 32'd0);
@@ -2485,6 +2499,7 @@ module cpu_tb;
         `BEGIN_TEST("TINTERVALをTCOUNTより小さくすると，次に数えるサイクルに割り込みを保留中にする");
         user_code = '{movi(1, 32'd1)};
         run({movi(IENTRY_ADDR, 32'd12), movi(TINTERVAL_ADDR, 32'd1000), kernel_busy_loop(40), movi(TINTERVAL_ADDR, 32'd100), enter_user_mode()});
+
         // ユーザーモードの最初の命令を取得する前に割り込む
         expect_interrupt_jump(0);
         expect_reg(1, 32'd0);
@@ -2494,6 +2509,7 @@ module cpu_tb;
         `BEGIN_TEST("TCOUNTへ書き込まなければ，TINTERVALへ書き込んでからタイマーが割り込み周期に達すると割り込む");
         user_code = '{movi(1, 32'd1)};
         run({movi(IENTRY_ADDR, 32'd17), movi(TINTERVAL_ADDR, 32'd300), kernel_busy_loop(40), nop(), kernel_busy_loop(40), enter_user_mode()});
+
         // 2つ目のループの間にタイマーが割り込み周期に達し，ユーザーモードの最初の命令を取得する前に割り込む
         expect_interrupt_jump(0);
 
@@ -2502,6 +2518,7 @@ module cpu_tb;
         `BEGIN_TEST("TCOUNTへ0を書き込むと，0から数え直す");
         user_code = '{movi(1, 32'd1)};
         run({movi(IENTRY_ADDR, 32'd17), movi(TINTERVAL_ADDR, 32'd300), kernel_busy_loop(40), movi(TCOUNT_ADDR, 32'd0), kernel_busy_loop(40), enter_user_mode()});
+
         // 書き込んでからタイマーが割り込み周期に達する前に，ユーザーモードで正常終了する
         expect_end();
         expect_kernel_mode(1'b0);
