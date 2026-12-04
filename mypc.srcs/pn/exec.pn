@@ -377,7 +377,8 @@ static void exec_finish(int process, enum ExecReason reason) {
     process_destroy(process);
 }
 
-// 動かせるプロセスを1つ選び，システムコールの処理を終えた以外の理由でカーネルへ戻るまで動かす．動かせるプロセスが無ければ何もしない
+// 動かせるプロセスを1つ選び，カーネルへ戻るまで動かす．動かせるプロセスが無ければ何もしない
+// ただし，システムコールの処理を終えて戻ったときは，呼び出し元へ戻らずに同じプロセスを続ける
 void exec_schedule(void) {
     int process = exec_select();  // 動かすプロセスのプロセステーブルでの位置
     enum ExecReason reason;       // カーネルへ戻った理由
