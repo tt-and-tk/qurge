@@ -49,10 +49,12 @@ const int CONSOLE_TCP_LISTENING = 1;  // 待ち受け中
 const int CONSOLE_TCP_CONNECTED = 2;  // 接続中
 
 // 入力を受け取る関数が，文字の代わりに返す値
+static const int CONSOLE_NO_CHAR = -2;         // どちらの端末からも文字が届いていない
 static const int CONSOLE_NEW_CONNECTION = -1;  // 受け取る前に，新たな端末がtelnetで接続した
 
 // 1行の入力の結果
-const int CONSOLE_LINE_DONE = 1;            // 1行を受け取った
+const int CONSOLE_LINE_DONE = 1;            // 1行がそろった
+const int CONSOLE_LINE_PENDING = 2;         // 1行がまだそろっていない
 const int CONSOLE_LINE_NEW_CONNECTION = 0;  // 受け取る途中で，新たな端末がtelnetで接続した(受け取り途中の行は捨てる)
 
 // telnetのコマンドの値
@@ -85,6 +87,8 @@ static int console_tcp_input_position = 0;                       // 受信した
 static int console_tcp_after_cr = 0;                             // telnetで接続した端末から直前に受け取った文字が復帰(CR)か(0:違う，1:復帰)
 static int console_uart_after_cr = 0;                            // UARTで接続した端末から直前に受け取った文字が復帰(CR)か(0:違う，1:復帰)
 static int console_last_input_terminal = CONSOLE_TERMINAL_UART;  // 直前に受け取った文字を送ってきた端末の種類
+static char console_line[CONSOLE_LINE_SIZE];                     // 受け取り途中の1行(1行がそろうまで，受け取る側によらず1つを共有する)
+static int console_line_length = 0;                              // 受け取り途中の1行に格納した文字数
 static int console_telnet_state = TELNET_STATE_DATA;             // telnetの受信の状態
 static unsigned char console_telnet_command = 0;                 // 受け取った交渉のコマンド(オプションの番号を待つ間に控える)
 static int console_telnet_echo = 0;                              // エコーのオプションが有効か(0:無効，1:有効．有効な間だけ，入力された文字をtelnetで接続した端末へ表示する)
@@ -494,15 +498,15 @@ static int console_skip_after_cr(int *after_cr, int c) {
     return 0;
 }
 
-// どちらかの端末から1文字届くか，新たな端末がtelnetで接続するまで待つ(何を返すかは戻り値の説明を参照)
+// どちらかの端末から1文字を受け取る．文字が届いていなければ，待たずに戻る
 // telnetで接続した端末からはtelnetのコマンドを除いたデータを受け取り，どちらの端末からも復帰の直後のLF・NULは読み捨てる
 // 文字を受け取ったときは，その文字を送ってきた端末の種類も控える
-// 戻り値: 受け取った文字の値(0〜255) / CONSOLE_NEW_CONNECTION(新たな端末がtelnetで接続した)
+// 戻り値: 受け取った文字の値(0〜255) / CONSOLE_NO_CHAR(どちらの端末からも文字が届いていない) / CONSOLE_NEW_CONNECTION(新たな端末がtelnetで接続した)
 static int console_receive_char(void) {
     int b;  // telnetでの接続から受信したバイトの値(0〜255)か，受信したバイトが無いことを表す-1
     int c;  // 受け取った文字の値(0〜255)か，文字が無いことを表す-1
 
-    // 文字が得られるまで，両方の端末を交互に確かめる
+    // 読み捨てるバイトやtelnetのコマンドの一部を受け取った間は，両方の端末を確かめ直す
     while (1) {
         // UARTで接続した端末から受信していれば，その文字を受け取る
         c = uart_receive();
@@ -520,10 +524,10 @@ static int console_receive_char(void) {
         if (console_poll_connection()) {
             return CONSOLE_NEW_CONNECTION;
         }
-        // telnetで接続した端末から受信したバイトを1つ取り出す(無ければ，両方の端末を確かめ直す)
+        // telnetで接続した端末から受信したバイトを1つ取り出す(無ければ，どちらの端末からも文字が届いていない)
         b = console_receive_tcp_byte();
         if (b < 0) {
-            continue;
+            return CONSOLE_NO_CHAR;
         }
         // telnetのプロトコルに従って処理し，コマンドの一部であれば次のバイトへ進む
         c = console_telnet_receive(b);
@@ -540,64 +544,109 @@ static int console_receive_char(void) {
     }
 }
 
-// コンソールから改行までの1行を受け取るか，新たな端末がtelnetで接続するまで待つ(何を返すかは戻り値の説明を参照)
-// 1行を受け取る間は，受け取った文字のエコーと1行の編集を行い，ヌル終端付きで配列へ格納する
-// - 復帰(CR)か改行(LF)で行を確定し，復帰と改行をエコーする．確定した文字を送ってきた端末を，その行が入力された端末として控える
-// - BSとDELは，格納した直前の1文字を取り消し，画面から消すエコーを送る(格納した文字が無ければ何もしない)
-// - 印字可能な文字とタブを格納してエコーする．配列の要素数-1文字を超える分と，それ以外の文字は捨てる
-// 新たな端末がtelnetで接続したときは，受け取り途中の行を捨てる(配列の内容は不定)
-// 戻り値: CONSOLE_LINE_DONE(1行を受け取った) / CONSOLE_LINE_NEW_CONNECTION(新たな端末がtelnetで接続した)
-int console_read_line(char *buf, int size) {
-    int length = 0;  // 格納した文字数
-    int c;           // 受け取った文字の値
+// コンソールに届いている文字を，受け取り途中の1行へ格納する．1行がそろっていなければ，待たずに戻る
+// 受け取り途中の1行は，受け取る側によらず1つを共有する．1行がそろったら，格納先に収まる分をヌル終端付きで格納先bufへ写す
+// size: 格納先の要素数(1以上)．受け取り途中の1行の文字数がsize-1とコンソールの1行の大きさ-1の小さい方に達したら，それ以上は格納しない．格納先へ写す文字数も同じ上限までとする
+// 戻り値: CONSOLE_LINE_DONE(1行がそろった) / CONSOLE_LINE_PENDING(まだそろっていない) / CONSOLE_LINE_NEW_CONNECTION(新たな端末がtelnetで接続した)
+int console_poll_line(char *buf, int size) {
+    int limit = CONSOLE_LINE_SIZE - 1;  // 受け取り途中の1行の文字数と，格納先へ写す文字数の上限
+    int length;                         // 格納先へ写す文字数
+    int c;                              // 受け取った文字の値
 
-    // 行が確定するまで，1文字ずつ受け取って処理する
+    // 格納先がコンソールの1行より小さければ，格納先に収まる文字数までとする
+    if (size < CONSOLE_LINE_SIZE) {
+        limit = size - 1;
+    }
+
+    // 届いている文字が無くなるか，行が確定するか，新たな端末がtelnetで接続するまで，1文字ずつ受け取り，エコーと1行の編集をしながら処理する
     while (1) {
         // 1文字受け取る
         c = console_receive_char();
+
+        // 届いている文字が無ければ，そろっていないことを伝える
+        if (c == CONSOLE_NO_CHAR) {
+            return CONSOLE_LINE_PENDING;
+        }
+
         // 新たな端末がtelnetで接続すれば，受け取り途中の行を捨てて，そのことを伝える
         if (c == CONSOLE_NEW_CONNECTION) {
+            console_line_length = 0;
             return CONSOLE_LINE_NEW_CONNECTION;
         }
-        // 復帰か改行であれば，終端して行を確定する
+
+        // 復帰か改行であれば，行を確定する(行を確定した文字を送ってきた端末は，文字を受け取る関数が控えてある)
         if (c == '\r' || c == '\n') {
-            // 格納した文字列をヌル終端にする
+            // 写す文字数を，受け取り途中の1行の文字数と上限の小さい方にする
+            // (大きさの異なる格納先を指定して受け取っていた途中の1行を引き継ぐと，上限を超えた文字が残っていることがあるため)
+            length = console_line_length;
+            if (length > limit) {
+                length = limit;
+            }
+
+            // 写す文字数の文字を，ヌル終端付きで写す
+            for (int i = 0; i < length; i++) {
+                buf[i] = console_line[i];
+            }
             buf[length] = '\0';
+
+            // 次の1行を空から受け取る
+            console_line_length = 0;
+
             // 次の出力が次の行から始まるよう，復帰と改行をエコーする
             console_echo('\r');
             console_echo('\n');
-            // 1行を受け取ったことを伝える
+
+            // 1行がそろったことを伝える
             return CONSOLE_LINE_DONE;
         }
+
         // BSかDELであれば，直前の1文字を取り消す
         if (c == CONSOLE_BS || c == CONSOLE_DEL) {
             // 格納した文字が無ければ何もしない
-            if (length > 0) {
+            if (console_line_length > 0) {
                 // 格納した直前の1文字を取り消す
-                length--;
+                console_line_length--;
+
                 // カーソルを1つ戻し，空白で上書きして，もう1つ戻すことで画面から消す
                 console_echo(CONSOLE_BS);
                 console_echo(' ');
                 console_echo(CONSOLE_BS);
             }
+
             // 次の文字を受け取る
             continue;
         }
-        // 格納する文字かを判定する
+
+        // 印字可能な文字とタブであれば格納する(それ以外の文字は捨てる)
         if (
             // 印字可能な文字である
             (c >= ' ' && c < CONSOLE_DEL)
             // タブである
             || c == '\t'
         ) {
-            // ヌル終端の分を残して空きがあれば，格納してエコーする
-            if (length < size - 1) {
-                // 配列の末尾に格納し，格納した文字数を数える
-                buf[length] = c;
-                length++;
+            // 上限に達していなければ，格納してエコーする(上限を超える分は捨てる)
+            if (console_line_length < limit) {
+                // 受け取り途中の1行の末尾に格納し，格納した文字数を数える
+                console_line[console_line_length] = c;
+                console_line_length++;
+
                 // 格納した文字をエコーする
                 console_echo(c);
             }
         }
     }
+}
+
+// コンソールから改行までの1行を受け取るか，新たな端末がtelnetで接続するまで待つ(受け取り方と引数は，console_poll_lineと同じ)
+// 戻り値: CONSOLE_LINE_DONE(1行がそろった) / CONSOLE_LINE_NEW_CONNECTION(新たな端末がtelnetで接続した．受け取り途中の行は捨てる)
+int console_read_line(char *buf, int size) {
+    int status;  // 届いている文字を受け取った結果
+
+    // 1行がそろうか，新たな端末がtelnetで接続するまで，届いている文字を受け取り直す
+    do {
+        status = console_poll_line(buf, size);
+    } while (status == CONSOLE_LINE_PENDING);
+
+    // 1行がそろったか，新たな端末がtelnetで接続したかを伝える
+    return status;
 }

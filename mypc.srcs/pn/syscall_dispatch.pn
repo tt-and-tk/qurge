@@ -1,6 +1,6 @@
 // システムコールの処理．プロセスから番号と引数を受け取り，番号に対応するQosmosの機能(各システムコールの処理)へ振り分ける
 // プロセスが渡す番地は領域の中の番地であるため，領域に収まるかを確かめてからメモリの番地へ変換して使う
-// 子を起動する機能は，exec.pnの関数で子を実行する．exec.pnもこのファイルを取り込むが，#pragma onceにより一方の取り込みは読み飛ばされる(Pynesisは宣言の順序によらず参照できるため，どちらが先でもよい)
+// 子を起動する機能は，exec.pnの関数で子をプロセステーブルに加える．exec.pnもこのファイルを取り込むが，#pragma onceにより一方の取り込みは読み飛ばされる(Pynesisは宣言の順序によらず参照できるため，どちらが先でもよい)
 #pragma once
 #include "args.pn"
 #include "console.pn"
@@ -103,7 +103,7 @@ static int syscall_console_read(int a, int b) {
     while (console_read_line(buf, b) == CONSOLE_LINE_NEW_CONNECTION) {
     }
     // 行を確定したときの改行のエコーをtelnetで接続した端末へ送る(送れなければ，この中で接続が閉じる)
-    // TCPの出力バッファの中身は，シェルが次に入力を待つまで送られない
+    // TCPの出力バッファの中身は，プロセスが動く間は送られない
     // ここで送らないと，プロセスが受け取った後に長く計算する間，相手の端末のカーソルが入力した行の末尾に残る
     console_tcp_flush();
     // ヌル終端までの文字数を数える
@@ -125,24 +125,26 @@ static int syscall_console_write(int a, int b) {
     // telnetでの接続が切れたことは送るときに分かり，そのときまでにためていたtelnetで接続した端末への出力と，分かった後のtelnetで接続した端末への出力は失われる
     console_write(data, b);
     // TCPの出力バッファの中身をtelnetで接続した端末へ送る(送れなければ，この中で接続が閉じる)
-    // TCPの出力バッファの中身はシェルが次に入力を待つまで送られないため，プロセスが出力の後に長く計算すると表示が遅れる
+    // TCPの出力バッファの中身はプロセスが動く間は送られないため，プロセスが出力の後に長く計算すると表示が遅れる
     console_tcp_flush();
     return 0;
 }
 
-// /binの実行ファイルを子として起動し，終わるまで待つ
+// /binの実行ファイルを，実行中のプロセスの子としてプロセステーブルに加え，実行中のプロセスを子の終了を待つ状態にする
+// 子が終わると，終わったプロセスを外す処理が，親の要素に控えた書き込み先へspawnの戻り値と子の終了状態を書き込み，親を動かせる状態に戻す
 // a: 半角空白で区切ったコマンド名と引数の1行の，領域の中の番地
 // b: 子の終了状態の格納先の，領域の中の番地(子が終了のシステムコールで終わった場合だけ書き込む)
-// 戻り値: 0(子が終了のシステムコールで終わった) / 子を終わらせた例外の原因の番号 / エラー
-static int syscall_spawn(int a, int b) {
+// result_slot: spawnの戻り値の置き場のメモリの番地(子が終わったときに，0か子を終わらせた例外の原因の番号を書き込む)
+// 戻り値: 0(子を加えた) / 子を加えられなかった理由のエラー
+static int syscall_spawn(int a, int b, int *result_slot) {
     char *line = process_string(a);                  // 1行
-    int *exit_status = (int *)process_buffer(b, 4);  // 終了状態の格納先(子を実行すると領域の設定が子のものへ変わるため，起動する前にメモリの番地へ変換しておく)
-    struct ExecResult result;                        // 子の終わり方
+    int *exit_status = (int *)process_buffer(b, 4);  // 終了状態の格納先(子が終わるときには領域の設定が子のものへ変わっているため，メモリの番地へ変換して控える)
     int length = 0;                                  // 1行の文字数
-    int load;                                        // 起動の結果
+    int process;                                     // 加えた子のプロセステーブルでの位置
+    int status;                                      // 子を加えた結果(FAT_OKか，加えられなかった理由)
 
-    // 起動する前に，引数をすべて確かめる
-    // 子が動いた後に引数の誤りを返すと，子の処理だけが残るため
+    // 子を加える前に，引数をすべて確かめる
+    // 子を加えた後に引数の誤りを返すと，子の処理だけが残るため
 
     // 1行か格納先を受け取れなければ起動しない
     if (
@@ -169,90 +171,105 @@ static int syscall_spawn(int a, int b) {
         return SYSCALL_ERR_BAD_COMMAND;
     }
 
-    // 子を起動し，終わるまで待つ
-    load = exec_spawn(line, &result);
+    // 子をプロセステーブルに加える
+    status = exec_spawn(line, &process);
 
     // 大きさかヘッダが条件に合わなければ，実行ファイルではないことを返す
-    if (load == EXEC_INVALID) {
+    if (status == EXEC_INVALID) {
         return SYSCALL_ERR_NOT_EXECUTABLE;
     }
 
     // 領域が空きに収まらなければ，メモリが足りないことを返す
-    if (load == EXEC_NO_MEMORY) {
+    if (status == EXEC_NO_MEMORY) {
         return SYSCALL_ERR_NO_MEMORY;
     }
 
     // プロセステーブルに空いている要素が無ければ，プロセスが多すぎることを返す
-    if (load == EXEC_TOO_MANY_PROCESSES) {
+    if (status == EXEC_TOO_MANY_PROCESSES) {
         return SYSCALL_ERR_TOO_MANY_PROCESSES;
     }
 
     // それ以外の失敗は，FAT32の各関数の失敗として変換して返す
-    if (load != FAT_OK) {
-        return syscall_fat_error(load);
+    if (status != FAT_OK) {
+        return syscall_fat_error(status);
     }
 
-    // 例外で終わっていれば，例外の原因の番号を返す
-    if (result.exception_cause != EXCEPTION_NONE) {
-        return result.exception_cause;
-    }
-
-    // 終了のシステムコールで終わっていれば，終了状態を格納先へ書き込む
-    *exit_status = result.exit_status;
+    // 子の終わり方の書き込み先を親の要素に控え，親を子の終了を待つ状態にする
+    process_table[process_current].spawn_result = result_slot;
+    process_table[process_current].spawn_exit_status = exit_status;
+    process_table[process_current].state = PROCESS_WAITING_CHILD;
     return 0;
 }
 
-// 番号numberのシステムコールの処理を引数a〜dで実行し，その結果を返す(戻り値: 0以上は成功，負の値はエラー)
-// コンソールへ出すのは，プロセスが出力を求めたバイト列と，1行を受け取る間のエコーだけである(エラーを表示するかどうかは，呼び出したプロセスが決めるため)
-static int syscall_dispatch(int number, int a, int b, int c, int d) {
-    // 番号に対応する機能を実行する
-    switch (number) {
-        // ファイルの大きさを返す
-        case SYS_FILE_SIZE:
-            return syscall_file_size(a);
-        // ファイルの内容を丸ごと読み込む
-        case SYS_FILE_READ:
-            return syscall_file_read(a, b, c);
-        // ファイルの内容を丸ごと書き込む
-        case SYS_FILE_WRITE:
-            return syscall_file_write(a, b, c);
-        // コンソールから1行を受け取る
-        case SYS_CONSOLE_READ:
-            return syscall_console_read(a, b);
-        // コンソールへ出力する
-        case SYS_CONSOLE_WRITE:
-            return syscall_console_write(a, b);
-        // 実行ファイルを子として起動し，終わるまで待つ
-        case SYS_SPAWN:
-            return syscall_spawn(a, b);
-    }
-    // どの番号とも一致しなければ，未定義の番号としてエラーを返す
-    return SYSCALL_ERR_UNKNOWN;
-}
-
-// プロセスが求めたシステムコールを実行する．user_spには，プロセスがシステムコールの命令を実行した時点のSP(領域の中の番地)を渡す
-// SPが4の倍数でないか，並べた値が領域に収まらなければ，値を読めず戻り値も書き込めないため，何もせず0を返す
-// 値を読めた場合は，SPから並べた値のうち番号を見て，次のように処理する
-// - プロセスを終える機能: 終了状態をexit_statusの指す先へ書き込み，1を返す
-// - それ以外の機能: その機能を実行して戻り値を置き場へ書き込み，0を返す
-int syscall_handle(unsigned int user_sp, int *exit_status) {
+// プロセスが求めたシステムコールを実行し，プロセスからカーネルへ戻った理由を返す
+// user_sp: プロセスがシステムコールの命令を実行した時点のSP(領域の中の番地)
+// exit_status: 終了状態の書き込み先(プロセスが終了を求めた場合だけ書き込む)
+// 戻り値: EXEC_REASON_EXIT(プロセスが終了を求めた) / EXEC_REASON_WAIT_CHILD(プロセスが子を起動した) / EXEC_REASON_SYSCALL_DONE(それ以外)
+enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
     int *args = (int *)process_buffer(user_sp, SYSCALL_ARGS_SIZE);  // SPから並べた値
+    int a;                                                          // 1つ目の引数
+    int b;                                                          // 2つ目の引数
+    int c;                                                          // 3つ目の引数
+    int result;                                                     // 戻り値
 
-    // 並べた値を読めなければ，何もしない
+    // 並べた値を読めなければ，戻り値も書き込めないため，何もせずに戻る
     if (
         // 並べた値が領域に収まらない
         args == nullptr
         // または，SPが4の倍数でない(4バイトの値がワードをまたぎ，正しく読み書きできないため)
         || (user_sp & 3) != 0) {
-        return 0;
+        return EXEC_REASON_SYSCALL_DONE;
     }
-    // 終了を求めていれば，終了状態を控えて終了を伝える
-    if (args[SYSCALL_ARG_NUMBER] == SYS_EXIT) {
-        *exit_status = args[SYSCALL_ARG_A];
-        return 1;
+
+    // 引数を取り出す
+    a = args[SYSCALL_ARG_A];
+    b = args[SYSCALL_ARG_B];
+    c = args[SYSCALL_ARG_C];
+
+    // 番号に対応する機能を実行する
+    // (エラーを表示するかどうかはプロセスが決めるため，ここではエラーをコンソールへ出さない)
+    switch (args[SYSCALL_ARG_NUMBER]) {
+        // ファイルの大きさを返す
+        case SYS_FILE_SIZE:
+            result = syscall_file_size(a);
+            break;
+        // ファイルの内容を丸ごと読み込む
+        case SYS_FILE_READ:
+            result = syscall_file_read(a, b, c);
+            break;
+        // ファイルの内容を丸ごと書き込む
+        case SYS_FILE_WRITE:
+            result = syscall_file_write(a, b, c);
+            break;
+        // コンソールから1行を受け取る
+        case SYS_CONSOLE_READ:
+            result = syscall_console_read(a, b);
+            break;
+        // コンソールへ出力する
+        case SYS_CONSOLE_WRITE:
+            result = syscall_console_write(a, b);
+            break;
+        // プロセスを終える(戻り値は書き込まない)
+        case SYS_EXIT:
+            *exit_status = a;
+            return EXEC_REASON_EXIT;
+        // 実行ファイルを子として起動する(起動できた場合，戻り値は子が終わったときに書き込まれる)
+        case SYS_SPAWN:
+            result = syscall_spawn(a, b, &args[SYSCALL_ARG_RESULT]);
+
+            // 起動できていれば，子の終了を待つ
+            if (result == 0) {
+                return EXEC_REASON_WAIT_CHILD;
+            }
+
+            break;
+        // どの番号とも一致しなければ，未定義の番号としてエラーを返す
+        default:
+            result = SYSCALL_ERR_UNKNOWN;
+            break;
     }
-    // 番号に対応する機能を実行し，戻り値を置き場へ書き込む
-    args[SYSCALL_ARG_RESULT] = syscall_dispatch(args[SYSCALL_ARG_NUMBER], args[SYSCALL_ARG_A], args[SYSCALL_ARG_B],
-                                                args[SYSCALL_ARG_C], args[SYSCALL_ARG_D]);
-    return 0;
+
+    // 戻り値を置き場へ書き込む
+    args[SYSCALL_ARG_RESULT] = result;
+    return EXEC_REASON_SYSCALL_DONE;
 }

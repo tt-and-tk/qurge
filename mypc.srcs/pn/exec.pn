@@ -1,8 +1,10 @@
 // プロセスを，領域の中でユーザーモードとして動かす処理．次のものを置く
-// - 実行ファイルを起動し，終わるまで待つ処理(実行中のプロセスがあれば，その子として起動する)
+// - 実行ファイルを起動する処理(実行中のプロセスがあれば，その子として起動する)と，シェルが起動したプロセスの終わりを待つ処理
+// - 動かせるプロセスを順に選んで動かす処理
+// - 終わったプロセスの終わり方を起動した側へ伝える処理(シェルが起動したプロセスを終わらせた例外の出力を含む)
 // - CPUがカーネルモードへ移って飛ぶ先の関数(以下，ハンドラ)．システムコールハンドラ・割り込みハンドラ・例外ハンドラの3つ
-// - ハンドラの番地と割り込み周期をCPUへ設定する処理
-// - プロセスを終わらせた例外の原因を出力する処理
+// - ハンドラの番地と割り込み周期をCPUへ設定し，すべてのプロセスを終わらせる処理
+// プロセスへは，プロセステーブルの要素からレジスタと領域を復元して入る．プロセスがカーネルへ戻ると，ハンドラが，プロセスへ入る関数の呼び出し元へ戻る
 // 次の関数は，フレームの大きさが0になるよう，引数・ローカル変数を持たず，値はグローバル変数に置く
 // - SPを書き換える関数(フレームを持つと，書き換えた後のSPを基準にフレームを読み書きしてしまうため)
 // - ハンドラへ飛んだ時点のレジスタを扱う関数(フレームを確保する命令が，レジスタを書き換えるため)
@@ -21,6 +23,15 @@ static const int EXEC_ARGV_SIZE = CONSOLE_LINE_SIZE / 2 + 1;
 // 割り込み周期(クロックのサイクル数．100MHzで10ms)
 static const unsigned int EXEC_INTERRUPT_PERIOD = 1000000;
 
+// プロセスからカーネルへ戻った理由
+enum ExecReason {
+    EXEC_REASON_INTERRUPT,     // タイマー割り込みで止められた
+    EXEC_REASON_SYSCALL_DONE,  // システムコールの処理を終えた(同じプロセスを続けられる)
+    EXEC_REASON_WAIT_CHILD,    // spawnで子を起動し，子の終了を待つ
+    EXEC_REASON_EXIT,          // 終了のシステムコールで終わった
+    EXEC_REASON_EXCEPTION,     // 例外で終わった
+};
+
 // プロセスの終わり方
 struct ExecResult {
     int exit_status;            // 終了のシステムコールで伝えた終了状態(例外で終わった場合は不定)
@@ -31,13 +42,19 @@ struct ExecResult {
 // 実行中のプロセスの退避用の変数(asm文にはコンパイル時に決まる番地しか書けないため，プロセステーブルの要素との間は，固定の番地のこの変数を経て写す)
 static unsigned int exec_user_sp;                                 // SP(領域の中の番地)
 static unsigned int exec_user_registers[PROCESS_REGISTER_COUNT];  // r0〜r15・RSI・RAX
-static unsigned int exec_kernel_sp;                               // このプロセスが終わったときに戻るカーネルモードのSP(プロセスへ入る関数の戻り先を指す)
 
-static int exec_exit_status;                       // プロセスが終了のシステムコールで伝えた終了状態
-static int exec_exception_cause = EXCEPTION_NONE;  // プロセスを終わらせた例外の原因の番号(例外で終わったプロセスの終わり方を，プロセスを実行する関数が受け取るまでの間だけ0以外)
-static unsigned int exec_exception_pc;             // プロセスを終わらせた例外を起こした命令のPC(例外で終わった場合だけ意味を持つ)
+static unsigned int exec_kernel_sp;  // ハンドラがプロセスへ入る関数の呼び出し元へ戻るときのカーネルモードのSP(プロセスへ入る関数の戻り先を指す)
 
-// プロセスへ渡すコマンド名と引数(lineを半角空白で区切ったもの)を実行中のプロセスの領域の末尾に置き，プロセスへ入るときのSP(領域の中の番地)を返す
+static int exec_exit_status;            // プロセスが終了のシステムコールで伝えた終了状態
+static int exec_exception_cause;        // プロセスを終わらせた例外の原因の番号(例外で終わった場合だけ意味を持つ)
+static unsigned int exec_exception_pc;  // プロセスを終わらせた例外を起こした命令のPC(例外で終わった場合だけ意味を持つ)
+
+static int exec_last_selected = PROCESS_NONE;     // 最後に選んだプロセスのプロセステーブルでの位置(次に動かすプロセスを，この次の要素から探す)
+static int exec_foreground = PROCESS_NONE;        // フォアグラウンドのプロセス(シェルが終わりを待つプロセス)のプロセステーブルでの位置．シェルが入力を待つ間は，どのプロセスも指さない位置
+static struct ExecResult exec_foreground_result;  // フォアグラウンドのプロセスが終わったときの終わり方(シェルが受け取るまで置く)
+
+// プロセスへ渡すコマンド名と引数(lineを半角空白で区切ったもの)をプロセスの領域の末尾に置き，プロセスへ入るときのSP(領域の中の番地)を返す
+// process: 引数を置くプロセスのプロセステーブルでの位置
 // 渡す1行は，ヌル終端を含めてコンソールの1行の大きさ(64バイト)以内であること(置く大きさが，領域の末尾に取った引数の置き場に収まる前提のため)
 // 置く内容と，返すSPから見た位置は次のとおり．argc・argvは，CALLで呼んだ直後と同じ位置(引数の並びの先頭がSP-8)になる
 // - 領域の末尾: コマンド名と各引数の文字列(区切りの空白をヌル終端に置き換えたもの)
@@ -46,15 +63,17 @@ static unsigned int exec_exception_pc;             // プロセスを終わら�
 // - SP-8・SP-4: argc・argv(argvの配列の先頭の領域の中の番地)
 // 置く大きさは，文字列が最大で1行分の64バイト，揃えが最大3バイト，配列が最大33要素×4バイト，SP-8からSPまでが12バイトの
 // 合計211バイトで，領域の末尾に取った引数の置き場(256バイト)に収まる
-static unsigned int exec_place_args(char *line) {
-    char *argv[EXEC_ARGV_SIZE];  // 各文字列の先頭のメモリの番地
-    int length = 0;              // lineの文字数
-    unsigned int text;           // 文字列を置く先頭の領域の中の番地
-    unsigned int array;          // argvの配列を置く先頭の領域の中の番地
-    unsigned int sp;             // プロセスへ入るときのSP
-    char *dst;                   // 文字列を置く先頭のメモリの番地
-    unsigned int *words;         // 4バイト単位で書き込むメモリの番地
-    int argc;                    // コマンド名と引数の数
+static unsigned int exec_place_args(int process, char *line) {
+    unsigned int base = process_table[process].base;  // 領域の先頭のメモリの番地
+    unsigned int size = process_table[process].size;  // 領域の大きさ
+    char *argv[EXEC_ARGV_SIZE];                       // 各文字列の先頭のメモリの番地
+    int length = 0;                                   // lineの文字数
+    unsigned int text;                                // 文字列を置く先頭の領域の中の番地
+    unsigned int array;                               // argvの配列を置く先頭の領域の中の番地
+    unsigned int sp;                                  // プロセスへ入るときのSP
+    char *dst;                                        // 文字列を置く先頭のメモリの番地
+    unsigned int *words;                              // 4バイト単位で書き込むメモリの番地
+    int argc;                                         // コマンド名と引数の数
 
     // ヌル終端までの文字数を数える
     while (line[length] != '\0') {
@@ -62,10 +81,10 @@ static unsigned int exec_place_args(char *line) {
     }
 
     // 文字列を置く先頭を，ヌル終端まで領域の末尾に収まる位置にする
-    text = USIZE - (length + 1);
+    text = size - (length + 1);
 
     // その位置をメモリの番地へ変換する(カーネルモードでは番地が変換されないため)
-    dst = (char *)(UBASE + text);
+    dst = (char *)(base + text);
 
     // ヌル終端まで書き写す
     for (int i = 0; i <= length; i++) {
@@ -79,11 +98,11 @@ static unsigned int exec_place_args(char *line) {
     array = (text & ~3) - (argc + 1) * 4;
 
     // その位置をメモリの番地へ変換する
-    words = (unsigned int *)(UBASE + array);
+    words = (unsigned int *)(base + array);
 
     // 各文字列の先頭を，プロセスが読めるよう領域の中の番地へ直して並べる
     for (int i = 0; i < argc; i++) {
-        words[i] = (unsigned int)argv[i] - UBASE;
+        words[i] = (unsigned int)argv[i] - base;
     }
 
     // 末尾のnullptrは，領域の外を指す値のまま置く
@@ -93,7 +112,7 @@ static unsigned int exec_place_args(char *line) {
     sp = array - 4;
 
     // SPの8バイト下をメモリの番地へ変換し，そこからargc・argvを並べる
-    words = (unsigned int *)(UBASE + sp - 8);
+    words = (unsigned int *)(base + sp - 8);
     words[0] = argc;
     words[1] = array;
 
@@ -111,9 +130,6 @@ static void exec_save_context(int process) {
     for (int i = 0; i < PROCESS_REGISTER_COUNT; i++) {
         process_table[process].registers[i] = exec_user_registers[i];
     }
-
-    // 終わったときに戻るカーネルモードのSPを写す
-    process_table[process].kernel_sp = exec_kernel_sp;
 }
 
 // プロセステーブルの要素から，領域をUBASE・USIZEへ，再開する命令のPCをKRETへ，それ以外を退避用の変数へ写す
@@ -131,9 +147,6 @@ static void exec_restore_context(int process) {
     for (int i = 0; i < PROCESS_REGISTER_COUNT; i++) {
         exec_user_registers[i] = process_table[process].registers[i];
     }
-
-    // 終わったときに戻るカーネルモードのSPを写す
-    exec_kernel_sp = process_table[process].kernel_sp;
 }
 
 // r0〜r15・RSI・RAXを退避用の変数へ書き込む(フレームの大きさは0)
@@ -196,60 +209,46 @@ static void exec_resume(void) {
             "i"(&exec_user_registers[PROCESS_REGISTER_RSI]), "i"(&exec_user_registers[PROCESS_REGISTER_RAX]), "i"(&exec_user_sp));
 }
 
-// プロセスへ入り，領域の先頭の命令からユーザーモードで実行する(フレームの大きさは0)
-// この関数の呼び出し元へは，次のどちらかの場合に，システムコールハンドラか例外ハンドラがSPをカーネルモードのSPへ切り替えてから直接戻る．このため，どちらの場合もこの関数の末尾の命令は実行されない
-// - プロセスが終了のシステムコールを実行した場合: システムコールハンドラが，終了状態を返して戻る
-// - プロセスが例外を起こした場合: 例外ハンドラが，例外の原因とPCを控えて戻る(戻り値は不定)
-static int exec_enter(void) {
-    // システムコールハンドラ・例外ハンドラが呼び出し元へ戻れるよう，戻り先を指すSPを，カーネルモードのSPとして書き込む
+// プロセスへ入り，KRETの命令からユーザーモードで実行する(フレームの大きさは0)
+// プロセスがカーネルへ戻ると，ハンドラがSPをカーネルモードのSPへ切り替えてから，カーネルへ戻った理由を返してこの関数の呼び出し元へ直接戻る．このため，この関数の末尾の命令は実行されない
+// 戻り値: カーネルへ戻った理由
+static enum ExecReason exec_enter(void) {
+    // ハンドラが呼び出し元へ戻れるよう，戻り先を指すSPを，カーネルモードのSPとして書き込む
     exec_kernel_sp = SP;
 
-    // レジスタを復元し，KRETの命令(領域の先頭の命令)へユーザーモードで移る
+    // レジスタを復元し，KRETの命令へユーザーモードで移る
     exec_resume();
 }
 
 // システムコールハンドラ．プロセスがシステムコールの命令を実行すると，CPUがカーネルモードへ移ってここへ飛ぶ(フレームの大きさは0)
-// レジスタを退避してから機能を実行する．終了を求められれば，終了状態を返してプロセスへ入る関数の呼び出し元へ戻る．それ以外は，レジスタを復元してプロセスへ戻る
-static int exec_syscall_entry(void) {
+// レジスタを退避してから機能を実行し，カーネルへ戻った理由を返してプロセスへ入る関数の呼び出し元へ戻る
+static enum ExecReason exec_syscall_entry(void) {
     // SPを退避してカーネルモードのスタックへ切り替え，r0〜r15・RSI・RAXを退避する(コンパイラの命令がレジスタを書き換える前に行うため，本体の最初の文にする)
     asm("wm fh r0 r16 %0\n"  // SPを退避する
         "rm fh r0 r16 %1\n"  // カーネルモードのスタックへ切り替える
         "call %2"            // r0〜r15・RSI・RAXを退避する
         : : "i"(&exec_user_sp), "i"(&exec_kernel_sp), "i"(exec_save_registers));
 
-    // 退避用の変数の値を，実行中のプロセスの要素へ写す(子を起動すると退避用の変数が子の値に変わるため)
-    exec_save_context(process_current);
-
-    // 機能を実行する．終了を求められていれば，SPをカーネルモードのSPへ切り替えた状態のまま，プロセスへ入る関数の呼び出し元へ戻る
-    if (syscall_handle(exec_user_sp, &exec_exit_status)) {
-        return exec_exit_status;
-    }
-
-    // レジスタを復元し，システムコールの命令の次の命令へユーザーモードで戻る(子を起動した場合は，子が終わった後に，親の要素から退避用の変数へ写してある)
-    exec_resume();
+    // 機能を実行し，その結果に応じた理由を返す
+    return syscall_handle(exec_user_sp, &exec_exit_status);
 }
 
 // 割り込みハンドラ．プロセスがタイマー割り込みで止められると，CPUがカーネルモードへ移ってここへ飛ぶ(フレームの大きさは0)
-// レジスタを退避してから復元し，割り込みで止めた命令から同じプロセスを続ける
-static void exec_interrupt_entry(void) {
+// レジスタを退避し，割り込まれたことを返してプロセスへ入る関数の呼び出し元へ戻る
+static enum ExecReason exec_interrupt_entry(void) {
     // SPを退避してカーネルモードのスタックへ切り替え，r0〜r15・RSI・RAXを退避する(コンパイラの命令がレジスタを書き換える前に行うため，本体の最初の文にする)
     asm("wm fh r0 r16 %0\n"  // SPを退避する
         "rm fh r0 r16 %1\n"  // カーネルモードのスタックへ切り替える
         "call %2"            // r0〜r15・RSI・RAXを退避する
         : : "i"(&exec_user_sp), "i"(&exec_kernel_sp), "i"(exec_save_registers));
 
-    // 退避用の変数の値を実行中のプロセスの要素へ写し，同じ要素から退避用の変数へ写す
-    // (プロセスは切り替えないため値は変わらないが，起動するときや親へ戻るときと同じく，要素の値から再開するため)
-    exec_save_context(process_current);
-    exec_restore_context(process_current);
-
-    // レジスタを復元し，割り込みで止めた命令(KRETの命令)へユーザーモードで戻る
-    exec_resume();
+    // 割り込まれたことを返す
+    return EXEC_REASON_INTERRUPT;
 }
 
 // 例外ハンドラ．プロセスが例外を起こすと，CPUがカーネルモードへ移ってここへ飛ぶ(フレームの大きさは0)
-// 例外の原因と例外を起こした命令のPCを控え，プロセスへ入る関数の呼び出し元へ戻る．例外を起こした命令から先は実行しない
-static void exec_exception_entry(void) {
+// 例外の原因と例外を起こした命令のPCを控え，例外を起こしたことを返してプロセスへ入る関数の呼び出し元へ戻る．例外を起こした命令から先は実行しない
+static enum ExecReason exec_exception_entry(void) {
     // SPをカーネルモードのSPへ切り替える
     SP = exec_kernel_sp;
 
@@ -257,10 +256,11 @@ static void exec_exception_entry(void) {
     exec_exception_cause = (int)ECAUSE;
     exec_exception_pc = KRET;
 
-    return;
+    // 例外を起こしたことを返す
+    return EXEC_REASON_EXCEPTION;
 }
 
-// ハンドラの番地と割り込み周期をCPUへ設定し，タイマー割り込みを有効にする
+// ハンドラの番地と割り込み周期をCPUへ設定してタイマー割り込みを有効にし，すべてのプロセスを終わらせる
 void exec_init(void) {
     // 3つのハンドラの番地を書き込む
     KENTRY = (unsigned int)exec_syscall_entry;
@@ -269,10 +269,39 @@ void exec_init(void) {
 
     // 割り込み周期を書き込み，タイマー割り込みを有効にする(この後は止めない)
     TINTERVAL = EXEC_INTERRUPT_PERIOD;
+
+    // すべてのプロセスをプロセステーブルから外し，フォアグラウンドのプロセスも，最後に選んだプロセスも無い状態にする
+    // (rebootのときは，それまで動いていたプロセスと，それを指す値が残っているため)
+    process_destroy_all();
+    exec_foreground = PROCESS_NONE;
+    exec_last_selected = PROCESS_NONE;
+}
+
+// 次に動かすプロセスを選び，そのプロセステーブルでの位置を返す．動かせるプロセスが無ければ，どのプロセスも指さない位置を返す
+static int exec_select(void) {
+    int process;  // 見ている要素のプロセステーブルでの位置
+
+    // 最後に選んだプロセスの次から，最後に選んだプロセスまでの全要素を1周見て，最初に見つかった動かせるプロセスを選ぶ
+    // (最後に選んだプロセスが無ければ先頭から見る．動かせるプロセスが最後に選んだプロセスだけなら，そのプロセスを選ぶ)
+    for (int i = 1; i <= PROCESS_MAX; i++) {
+        // 末尾を超えたら先頭へ戻る
+        process = exec_last_selected + i;
+        if (process >= PROCESS_MAX) {
+            process -= PROCESS_MAX;
+        }
+
+        // 動かせるプロセスであれば選ぶ
+        if (process_table[process].state == PROCESS_READY) {
+            return process;
+        }
+    }
+
+    // 動かせるプロセスが無い
+    return PROCESS_NONE;
 }
 
 // プロセスを終わらせた例外の原因と，例外を起こした命令のPCを，resultから"<原因のメッセージ> (pc 0x????????)"の形式で改行を付けて出力する
-void exec_print_exception(struct ExecResult *result) {
+static void exec_print_exception(struct ExecResult *result) {
     // 原因ごとに決めたメッセージを出力する(想定外の番号もメッセージ無しにはしない)
     switch (result->exception_cause) {
     case EXCEPTION_FETCH:
@@ -301,58 +330,138 @@ void exec_print_exception(struct ExecResult *result) {
     console_print(")\n");
 }
 
-// 領域へ読み込んだプロセスを，終わるまで実行し，終わり方をresultへ書き込む
-// process: 実行するプロセスのプロセステーブルでの位置
-// line: プロセスへ渡す1行(半角空白で区切ったコマンド名と引数)
-static void exec_run(int process, char *line, struct ExecResult *result) {
+// 終わったプロセスの終わり方を，起動した側へ伝え，プロセスをプロセステーブルから外す(領域は空きに戻る)
+// process: 終わったプロセスのプロセステーブルでの位置
+// reason: 終わったときにカーネルへ戻った理由(終了のシステムコールか例外)
+static void exec_finish(int process, enum ExecReason reason) {
     int parent = process_table[process].parent;  // 親のプロセステーブルでの位置(シェルが起動したプロセスは，どのプロセスも指さない位置)
+    struct ExecResult result;                    // 終わり方
 
-    // 起動するプロセスを実行中のプロセスにし，その要素から領域と退避用の値を写す
-    // (親がある場合，親のレジスタは，子を起動するシステムコールで親の要素へ退避してあるため，子が終わった後に戻せる)
-    process_current = process;
-    exec_restore_context(process);
+    // 終わり方をまとめる(例外で終わっていなければ，例外の原因を例外なしを表す番号にする)
+    result.exit_status = exec_exit_status;
+    result.exception_cause = EXCEPTION_NONE;
+    result.exception_pc = exec_exception_pc;
+    if (reason == EXEC_REASON_EXCEPTION) {
+        result.exception_cause = exec_exception_cause;
+    }
 
-    // コマンド名と引数を領域の末尾に置き，プロセスへ入るときのSPを決める
-    exec_user_sp = exec_place_args(line);
-
-    // プロセスへ入り，システムコールハンドラか例外ハンドラから戻ってきた値を終了状態とする
-    result->exit_status = exec_enter();
-
-    // 例外の原因とPCを写し，次に終わるプロセスの終わり方を見分けられるよう，例外の原因を例外で終わっていないことを表す番号へ戻す
-    result->exception_cause = exec_exception_cause;
-    result->exception_pc = exec_exception_pc;
-    exec_exception_cause = EXCEPTION_NONE;
-
-    // 親を実行中のプロセスへ戻し，親があれば，親の要素から写して親のシステムコールの処理を続けられるようにする
-    process_current = parent;
+    // 終わり方を，親があれば親へ，親が無ければシェルへ伝える
     if (parent != PROCESS_NONE) {
-        exec_restore_context(parent);
+        // 親のspawnの戻り値として，終了のシステムコールで終わっていれば0を，例外で終わっていれば例外の原因の番号を，親の領域へ書き込む
+        *process_table[parent].spawn_result = result.exception_cause;
+
+        // 終了のシステムコールで終わっていれば，子の終了状態を親の領域へ書き込む
+        if (result.exception_cause == EXCEPTION_NONE) {
+            *process_table[parent].spawn_exit_status = result.exit_status;
+        }
+
+        // 親を動かせる状態に戻す
+        process_table[parent].state = PROCESS_READY;
+    } else {
+        // 例外で終わっていれば，"<コマンド名>: <原因のメッセージ> (pc 0x????????)"の1行を出力する
+        if (result.exception_cause != EXCEPTION_NONE) {
+            console_print(process_table[process].name);
+            console_print(": ");
+            exec_print_exception(&result);
+        }
+
+        // フォアグラウンドのプロセスであれば，シェルへ渡す終わり方を置き，フォアグラウンドのプロセスが無い状態にして終わったことを伝える
+        // (バックグラウンドのプロセスの終わり方は，受け取る側が無いため捨てる)
+        if (process == exec_foreground) {
+            exec_foreground_result = result;
+            exec_foreground = PROCESS_NONE;
+        }
+    }
+
+    // プロセステーブルから外し，領域を空きに戻す
+    process_destroy(process);
+}
+
+// 動かせるプロセスを1つ選び，カーネルへ戻るまで動かす
+// ただし，プロセスがシステムコールの処理を終えて戻ったときは，同じプロセスを続ける
+// 動かせるプロセスが無ければ何もしない
+void exec_schedule(void) {
+    int process = exec_select();  // 動かすプロセスのプロセステーブルでの位置
+    enum ExecReason reason;       // カーネルへ戻った理由
+
+    // 動かせるプロセスが無ければ何もしない
+    if (process == PROCESS_NONE) {
+        return;
+    }
+
+    // TCPの出力バッファの中身は，プロセスが動く間は送られずに残るため，動かす前に送る
+    console_tcp_flush();
+
+    // 割り込み周期を書き直してタイマーを0から数え直し，選んだプロセスに割り込み周期1つ分の時間を与える
+    // (カーネルモードの間に割り込み周期に達していても，保留中の割り込みが取り消され，プロセスへ入った直後には割り込まれない)
+    TINTERVAL = EXEC_INTERRUPT_PERIOD;
+
+    // 選んだプロセスを，実行中のプロセスにする
+    exec_last_selected = process;
+    process_current = process;
+
+    // 要素から復元してプロセスへ入り，システムコールの処理を終えるたびに，同じプロセスへ入り直す
+    do {
+        exec_restore_context(process);
+        reason = exec_enter();
+
+        // 終わっていなければ，退避用の変数の値と再開する命令のPCを要素へ写す
+        if (reason != EXEC_REASON_EXIT && reason != EXEC_REASON_EXCEPTION) {
+            exec_save_context(process);
+        }
+    } while (reason == EXEC_REASON_SYSCALL_DONE);
+
+    // シェルが動く状態に戻す
+    process_current = PROCESS_NONE;
+
+    // 終わっていれば，終わり方を伝えてプロセステーブルから外す
+    if (reason == EXEC_REASON_EXIT || reason == EXEC_REASON_EXCEPTION) {
+        exec_finish(process, reason);
     }
 }
 
-// /binの実行ファイルを起動し，終わるまで待って終わり方をresultへ書き込む(実行中のプロセスがあれば，その子として起動する)
+// /binの実行ファイルをプロセスとして読み込み，引数を領域に置いて，動かせるプロセスとしてプロセステーブルに加える(実行中のプロセスがあれば，その子とする)
+// 加えたプロセスは，動かせるプロセスを動かす関数が選んだときに動き始める．終わるのは待たない
 // line: 半角空白で区切ったコマンド名と引数の1行．ヌル終端を含めてコンソールの1行の大きさ以内で，コマンド名を含むこと
-// 戻り値: FAT_OK(起動して終わった) / 起動できなかった理由(実行ファイルを読み込む関数の戻り値)
-int exec_spawn(char *line, struct ExecResult *result) {
+// process: 加えたプロセスのプロセステーブルでの位置の書き込み先(加えた場合だけ書き込む)
+// 戻り値: FAT_OK(加えた) / 加えられなかった理由(実行ファイルを読み込む関数の戻り値)
+int exec_spawn(char *line, int *process) {
     char name[CONSOLE_LINE_SIZE];  // コマンド名
-    int process;                   // 起動するプロセスのプロセステーブルでの位置
     int status;                    // 読み込みの結果
+    int length = 0;                // 要素に写したコマンド名の文字数
 
     // 先頭のトークンをコマンド名として取り出し，その名前の実行ファイルを読み込む
     extract_arg(line, 0, name, CONSOLE_LINE_SIZE);
-    status = exec_load(name, &process);
+    status = exec_load(name, process);
     if (status != FAT_OK) {
         return status;
     }
 
-    // TCPの出力バッファの中身はプロセスが終わるまで送られずに残るため，実行する前に送る
-    console_tcp_flush();
+    // コマンド名を要素へ写す(読み込めた名前は実行ファイルの名前の規則に合い，要素の配列に収まる)
+    while (name[length] != '\0' && length < PROCESS_NAME_SIZE - 1) {
+        process_table[*process].name[length] = name[length];
+        length++;
+    }
+    process_table[*process].name[length] = '\0';
 
-    // プロセスへ入り，終わり方を受け取る
-    exec_run(process, line, result);
-
-    // 終了のシステムコールと例外のどちらで終わってもここへ戻るため，ここでプロセスをプロセステーブルから外し，領域を空きへ戻す
-    process_destroy(process);
+    // コマンド名と引数を領域の末尾に置き，プロセスへ入るときのSPを決める
+    process_table[*process].sp = exec_place_args(*process, line);
 
     return FAT_OK;
+}
+
+// シェルが起動したプロセスをフォアグラウンドのプロセスとし，終わるまで動かせるプロセスを順に動かして，終わり方をresultへ書き込む
+// process: 待つプロセスのプロセステーブルでの位置(シェルが起動し，まだ終わっていないこと)
+void exec_wait(int process, struct ExecResult *result) {
+    // フォアグラウンドのプロセスにする
+    exec_foreground = process;
+
+    // 終わったプロセスを外す処理が，フォアグラウンドのプロセスが無い状態に戻すまで，動かせるプロセスを動かす
+    // (プロセステーブルの要素の状態では判定しない．外した要素を，ほかのプロセスが起動した子が使いうるため)
+    while (exec_foreground != PROCESS_NONE) {
+        exec_schedule();
+    }
+
+    // 終わったプロセスを外す処理が置いた終わり方を受け取る
+    *result = exec_foreground_result;
 }
