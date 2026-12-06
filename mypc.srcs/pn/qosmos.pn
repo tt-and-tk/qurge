@@ -20,6 +20,7 @@ static char input[INPUT_SIZE];                     // 1行分の入力バッフ�
 static char cmd[INPUT_SIZE];                       // 入力の先頭トークン(コマンド名)
 static int exit_status = 0;                        // statusコマンドで出力する終了状態(電源を入れたときの起動の成否か，その後に実行した直前のコマンドの成否)
 static int exit_exception_cause = EXCEPTION_NONE;  // 直前のコマンドを終わらせた例外の原因の番号(例外で終わっていなければ0．statusコマンドが終了状態の代わりに出力する)
+static unsigned int shell_cwd_cluster;             // シェルの現在のディレクトリの開始クラスタ(起動の手順でマウントに成功するとルートディレクトリにし，cdコマンドが更新する)
 
 // エラーメッセージの前置き"<コマンド名>: "を出力する(どのコマンドが出したエラーかが分かるようにするため)
 static void print_error_head(void) {
@@ -99,7 +100,7 @@ static int handle_ls(int pos) {
         return EXIT_FAILURE;
     }
     // 現在のディレクトリを走査して各エントリの名前を出力し，走査に失敗すればその理由を出力する
-    status = fat_walk(print_entry);
+    status = fat_walk(shell_cwd_cluster, print_entry);
     if (status != FAT_OK) {
         print_fat_error(status);
         return EXIT_FAILURE;
@@ -123,7 +124,7 @@ static int handle_cat(int pos) {
     }
 
     // ファイル名から対象のエントリを探して開く
-    status = fat_find(name, &entry);
+    status = fat_find(shell_cwd_cluster, name, &entry);
     if (status == FAT_OK) {
         status = fat_open(&entry, &file);
     }
@@ -171,7 +172,7 @@ static int handle_touch(int pos) {
         return EXIT_FAILURE;
     }
     // ファイルを作成し，失敗すればその理由を出力する(同名のファイルが既にある場合も失敗になる)
-    status = fat_create(name, &entry);
+    status = fat_create(shell_cwd_cluster, name, &entry);
     if (status != FAT_OK) {
         print_fat_error(status);
         return EXIT_FAILURE;
@@ -200,7 +201,7 @@ static int handle_write(int pos) {
     }
 
     // ファイルの内容を丸ごと置き換え(無ければ作成し)，失敗すればその理由を出力する
-    status = fat_write_file(name, content, length);
+    status = fat_write_file(shell_cwd_cluster, name, content, length);
     if (status != FAT_OK) {
         print_fat_error(status);
         return EXIT_FAILURE;
@@ -219,7 +220,7 @@ static int handle_rm(int pos) {
         return EXIT_FAILURE;
     }
     // ファイル名から対象のエントリを探して削除し，失敗すればその理由を出力する
-    status = fat_find(name, &entry);
+    status = fat_find(shell_cwd_cluster, name, &entry);
     if (status == FAT_OK) {
         status = fat_remove(&entry);
     }
@@ -251,9 +252,9 @@ static int handle_mv(int pos) {
         return EXIT_FAILURE;
     }
     // 旧ファイル名から対象のエントリを探して名前を変更し，失敗すればその理由を出力する
-    status = fat_find(old_name, &entry);
+    status = fat_find(shell_cwd_cluster, old_name, &entry);
     if (status == FAT_OK) {
-        status = fat_rename(&entry, new_name);
+        status = fat_rename(shell_cwd_cluster, &entry, new_name);
     }
     if (status != FAT_OK) {
         print_fat_error(status);
@@ -272,7 +273,7 @@ static int handle_mkdir(int pos) {
         return EXIT_FAILURE;
     }
     // ディレクトリを作成し，失敗すればその理由を出力する(同名のファイル・ディレクトリが既にある場合も失敗になる)
-    status = fat_mkdir(name);
+    status = fat_mkdir(shell_cwd_cluster, name);
     if (status != FAT_OK) {
         print_fat_error(status);
         return EXIT_FAILURE;
@@ -290,8 +291,15 @@ static int handle_rmdir(int pos) {
     if (extract_only_arg(pos, name) == 0) {
         return EXIT_FAILURE;
     }
-    // ディレクトリ名から対象のエントリを探して削除し，失敗すればその理由を出力する(中身が残っている場合も失敗になる)
-    status = fat_find(name, &entry);
+    // ディレクトリ名から対象のエントリを探す
+    status = fat_find(shell_cwd_cluster, name, &entry);
+    // いずれかのプロセスの現在のディレクトリであれば削除しない
+    // (削除するとその開始クラスタが空きに戻り，別のファイルに確保された後にプロセスが書き込むと，そのファイルを壊すため)
+    if (status == FAT_OK && process_find_cwd(entry.cluster) != PROCESS_NONE) {
+        print_error("directory in use\n");
+        return EXIT_FAILURE;
+    }
+    // 見つかったディレクトリを削除し，失敗すればその理由を出力する(中身が残っている場合も失敗になる)
     if (status == FAT_OK) {
         status = fat_rmdir(&entry);
     }
@@ -305,7 +313,8 @@ static int handle_rmdir(int pos) {
 // cdコマンド: 引数の名前のディレクトリへ現在のディレクトリを移す．引数が無ければルートディレクトリへ移す
 static int handle_cd(int pos) {
     char name[INPUT_SIZE];  // 先頭の引数(移動先のディレクトリ名)
-    int status;             // 移動の結果
+    unsigned int cluster;   // 移動先のディレクトリの開始クラスタ
+    int status;             // 移動先を求めた結果
 
     // コマンド名(cd)の直後の引数をディレクトリ名として取り出す
     pos = extract_arg(input, pos, name, INPUT_SIZE);
@@ -314,16 +323,25 @@ static int handle_cd(int pos) {
         print_error("too many arguments\n");
         return EXIT_FAILURE;
     }
-    // 引数が無ければルートディレクトリへ，あればそのディレクトリへ移り，失敗すればその理由を出力する
+    // 移動先の開始クラスタを，引数が無ければルートディレクトリとし，あればその名前から求める
     if (name[0] == '\0') {
-        status = fat_chdir_root();
+        // マウントしていなければ，ルートディレクトリの位置が分からない
+        if (fat_is_mounted() == 0) {
+            status = FAT_ERR_NOT_MOUNTED;
+        } else {
+            cluster = fat_get_root_cluster();
+            status = FAT_OK;
+        }
     } else {
-        status = fat_chdir(name);
+        status = fat_find_dir(shell_cwd_cluster, name, &cluster);
     }
+    // 求められなければ，その理由を出力して現在のディレクトリを変えない
     if (status != FAT_OK) {
         print_fat_error(status);
         return EXIT_FAILURE;
     }
+    // 求めたディレクトリへ移る
+    shell_cwd_cluster = cluster;
     return EXIT_SUCCESS;
 }
 
@@ -337,8 +355,8 @@ static int handle_pwd(int pos) {
         print_error("too many arguments\n");
         return EXIT_FAILURE;
     }
-    // パスを取り出して1行で出力し，失敗すればその理由を出力する
-    status = fat_getcwd(path);
+    // パスを組み立てて1行で出力し，失敗すればその理由を出力する
+    status = fat_get_path(shell_cwd_cluster, path);
     if (status != FAT_OK) {
         print_fat_error(status);
         return EXIT_FAILURE;
@@ -524,6 +542,8 @@ static int init_storage(void) {
         return 0;
     }
     console_print("[ OK ] FAT32: mount\n");
+    // シェルの現在のディレクトリをルートディレクトリにする(rebootでやり直したときも，ルートディレクトリから始めるため)
+    shell_cwd_cluster = fat_get_root_cluster();
     return 1;
 }
 
@@ -751,7 +771,7 @@ static int run_executable(int background) {
     int status;   // 起動の結果
 
     // 入力行を半角空白で区切ってコマンド名と引数を渡し，実行ファイルをプロセスとして起動する
-    status = exec_spawn(input, &process);
+    status = exec_spawn(input, shell_cwd_cluster, &process);
 
     // 名前が'.'を含むか，既定のディレクトリか実行ファイルが無いか，名前がファイル名の規則に合わなければ，未対応のコマンドとして扱う
     if (status == FAT_ERR_NOT_FOUND || status == FAT_ERR_BAD_NAME) {
