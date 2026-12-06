@@ -76,13 +76,16 @@ module ram_sv import ram_p::*, util_p::*; (
     // 各レーンから読み出したバイト．配列の同期読み出し結果を直接受けるレジスタで，Block RAMの読み出しデータレジスタとして
     // 吸収される(読み出し結果をデータバス上の可変位置へ直接代入するとBlock RAMとして推論されないため，並べ替えは後段で行う)
     logic [7:0] lane_data_0, lane_data_1, lane_data_2, lane_data_3;
+
     // 各レーンの読み出しバイトが有効か(対応するマスクビットが立っており，かつ実容量内)．無効なバイトはデータバス上で0にする
     logic lane_valid_0, lane_valid_1, lane_valid_2, lane_valid_3;
+
     // 各レーンの読み出しバイトをデータバス上の位置へ並べる．位置はread_pos_0〜3をそのまま使う
     // (要求元はreadyを受け取るまでaddressを保持するため，読み出した時点の番地と一致する)
     always_comb begin
         // 無効なバイトを0にするための既定値(全ビットを代入しないとラッチとして推論されるため，条件分岐の前に置く)
         ram_read.data = 32'b0;
+
         if (lane_valid_0) begin
             ram_read.data[read_pos_0*8 +: 8] = lane_data_0;
         end
@@ -115,6 +118,7 @@ module ram_sv import ram_p::*, util_p::*; (
             lane_valid_1 <= 1'b0;
             lane_valid_2 <= 1'b0;
             lane_valid_3 <= 1'b0;
+
             ram_read_state <= IDLE;
             ram_write_state <= IDLE;
         end
@@ -134,6 +138,7 @@ module ram_sv import ram_p::*, util_p::*; (
                 EXECUTE: begin
                     if (ram_read.valid) begin
                         ram_read.ready <= 1'b1;
+
                         // 各レーンの配列を無条件に読み出し，そのバイトが有効かどうかを添えて保持する．
                         // 読み出し自体に条件を付けない(マスクや範囲の判定で読み出しを分岐させるとBlock RAMとして推論されないため)
                         lane_data_0  <= memory_lane_0[read_word_addr];
@@ -144,6 +149,7 @@ module ram_sv import ram_p::*, util_p::*; (
                         lane_valid_1 <= ram_read.mask[read_pos_1] && (read_word_addr < WORDS);
                         lane_valid_2 <= ram_read.mask[read_pos_2] && (read_word_addr < WORDS);
                         lane_valid_3 <= ram_read.mask[read_pos_3] && (read_word_addr < WORDS);
+
                         // 読み込みラスト？
                         if (ram_read.last) begin
                             ram_read_state <= RESPONSE;
@@ -174,6 +180,7 @@ module ram_sv import ram_p::*, util_p::*; (
                 EXECUTE: begin
                     if (ram_write.valid) begin
                         ram_write.ready <= 1'b1;
+
                         // 対応するマスクビットが立っているぶんだけ書き込む(立っていない・実容量を超える番地は元の値を保持する)
                         if (ram_write.mask[write_pos_0] && (write_word_addr < WORDS)) begin
                             memory_lane_0[write_word_addr] <= ram_write.data[write_pos_0*8 +: 8];
@@ -190,6 +197,7 @@ module ram_sv import ram_p::*, util_p::*; (
                         if (ram_write.mask[write_pos_3] && (write_word_addr < WORDS)) begin
                             memory_lane_3[write_word_addr] <= ram_write.data[write_pos_3*8 +: 8];
                         end
+
                         // 書き込みラスト？
                         if (ram_write.last) begin
                             ram_write_state <= RESPONSE;

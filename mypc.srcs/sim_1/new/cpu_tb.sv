@@ -182,6 +182,7 @@ module cpu_tb;
         if (resetn && uart_rx_pop && uart_rx_queue.size() > 0) begin
             void'(uart_rx_queue.pop_front());
         end
+
         // 取り除いた後の状態を出す
         uart_rx_not_empty <= uart_rx_queue.size() > 0;
         uart_rx_head      <= (uart_rx_queue.size() > 0) ? uart_rx_queue[0] : 8'h00;
@@ -193,6 +194,7 @@ module cpu_tb;
         if (resetn && uart_tx_push && uart_tx_log.size() < UART_TX_DEPTH) begin
             uart_tx_log.push_back(uart_tx_data);
         end
+
         // 記録した後の状態を出す
         uart_tx_not_full <= uart_tx_log.size() < UART_TX_DEPTH;
     end
@@ -255,8 +257,10 @@ module cpu_tb;
         for (int i = 0; i <= REGISTER_MAX_ADDR; i++) begin
             regs[i] = dut.alu_sv_0.register[i];
         end
+
         // PCはレジスタ配列ではなく，実行段の命令の番地を保持するex_pcから写し取る(実行段で停止した場合は停止した番地になる)
         regs[PC_ADDR] = dut.alu_sv_0.ex_pc;
+
         // 動作状態はレジスタ配列ではなく，CPUの中の状態から写し取る
         kernel_mode = dut.alu_sv_0.kernel_mode;
     endfunction
@@ -324,24 +328,31 @@ module cpu_tb;
         // リセットを入れる
         @(negedge clk);
         resetn = 1'b0;
+
         // リセット中に，メインメモリを消す(残す指定がなければ)
         if (!keep_ram) begin
             clear_ram();
         end
+
         // リセット中に，囮の命令列を書き込む(メモリを消した後に書くため，消す処理より後に置く)
         put_instructions(DECOY_CODE_BASE, decoy_code);
+
         // リセット中に，領域の先頭へ置く命令列を，ユーザーモードの正常終了を表す命令を付けて書き込む(同じくメモリを消した後に書く)
         if (user_code.size() > 0) begin
             put_instructions(user_base, {user_code, jmp(6'h00, im(user_code.size()))});
         end
+
         // リセット中に，命令列をROMへ書き込む
         rom.load(instructions);
+
         // リセット中に，ROMの末尾へ置く命令列を書き込む(有効な命令数がROMの命令数の上限まで広がる)
         if (rom_tail.size() > 0) begin
             rom.place(rom_p::MAX_LINE_NUM - rom_tail.size(), rom_tail);
         end
+
         // リセット中に，前の実行で送信バッファへ入ったバイトを消す
         uart_tx_log.delete();
+
         // リセットを2サイクル保ってから解除する
         repeat (2) begin
             @(negedge clk);
@@ -350,6 +361,7 @@ module cpu_tb;
 
         // 実行段が取得し直すサイクルに先行取得する即値のジャンプが届いたかを，まだ届いていない状態から数え始める
         redirect_met_early_jump = 1'b0;
+
         // 停止・ハンドラへ飛ぶ・正常終了・打ち切りのいずれかに至るまで1サイクルずつ進める
         for (int cycle = 0; ; cycle++) begin
             // 命令を置けない番地(カーネルモードではROMへ渡せる幅に収まらない番地，ユーザーモードでは範囲外の番地)へ進んで
@@ -425,12 +437,15 @@ module cpu_tb;
             @(posedge clk);
             #1;
         end
+
         // 実行を終えた時点のレジスタの値を写し取る
         take_snapshot();
+
         // 命令を置けない番地へ進んで停止した場合は，控えておいたその番地を停止した番地とする
         if (outcome == HALTED && unreachable_halt) begin
             regs[PC_ADDR] = unreachable_pc;
         end
+
         // ハンドラへ飛んで終わった場合は，控えておいた戻り先として書き込むPCとする
         if (outcome == JUMPED_TO_HANDLER) begin
             regs[PC_ADDR] = jump_pc;
@@ -451,6 +466,7 @@ module cpu_tb;
         if (!test_open) begin
             return;
         end
+
         // 不一致がなければ合格，あれば不合格として数える
         if (test_errors == 0) begin
             passed++;
@@ -458,6 +474,7 @@ module cpu_tb;
         else begin
             failed++;
         end
+
         test_open = 1'b0;
     endfunction
 
@@ -466,16 +483,20 @@ module cpu_tb;
     function automatic void begin_test(input string name);
         // 前のテストケースを数える
         finish_test();
+
         // 新しいテストケースの名前を控え，不一致の数を0から数え直す
         test_name    = name;
         test_errors  = 0;
         test_open    = 1'b1;
+
         // UARTの受信バッファを空にする
         uart_rx_queue.delete();
+
         // 囮の命令列と，ROMの末尾・領域の先頭へ置く命令列を空にする
         decoy_code.delete();
         rom_tail.delete();
         user_code.delete();
+
         // 領域の先頭の番地と大きさを始めの値に戻す
         user_base = USER_BASE_DEFAULT;
         user_size = USER_SIZE_DEFAULT;
@@ -543,16 +564,21 @@ module cpu_tb;
             fail($sformatf("例外ハンドラへ飛んでいない(%s，PC=%0d)", outcome.name(), regs[PC_ADDR]));
             return;
         end
+
         // 例外を起こした命令のPCが違う
         if (regs[PC_ADDR] != pc) begin
             fail($sformatf("例外を起こした命令のPC: 期待値%0d，実際%0d", pc, regs[PC_ADDR]));
         end
+
         // 戻り先に，例外を起こした命令のPCが入る
         expect_reg(KRET_ADDR, pc);
+
         // 原因のレジスタに，原因の番号が入る
         expect_reg(ECAUSE_ADDR, cause);
+
         // カーネルモードに切り替わる
         expect_kernel_mode(1'b1);
+
         // 例外ハンドラの番地から取得し直す
         if (!handler_redirected) begin
             fail($sformatf("例外ハンドラの番地(%0d)から取得し直していない", handler_pc));
@@ -564,6 +590,7 @@ module cpu_tb;
         input int                  pc,                      // 割り込みで止めた命令のPC
         input exception_cause_enum cause = EXCEPTION_NONE   // 割り込みハンドラへ飛ぶ前の例外の原因
     );
+
         // 割り込みハンドラへ飛んで終わっていない
         if (
             // ハンドラへ飛んで終わっていない
@@ -574,16 +601,21 @@ module cpu_tb;
             fail($sformatf("割り込みハンドラへ飛んでいない(%s，PC=%0d)", outcome.name(), regs[PC_ADDR]));
             return;
         end
+
         // 取得しようとした命令のPCが違う
         if (regs[PC_ADDR] != pc) begin
             fail($sformatf("割り込みで止めた命令のPC: 期待値%0d，実際%0d", pc, regs[PC_ADDR]));
         end
+
         // 戻り先に，取得しようとした命令のPCが入る
         expect_reg(KRET_ADDR, pc);
+
         // 例外の原因のレジスタは割り込みでは書き換わらず，割り込みハンドラへ飛ぶ前の値のまま残る
         expect_reg(ECAUSE_ADDR, cause);
+
         // カーネルモードに切り替わる
         expect_kernel_mode(1'b1);
+
         // 割り込みハンドラの番地から取得し直す
         if (!handler_redirected) begin
             fail($sformatf("割り込みハンドラの番地(%0d)から取得し直していない", handler_pc));
@@ -632,6 +664,7 @@ module cpu_tb;
         // r1へ代入した後にNOPを2つ実行する
         `BEGIN_TEST("NOPは何も書き換えずに次の命令へ進む");
         run('{movi(1, 32'h1234), nop(), nop()});
+
         // 正常終了し，r1が代入した値のまま残る
         expect_end();
         expect_reg(1, 32'h1234);
@@ -639,6 +672,7 @@ module cpu_tb;
         // N系で未定義のfuncを持つ命令を実行する
         `BEGIN_TEST("N系で未定義のfuncは停止する");
         run('{nop(), raw(3'h0, 6'h01, 0, 0, 0, NO_IMM)});
+
         // その命令の番地で停止する
         expect_halt(1);
     endtask
@@ -649,6 +683,7 @@ module cpu_tb;
         `BEGIN_TEST("AND/OR/XOR/NOT/NAND");
         run('{movi(1, 32'hf0f0_1234), movi(2, 32'hff00_ff00),
               and_(1, 2, 3), or_(1, 2, 4), xor_(1, 2, 5), not_(1, 6), nand_(1, 2, 7)});
+
         // 各演算の結果がビットごとの演算と一致する
         expect_end();
         expect_reg(3, 32'hf000_1200);
@@ -661,6 +696,7 @@ module cpu_tb;
         `BEGIN_TEST("ADD/SUBは32ビットで桁あふれする");
         run('{movi(1, 32'hffff_ffff), movi(2, 32'h1), movi(3, 32'd100), movi(4, 32'd58),
               add(1, 2, 5), sub(0, 2, 6), add(3, 4, 7), sub(3, 4, 8)});
+
         // 桁あふれした上位ビットは捨てられる
         expect_end();
         expect_reg(5, 32'h0);
@@ -672,6 +708,7 @@ module cpu_tb;
         `BEGIN_TEST("MULは積の下位32ビットを格納する");
         run('{movi(1, 32'h0001_0001), movi(2, 32'hffff_fffd), movi(3, 32'd5),
               mul(1, 1, 4), mul(2, 3, 5), mul(3, 3, 6)});
+
         // 積の下位32ビットが格納される
         expect_end();
         expect_reg(4, 32'h0002_0001);
@@ -682,6 +719,7 @@ module cpu_tb;
         `BEGIN_TEST("DIVは0方向へ切り捨て，余りは被除数の符号に従う");
         run('{movi(1, 32'd7), movi(2, 32'd2), movi(3, -32'sd7), movi(4, -32'sd2),
               div(1, 2, 5, im(6)), div(3, 2, 7, im(8)), div(1, 4, 9, im(10)), div(3, 4, 11, im(12))});
+
         // 商は0方向へ切り捨てられ，余りは被除数と同じ符号になる
         expect_end();
         expect_reg(5, 32'd3);
@@ -696,6 +734,7 @@ module cpu_tb;
         // r4へ値を入れてから，余りの格納先を指定しないDIVを実行する
         `BEGIN_TEST("DIVはimm未使用なら余りを書き込まない");
         run('{movi(1, 32'd7), movi(2, 32'd2), movi(4, 32'h55), div(1, 2, 3, NO_IMM)});
+
         // 商だけが格納され，r4やr0は書き換わらない
         expect_end();
         expect_reg(3, 32'd3);
@@ -705,6 +744,7 @@ module cpu_tb;
         // 商と余りの格納先をどちらもr3にして7/2を計算する
         `BEGIN_TEST("DIVで商と余りの格納先が同じなら余りが残る");
         run('{movi(1, 32'd7), movi(2, 32'd2), div(1, 2, 3, im(3))});
+
         // 後から書き込まれる余りが残る
         expect_end();
         expect_reg(3, 32'd1);
@@ -713,6 +753,7 @@ module cpu_tb;
         `BEGIN_TEST("DIVUは符号なしとして割る");
         run('{movi(1, 32'hffff_ffff), movi(2, 32'd2), movi(3, 32'h8000_0000), movi(4, 32'd3),
               divu(1, 2, 5, im(6)), divu(3, 4, 7, im(8))});
+
         // 符号なし整数としての商と余りになる
         expect_end();
         expect_reg(5, 32'h7fff_ffff);
@@ -723,6 +764,7 @@ module cpu_tb;
         // 商・余りの格納先に値を入れてから，0(r0)で割る
         `BEGIN_TEST("DIVの0除算は商・余りを書き込まずに停止する");
         run('{movi(1, 32'd7), movi(3, 32'h77), movi(4, 32'h88), div(1, 0, 3, im(4))});
+
         // DIVの番地で停止し，商・余りの格納先は元の値のまま
         expect_halt(3);
         expect_reg(3, 32'h77);
@@ -731,6 +773,7 @@ module cpu_tb;
         // 商の格納先に値を入れてから，0(r0)で割る
         `BEGIN_TEST("DIVUの0除算は停止する");
         run('{movi(1, 32'd7), movi(3, 32'h77), divu(1, 0, 3, im(4))});
+
         // DIVUの番地で停止し，商の格納先は元の値のまま
         expect_halt(2);
         expect_reg(3, 32'h77);
@@ -738,12 +781,14 @@ module cpu_tb;
         // 符号ありの最小値を-1で割る(商は32ビットで表せない)
         `BEGIN_TEST("DIVで符号ありの最小値を-1で割っても停止しない");
         run('{movi(1, 32'h8000_0000), movi(2, 32'hffff_ffff), div(1, 2, 3, im(4))});
+
         // 停止せずに正常終了する(結果は仕様上不定のため確かめない)
         expect_end();
 
         // 17/5の直後に，商と余りの和・差を求める
         `BEGIN_TEST("DIVの直後の命令は商と余りを読める(フォワーディング)");
         run('{movi(1, 32'd17), movi(2, 32'd5), div(1, 2, 3, im(4)), add(3, 4, 5), sub(3, 4, 6)});
+
         // 直後の命令が商3と余り2を読める
         expect_end();
         expect_reg(5, 32'd5);
@@ -752,6 +797,7 @@ module cpu_tb;
         // 商と余りの格納先をどちらもr3にした17/5の直後に，r3をr4へ写す
         `BEGIN_TEST("DIVの直後の命令は商と余りの格納先が同じなら余りを読む(フォワーディング)");
         run('{movi(1, 32'd17), movi(2, 32'd5), div(1, 2, 3, im(3)), movr(4, 3)});
+
         // 直後の命令が読む値は，r3に残る余りと一致する
         expect_end();
         expect_reg(4, 32'd2);
@@ -759,6 +805,7 @@ module cpu_tb;
         // 6×7の直後に，積を2倍する
         `BEGIN_TEST("MULの直後の命令は積を読める");
         run('{movi(1, 32'd6), movi(2, 32'd7), mul(1, 2, 3), add(3, 3, 4)});
+
         // 直後の命令が積42を読める
         expect_end();
         expect_reg(4, 32'd84);
@@ -766,6 +813,7 @@ module cpu_tb;
         // P系で未定義のfuncを持つ命令を実行する
         `BEGIN_TEST("P系で未定義のfuncは停止する");
         run('{movi(3, 32'h77), raw(3'h1, 6'h0a, 1, 2, 3, NO_IMM)});
+
         // その命令の番地で停止し，書き込み先は元の値のまま
         expect_halt(1);
         expect_reg(3, 32'h77);
@@ -777,6 +825,7 @@ module cpu_tb;
         `BEGIN_TEST("SLL/SRL/SLA/SRAのシフト量を即値で指定する");
         run('{movi(1, 32'h8000_0001),
               sll(1, 0, 2, im(4)), srl(1, 0, 3, im(4)), sla(1, 0, 4, im(4)), sra(1, 0, 5, im(4))});
+
         // 左シフトは0で埋め，SRLは上位を0で，SRAは符号ビットで埋める
         expect_end();
         expect_reg(2, 32'h0000_0010);
@@ -788,6 +837,7 @@ module cpu_tb;
         `BEGIN_TEST("SLL/SRL/SLA/SRAのシフト量をrs2で指定する");
         run('{movi(1, 32'h8000_0001), movi(6, 32'd4),
               sll(1, 6, 2, NO_IMM), srl(1, 6, 3, NO_IMM), sla(1, 6, 4, NO_IMM), sra(1, 6, 5, NO_IMM)});
+
         // 即値で指定した場合と同じ結果になる
         expect_end();
         expect_reg(2, 32'h0000_0010);
@@ -800,6 +850,7 @@ module cpu_tb;
         `BEGIN_TEST("シフト量が32以上なら左シフト・論理右シフトの結果は0になる");
         run('{movi(1, 32'h8000_0001), movi(7, 32'hffff_ffff), movi(6, 32'd33),
               srl(1, 6, 2, NO_IMM), sll(1, 0, 3, im(32)), sla(1, 7, 4, NO_IMM), srl(1, 0, 5, im(32'h8000_0000))});
+
         // 全ビットがあふれ，空いたビットを埋める0だけが残る
         expect_end();
         expect_reg(2, 32'h0);
@@ -811,6 +862,7 @@ module cpu_tb;
         `BEGIN_TEST("シフト量が32以上なら算術右シフトの結果は符号ビットで埋まる");
         run('{movi(1, 32'h8000_0001), movi(8, 32'h7fff_ffff), movi(6, 32'd33), movi(7, 32'hffff_ffff),
               sra(1, 0, 2, im(32)), sra(8, 0, 3, im(32)), sra(1, 6, 4, NO_IMM), sra(8, 7, 5, NO_IMM)});
+
         // 負の値は-1，正の値は0になる
         expect_end();
         expect_reg(2, 32'hffff_ffff);
@@ -822,9 +874,11 @@ module cpu_tb;
         `BEGIN_TEST("シフト量31は32以上として扱わずにシフトする");
         run('{movi(1, 32'h8000_0001), sll(1, 0, 2, im(31)), srl(1, 0, 3, im(31)), sra(1, 0, 4, im(31))});
         expect_end();
+
         // 左シフト・論理右シフトは，最上位・最下位ビットが反対の端へ移る
         expect_reg(2, 32'h8000_0000);
         expect_reg(3, 32'h0000_0001);
+
         // 算術右シフトは，最上位ビットが最下位へ移り，空いたビットが符号ビットで埋まる
         expect_reg(4, 32'hffff_ffff);
 
@@ -832,6 +886,7 @@ module cpu_tb;
         `BEGIN_TEST("即値でシフト量を指定するとrs2が32以上でも即値だけシフトする");
         run('{movi(1, 32'h8000_0001), movi(6, 32'd33), movi(7, 32'hffff_ffff),
               sll(1, 6, 2, im(1)), sra(1, 7, 3, im(1))});
+
         // rs2の値によらず1ビットだけシフトされる
         expect_end();
         expect_reg(2, 32'h0000_0002);
@@ -840,6 +895,7 @@ module cpu_tb;
         // S系で未定義のfuncを持つ命令を実行する
         `BEGIN_TEST("S系で未定義のfuncは停止する");
         run('{raw(3'h2, 6'h04, 1, 0, 2, im(1))});
+
         // その命令の番地で停止する
         expect_halt(0);
     endtask
@@ -849,6 +905,7 @@ module cpu_tb;
         // 即値をr1へ，r1の値をr2へ代入する
         `BEGIN_TEST("MOVは即値・レジスタの値を代入する");
         run('{movi(1, 32'hdead_beef), movr(2, 1)});
+
         // どちらにも同じ値が入る
         expect_end();
         expect_reg(1, 32'hdead_beef);
@@ -857,6 +914,7 @@ module cpu_tb;
         // maskを0と1にして即値を代入する
         `BEGIN_TEST("MOVはmaskによらず全バイトへ書き込む");
         run('{mov(4'h0, 6'h00, 1, im(32'h1234_5678)), mov(4'h1, 6'h00, 2, im(32'h8765_4321))});
+
         // maskは無視され，全バイトが書き込まれる
         expect_end();
         expect_reg(1, 32'h1234_5678);
@@ -865,6 +923,7 @@ module cpu_tb;
         // 2番地のMOVでPCをr1へ代入する
         `BEGIN_TEST("MOVでPCを読むとその命令の番地が読める");
         run('{nop(), nop(), movr(1, PC_ADDR)});
+
         // r1にそのMOV自身の番地が入る
         expect_end();
         expect_reg(1, 32'd2);
@@ -873,6 +932,7 @@ module cpu_tb;
         `BEGIN_TEST("先読みされた命令がPCを読むとその命令の番地が読める");
         run('{movi(1, 32'd9), movi(2, 32'd4), div(1, 2, 3, NO_IMM), movr(4, PC_ADDR),
               rm(4'hf, 6'h00, 5, im(32'h100)), movr(6, PC_ADDR)});
+
         // r4・r6にそれぞれのMOV自身の番地が入る
         expect_end();
         expect_reg(4, 32'd3);
@@ -882,6 +942,7 @@ module cpu_tb;
         `BEGIN_TEST("先読みされた命令がrs1・rs2のどちらでPCを読んでもその命令の番地が読める");
         run('{movi(1, 32'd9), movi(2, 32'd4), div(1, 2, 3, NO_IMM), add(PC_ADDR, 0, 4),
               div(1, 2, 3, NO_IMM), add(0, PC_ADDR, 5)});
+
         // r4・r5にそれぞれのADD自身の番地が入る
         expect_end();
         expect_reg(4, 32'd3);
@@ -890,18 +951,21 @@ module cpu_tb;
         // 書き込み不可のPCへ即値を代入する
         `BEGIN_TEST("書き込み不可のPCへのMOVは停止する");
         run('{nop(), movi(PC_ADDR, 32'd0)});
+
         // そのMOVの番地で停止する
         expect_halt(1);
 
         // 書き込み不可のFLGへ即値を代入する
         `BEGIN_TEST("書き込み不可のFLGへのMOVは停止する");
         run('{movi(FLG_ADDR, 32'd1)});
+
         // そのMOVの番地で停止する
         expect_halt(0);
 
         // A系で未定義のfuncを持つ命令を実行する
         `BEGIN_TEST("A系で未定義のfuncは停止する");
         run('{raw(3'h3, 6'h01, 0, 0, 1, im(1))});
+
         // その命令の番地で停止する
         expect_halt(0);
     endtask
@@ -962,6 +1026,7 @@ module cpu_tb;
         // r1が5になるまで，r1に1を足して1つ前の番地へ戻るループを回す
         `BEGIN_TEST("負のオフセットで後方へ分岐してループする");
         run('{movi(3, 32'd1), movi(2, 32'd5), add(1, 3, 1), ne(1, 2, im(-32'sd1))});
+
         // r1が5になってループを抜ける
         expect_end();
         expect_reg(1, 32'd5);
@@ -970,6 +1035,7 @@ module cpu_tb;
         `BEGIN_TEST("先読みされた分岐は直前のRMで読んだ値を比較し，自身の番地から分岐する");
         run('{movi(2, 32'd5), movi(4, 32'd5), wm(4'hf, 6'h00, 4, im(32'h100)),
               rm(4'hf, 6'h00, 1, im(32'h100)), eq(1, 2, im(2)), movi(3, 32'd1)});
+
         // 分岐してr3へ代入する命令を飛び越え，r3は0のまま残る
         expect_end();
         expect_reg(3, 32'd0);
@@ -977,12 +1043,14 @@ module cpu_tb;
         // 分岐先をimmで指定しない分岐を実行する
         `BEGIN_TEST("F系でimm未使用は停止する");
         run('{eq(0, 0, 33'h0_0000_0002)});
+
         // その命令の番地で停止する
         expect_halt(0);
 
         // F系で未定義のfuncを持つ命令を実行する
         `BEGIN_TEST("F系で未定義のfuncは停止する");
         run('{raw(3'h4, 6'h0a, 0, 0, 0, im(2))});
+
         // その命令の番地で停止する
         expect_halt(0);
     endtask
@@ -992,6 +1060,7 @@ module cpu_tb;
         // r1へ代入する命令を飛び越えて，即値の番地へジャンプする
         `BEGIN_TEST("JMPは即値の番地へジャンプする");
         run('{jmp(6'h00, im(2)), movi(1, 32'd1)});
+
         // r1は0のまま残る
         expect_end();
         expect_reg(1, 32'd0);
@@ -999,6 +1068,7 @@ module cpu_tb;
         // r1へ代入する命令を飛び越えて，r2に入れた番地へジャンプする
         `BEGIN_TEST("JMPはレジスタの番地へジャンプする");
         run('{movi(2, 32'd3), jmp(2, NO_IMM), movi(1, 32'd1)});
+
         // r1は0のまま残る
         expect_end();
         expect_reg(1, 32'd0);
@@ -1007,6 +1077,7 @@ module cpu_tb;
         `BEGIN_TEST("CALLは戻り先をスタックへ積み，RETで戻る");
         run('{call(6'h00, im(3)), movr(5, SP_ADDR), jmp(6'h00, im(7)),
               movr(2, SP_ADDR), rmr(4'hf, SP_ADDR, 3, im(0)), movi(1, 32'd1), ret()});
+
         // 関数の中ではSPが4減って戻り先1を指し，戻るとSPが元に戻る
         expect_end();
         expect_reg(1, 32'd1);
@@ -1020,6 +1091,7 @@ module cpu_tb;
         `BEGIN_TEST("CALLはレジスタの番地を呼び出せる");
         run('{movi(4, 32'd4), call(4, NO_IMM), movr(5, SP_ADDR), jmp(6'h00, im(6)),
               movi(1, 32'd1), ret()});
+
         // 関数が実行され，戻り先2が積まれ，戻るとSPが元に戻る
         expect_end();
         expect_reg(1, 32'd1);
@@ -1030,6 +1102,7 @@ module cpu_tb;
         `BEGIN_TEST("先読みされたCALL・RETもスタックを読み書きして呼び出し・復帰する");
         run('{movi(1, 32'd24), movi(2, 32'd4), div(1, 2, 3, NO_IMM), call(3, NO_IMM), movr(5, SP_ADDR),
               jmp(6'h00, im(8)), rm(4'hf, 6'h00, 7, im(32'h100)), ret()});
+
         // 戻り先4が積まれ，戻るとSPが元に戻る
         expect_end();
         expect_reg(5, 32'h8000);
@@ -1040,6 +1113,7 @@ module cpu_tb;
         `BEGIN_TEST("12段にネストした関数呼び出しからすべて戻る");
         run('{movi(3, 32'd1), movi(1, 32'd12), call(6'h00, im(4)), jmp(6'h00, im(10)),
               eq(1, 0, im(5)), sub(1, 3, 1), add(2, 3, 2), call(6'h00, im(4)), add(4, 3, 4), ret()});
+
         // 12段呼び出して12段戻り，SPが元に戻る．スタックには最初の呼び出しの戻り先3と，
         // 最も深い呼び出し(13回目)の戻り先8が積まれている
         expect_end();
@@ -1053,6 +1127,7 @@ module cpu_tb;
         // 次の番地(1番地)を関数として呼び，呼んだ先の命令でSPを読む
         `BEGIN_TEST("次の番地を呼ぶCALLの直後の命令は下げた後のSPを読む");
         run('{call(6'h00, im(1)), movr(1, SP_ADDR)});
+
         // 戻り先を積んで4減ったSPが読める
         expect_end();
         expect_reg(1, 32'h7ffc);
@@ -1060,6 +1135,7 @@ module cpu_tb;
         // 何も積んでいないスタックでRETする(戻り先を読む番地がカーネル用の範囲の直後になる)
         `BEGIN_TEST("空のスタックでのRETは停止する");
         run('{nop(), ret()});
+
         // RETの番地で停止し，SPは元のまま
         expect_halt(1);
         expect_reg(SP_ADDR, 32'h8000);
@@ -1067,6 +1143,7 @@ module cpu_tb;
         // SPを0x8004にしてから関数を呼ぶ(戻り先の積み先がカーネル用の範囲の直後になる)
         `BEGIN_TEST("スタックの積み先がカーネル用の範囲の直後になるCALLは書き込まずに停止する");
         run('{movi(SP_ADDR, 32'h8004), call(6'h00, im(0))});
+
         // CALLの番地で停止し，SPも積み先の0x8000番地も書き換わらない
         expect_halt(1);
         expect_reg(SP_ADDR, 32'h8004);
@@ -1077,6 +1154,7 @@ module cpu_tb;
         // SPを0x10000にしてからRETする
         `BEGIN_TEST("戻り先を読む番地がカーネル用の範囲の直後より上になるRETは停止する");
         run('{movi(SP_ADDR, 32'h1_0000), ret()});
+
         // RETの番地で停止し，SPは元のまま
         expect_halt(1);
         expect_reg(SP_ADDR, 32'h1_0000);
@@ -1084,6 +1162,7 @@ module cpu_tb;
         // SPを0x10004にしてから関数を呼ぶ
         `BEGIN_TEST("スタックの積み先がカーネル用の範囲の直後より上になるCALLは書き込まずに停止する");
         run('{movi(SP_ADDR, 32'h1_0004), call(6'h00, im(0))});
+
         // CALLの番地で停止し，SPも積み先の0x10000番地も書き換わらない
         expect_halt(1);
         expect_reg(SP_ADDR, 32'h1_0004);
@@ -1092,6 +1171,7 @@ module cpu_tb;
         // SPを0x8000のまま，SPからの相対位置でカーネル用の範囲の直後を読み書きする
         `BEGIN_TEST("SPからの相対位置でカーネル用の範囲の外を読み書きするRMR/WMRは停止しない");
         run('{movi(1, 32'h1234_5678), wmr(4'hf, SP_ADDR, 1, im(0)), rmr(4'hf, SP_ADDR, 2, im(0))});
+
         // 正常終了し，カーネル用の範囲の直後が読み書きされる
         expect_end();
         expect_mem32(32'h8000, 32'h1234_5678);
@@ -1100,6 +1180,7 @@ module cpu_tb;
         // SPを0にしてから関数を呼ぶ(戻り先の積み先が0-4になる)
         `BEGIN_TEST("スタックの積み先がメモリの範囲外になるCALLは書き込まずに停止する");
         run('{movi(SP_ADDR, 32'd0), call(6'h00, im(0))});
+
         // CALLの番地で停止し，SPと，折り返した先のメモリの末尾の4バイトは書き換わらない
         expect_halt(1);
         expect_reg(SP_ADDR, 32'd0);
@@ -1108,18 +1189,21 @@ module cpu_tb;
         // ROMの命令数を超える100番地へジャンプする
         `BEGIN_TEST("ROMの命令数の範囲外へのジャンプは停止する");
         run('{jmp(6'h00, im(100))});
+
         // ジャンプ先の番地で停止する
         expect_halt(100);
 
         // ROMへ渡せるビット幅を超える0x10000番地へジャンプする
         `BEGIN_TEST("ROMのビット幅を超える番地へのジャンプは停止する");
         run('{jmp(6'h00, im(32'h1_0000))});
+
         // ジャンプ先の番地で停止する
         expect_halt(32'h1_0000);
 
         // J系で未定義のfuncを持つ命令を実行する
         `BEGIN_TEST("J系で未定義のfuncは停止する");
         run('{raw(3'h5, 6'h05, 0, 0, 0, im(1))});
+
         // その命令の番地で停止する
         expect_halt(0);
     endtask
@@ -1131,6 +1215,7 @@ module cpu_tb;
         run('{movi(1, 32'h1122_3344), movi(2, 32'h104),
               wm(4'hf, 6'h00, 1, im(32'h100)), wm(4'hf, 2, 1, NO_IMM),
               rm(4'hf, 6'h00, 3, im(32'h100)), rm(4'hf, 2, 4, NO_IMM)});
+
         // 下位バイトから小さい番地に書き込まれ，読み出すと同じ値になる
         expect_end();
         expect_mem32(32'h100, 32'h1122_3344);
@@ -1143,6 +1228,7 @@ module cpu_tb;
         run('{movi(1, 32'h1122_3344), wm(4'hf, 6'h00, 1, im(32'h100)),
               rm(4'b0001, 6'h00, 2, im(32'h101)), rm(4'b0011, 6'h00, 3, im(32'h102)),
               rm(4'b0110, 6'h00, 4, im(32'h100))});
+
         // maskのビットiが番地+iのバイトをレジスタのiバイト目へ読み，それ以外のバイトは0になる
         expect_end();
         expect_reg(2, 32'h0000_0033);
@@ -1154,6 +1240,7 @@ module cpu_tb;
         run('{movi(1, 32'h1122_3344), wm(4'hf, 6'h00, 1, im(32'h100)),
               movi(2, 32'haabb_ccdd), wm(4'b0010, 6'h00, 2, im(32'h100)),
               movi(3, 32'h0000_00ee), wm(4'b0001, 6'h00, 3, im(32'h103))});
+
         // maskのバイトだけが書き換わり，それ以外は元の値のまま
         expect_end();
         expect_mem32(32'h100, 32'hee22_cc44);
@@ -1163,6 +1250,7 @@ module cpu_tb;
         run('{movi(1, 32'h200), movi(2, 32'h5566_7788), movi(3, 32'h99aa_bbcc),
               wmr(4'hf, 1, 2, im(-32'sd4)), wmr(4'hf, 1, 3, im(32'd8)),
               rmr(4'hf, 1, 4, im(-32'sd4)), rmr(4'hf, 1, 5, im(32'd8))});
+
         // 0x1fc番地と0x208番地が読み書きされる
         expect_end();
         expect_mem32(32'h1fc, 32'h5566_7788);
@@ -1174,6 +1262,7 @@ module cpu_tb;
         `BEGIN_TEST("RMR/WMRの番地の足し算は32ビットで桁あふれを捨てる");
         run('{movi(1, 32'hffff_ffff), movi(2, 32'h1234_5678),
               wmr(4'hf, 1, 2, im(32'h101)), rmr(4'hf, 1, 3, im(32'h101))});
+
         // 0x100番地が読み書きされる
         expect_end();
         expect_mem32(32'h100, 32'h1234_5678);
@@ -1182,6 +1271,7 @@ module cpu_tb;
         // 0x10000番地へWMで書き込み，RMで読み戻す(番地の範囲判定や切り詰めが16ビット幅のままだと誤る番地を使う)
         `BEGIN_TEST("16ビットで表せない番地をWM/RMで読み書きできる");
         run('{movi(1, 32'h55aa_1234), wm(4'hf, 6'h00, 1, im(32'h1_0000)), rm(4'hf, 6'h00, 2, im(32'h1_0000))});
+
         // 正常終了して書いた値が読め，番地を下位16ビットへ切り詰めた場合に当たる0番地は書き換わらない
         expect_end();
         expect_mem32(32'h1_0000, 32'h55aa_1234);
@@ -1191,6 +1281,7 @@ module cpu_tb;
         // メモリの末尾の4バイトをRMR/WMRで読み書きする
         `BEGIN_TEST("メモリの末尾の4バイトをRMR/WMRで読み書きできる");
         run('{movi(1, ram_p::RAM_SIZE - 4), movi(2, 32'h0bad_f00d), wmr(4'hf, 1, 2, im(32'd0)), rmr(4'hf, 1, 3, im(32'd0))});
+
         // 正常終了して書いた値が読める
         expect_end();
         expect_mem32(ram_p::RAM_SIZE - 4, 32'h0bad_f00d);
@@ -1199,6 +1290,7 @@ module cpu_tb;
         // メモリから21を読み出した直後に，その値を2倍する
         `BEGIN_TEST("RMの直後の命令は読んだ値を使える(フォワーディング)");
         run('{movi(1, 32'd21), wm(4'hf, 6'h00, 1, im(32'h100)), rm(4'hf, 6'h00, 2, im(32'h100)), add(2, 2, 3)});
+
         // 直後の命令が読んだ値21を使える
         expect_end();
         expect_reg(3, 32'd42);
@@ -1206,6 +1298,7 @@ module cpu_tb;
         // メモリへ書き込んだ直後に，書き込んだデータのレジスタを2倍する
         `BEGIN_TEST("WMの直後の命令はレジスタを正しく読める");
         run('{movi(1, 32'd21), wm(4'hf, 6'h00, 1, im(32'h100)), add(1, 1, 3)});
+
         // 直後の命令がレジスタの値21を読める
         expect_end();
         expect_reg(3, 32'd42);
@@ -1213,6 +1306,7 @@ module cpu_tb;
         // メモリの範囲外の，容量と同じ番地へ書き込む
         `BEGIN_TEST("メモリの範囲外へのWMは書き込まずに停止する");
         run('{movi(1, 32'hdead_beef), wm(4'hf, 6'h00, 1, im(ram_p::RAM_SIZE))});
+
         // WMの番地で停止し，折り返した先の0番地も書き換わらない
         expect_halt(1);
         expect_mem32(32'h0, 32'h0);
@@ -1220,6 +1314,7 @@ module cpu_tb;
         // メモリの範囲外の，容量と同じ番地から読み出す
         `BEGIN_TEST("メモリの範囲外からのRMは停止する");
         run('{movi(2, 32'h77), rm(4'hf, 6'h00, 2, im(ram_p::RAM_SIZE))});
+
         // RMの番地で停止し，書き込み先は元の値のまま
         expect_halt(1);
         expect_reg(2, 32'h77);
@@ -1227,6 +1322,7 @@ module cpu_tb;
         // メモリの末尾の4バイトの番地に4を足した範囲外の番地へWMRで書き込む
         `BEGIN_TEST("足した番地がメモリの範囲外になるWMRは書き込まずに停止する");
         run('{movi(1, ram_p::RAM_SIZE - 4), movi(2, 32'hdead_beef), wmr(4'hf, 1, 2, im(32'd4))});
+
         // WMRの番地で停止し，折り返した先の0番地も書き換わらない
         expect_halt(2);
         expect_mem32(32'h0, 32'h0);
@@ -1234,6 +1330,7 @@ module cpu_tb;
         // メモリの末尾の4バイトの番地に4を足した範囲外の番地からRMRで読み出す
         `BEGIN_TEST("足した番地がメモリの範囲外になるRMRは停止する");
         run('{movi(1, ram_p::RAM_SIZE - 4), movi(2, 32'h77), rmr(4'hf, 1, 2, im(32'd4))});
+
         // RMRの番地で停止し，書き込み先は元の値のまま
         expect_halt(2);
         expect_reg(2, 32'h77);
@@ -1241,36 +1338,42 @@ module cpu_tb;
         // 未実装のBRMを実行する
         `BEGIN_TEST("BRMは停止する");
         run('{brm(4'hf, 0, 0, 1, im(0))});
+
         // その命令の番地で停止する
         expect_halt(0);
 
         // 未実装のBWMを実行する
         `BEGIN_TEST("BWMは停止する");
         run('{bwm(4'hf, 0, 0, 1, im(0))});
+
         // その命令の番地で停止する
         expect_halt(0);
 
         // 番地に足す値をimmで指定しないRMRを実行する
         `BEGIN_TEST("RMRでimm未使用は停止する");
         run('{rmr(4'hf, 0, 1, NO_IMM)});
+
         // その命令の番地で停止する
         expect_halt(0);
 
         // 番地に足す値をimmで指定しないWMRを実行する
         `BEGIN_TEST("WMRでimm未使用は停止する");
         run('{wmr(4'hf, 0, 1, NO_IMM)});
+
         // その命令の番地で停止する
         expect_halt(0);
 
         // 0x103番地から2バイト(4バイト境界をまたぐ)を読み書きする
         `BEGIN_TEST("ワード境界をまたぐmaskは停止しない");
         run('{movi(1, 32'h1122_3344), wm(4'b0011, 6'h00, 1, im(32'h103)), rm(4'b0011, 6'h00, 2, im(32'h103))});
+
         // 停止せずに正常終了する(読み書きされる番地は仕様上誤った番地のため確かめない)
         expect_end();
 
         // M系で未定義のfuncを持つ命令を実行する
         `BEGIN_TEST("M系で未定義のfuncは停止する");
         run('{raw(3'h6, 6'h06, 0, 0, 1, im(0))});
+
         // その命令の番地で停止する
         expect_halt(0);
     endtask
@@ -1280,6 +1383,7 @@ module cpu_tb;
         // 命令コード3'h7の命令を実行する
         `BEGIN_TEST("どの命令タイプにも割り当てていない命令コードは停止する");
         run('{raw(3'h7, 6'h00, 0, 0, 0, NO_IMM)});
+
         // その命令の番地で停止する
         expect_halt(0);
     endtask
@@ -1458,6 +1562,7 @@ module cpu_tb;
         // immを扱わないADDで，imm[32](即値使用フラグの位置)を1にして3+4を計算する
         `BEGIN_TEST("ADDはimm[32]が1でもrs1とrs2を足す");
         run('{movi(1, 32'd3), movi(2, 32'd4), raw(3'h1, ADD, 1, 2, 3, im(32'd100))});
+
         // 即値は無視され，rs1とrs2の和になる
         expect_end();
         expect_reg(3, 32'd7);
@@ -1470,6 +1575,7 @@ module cpu_tb;
         // r1・r2へ0以外を入れてから，書き込む前のシステムコールハンドラの番地と戻り先を読み出す
         `BEGIN_TEST("リセット直後のシステムコールハンドラの番地と戻り先は0である");
         run('{movi(1, 32'h77), movi(2, 32'h77), movr(1, KENTRY_ADDR), movr(2, KRET_ADDR)});
+
         // どちらも0が読める
         expect_end();
         expect_reg(1, 32'h0);
@@ -1478,6 +1584,7 @@ module cpu_tb;
         // システムコールハンドラの番地と戻り先へ値を書き込んでから読み出す
         `BEGIN_TEST("リセット直後はカーネルモードで，システムコールハンドラの番地と戻り先を読み書きできる");
         run('{movi(KENTRY_ADDR, 32'h1234), movi(KRET_ADDR, 32'h5678), movr(1, KENTRY_ADDR), movr(2, KRET_ADDR)});
+
         // 書き込んだ値が読め，カーネルモードのまま終わる
         expect_end();
         expect_reg(1, 32'h1234);
@@ -1488,6 +1595,7 @@ module cpu_tb;
         `BEGIN_TEST("ユーザーモードでのSYSRETは，カーネルモードでだけ実行できる命令として例外を起こす");
         user_code = '{sysret()};
         run(enter_user_mode());
+
         // PCが0のSYSRETで例外を起こす
         expect_exception_jump(0, EXCEPTION_PRIVILEGED);
 
@@ -1495,6 +1603,7 @@ module cpu_tb;
         `BEGIN_TEST("SYSRETは戻り先の番地へユーザーモードで飛ぶ");
         user_code = '{movi(1, 32'd1), movi(2, 32'd2)};
         run(enter_user_mode(1));
+
         // PC 0の代入を飛び越えてPC 1から実行し，ユーザーモードで終わる
         expect_end();
         expect_reg(1, 32'd0);
@@ -1505,6 +1614,7 @@ module cpu_tb;
         `BEGIN_TEST("SYSCALLは次の命令の番地を戻り先へ保存し，システムコールハンドラへカーネルモードで飛ぶ");
         user_code = '{syscall(), movi(1, 32'd1)};
         run({movi(KENTRY_ADDR, 32'd5), enter_user_mode(), movr(2, KRET_ADDR)});
+
         // PC 1の代入を飛び越えてシステムコールハンドラから実行し，戻り先にはPC 1が入り，カーネルモードで終わる
         expect_end();
         expect_reg(1, 32'd0);
@@ -1515,6 +1625,7 @@ module cpu_tb;
         `BEGIN_TEST("システムコールハンドラからSYSRETで戻ると，呼び出しの次の命令から実行する");
         user_code = '{syscall(), movi(1, 32'd1)};
         run({movi(KENTRY_ADDR, 32'd5), enter_user_mode(), movi(2, 32'd2), sysret()});
+
         // システムコールハンドラの代入と，戻ったPC 1の代入がどちらも実行され，ユーザーモードで終わる
         expect_end();
         expect_reg(1, 32'd1);
@@ -1524,6 +1635,7 @@ module cpu_tb;
         // カーネルモードのまま，システムコールハンドラを3番地にしてシステムコールを呼ぶ
         `BEGIN_TEST("カーネルモードでもSYSCALLは戻り先を保存してシステムコールハンドラへ飛ぶ");
         run('{movi(KENTRY_ADDR, 32'd3), syscall(), movi(1, 32'd1), movr(2, KRET_ADDR)});
+
         // 2番地の代入を飛び越え，戻り先には2番地が入り，カーネルモードで終わる
         expect_end();
         expect_reg(1, 32'd0);
@@ -1534,6 +1646,7 @@ module cpu_tb;
         `BEGIN_TEST("ユーザーモードのSYSCALLの直後の命令は，ユーザーモードで読めないレジスタを読んでも例外を起こさない");
         user_code = '{syscall(), movr(1, BTN_ADDR)};
         run({movi(KENTRY_ADDR, 32'd5), enter_user_mode()});
+
         // 直後の命令は実行されず，システムコールハンドラ(正常終了を表す命令)へ進む
         expect_end();
         expect_reg(1, 32'd0);
@@ -1543,6 +1656,7 @@ module cpu_tb;
         `BEGIN_TEST("直前に1本目で書き込んだ戻り先へSYSRETで飛ぶ");
         user_code = '{movi(2, 32'd2), nop()};
         run({set_user_region(), movi(KRET_ADDR, 32'd9), movi(1, 32'd1), movi(KRET_ADDR, 32'd1), sysret()});
+
         // 書き換えた後のPC 1へ飛び，PC 0の代入は実行されない
         expect_end();
         expect_reg(2, 32'd0);
@@ -1552,6 +1666,7 @@ module cpu_tb;
         `BEGIN_TEST("直前に2本目で書き込んだ戻り先へSYSRETで飛ぶ");
         user_code = '{movi(2, 32'd2), nop()};
         run({set_user_region(), movi(KRET_ADDR, 32'd9), nop(), movi(KRET_ADDR, 32'd1), sysret()});
+
         // 書き換えた後のPC 1へ飛び，PC 0の代入は実行されない
         expect_end();
         expect_reg(2, 32'd0);
@@ -1560,6 +1675,7 @@ module cpu_tb;
         // システムコールハンドラへ範囲外の9番地を書き込んだ後，1本目のパイプラインで5番地へ書き換えてすぐにシステムコールを呼ぶ
         `BEGIN_TEST("直前に1本目で書き込んだシステムコールハンドラへSYSCALLで飛ぶ");
         run('{movi(KENTRY_ADDR, 32'd9), movi(1, 32'd1), movi(KENTRY_ADDR, 32'd5), syscall(), movi(2, 32'd2)});
+
         // 書き換えた後の5番地へ飛び，4番地の代入は実行されない
         expect_end();
         expect_reg(2, 32'd0);
@@ -1567,6 +1683,7 @@ module cpu_tb;
         // システムコールハンドラへ範囲外の9番地を書き込んだ後，NOPを先頭とする同時実行の2番目で5番地へ書き換えてすぐにシステムコールを呼ぶ
         `BEGIN_TEST("直前に2本目で書き込んだシステムコールハンドラへSYSCALLで飛ぶ");
         run('{movi(KENTRY_ADDR, 32'd9), nop(), movi(KENTRY_ADDR, 32'd5), syscall(), movi(2, 32'd2)});
+
         // 書き換えた後の5番地へ飛び，4番地の代入は実行されない
         expect_end();
         expect_reg(2, 32'd0);
@@ -1574,6 +1691,7 @@ module cpu_tb;
         // システムコールハンドラを5番地にし，NOPを先頭とする同時実行の2番目で戻り先へ書き込んだ直後に，システムコールを呼ぶ
         `BEGIN_TEST("同時実行の2番目が戻り先へ書き込んだ直後のSYSCALLは，保存した戻り先を残す");
         run('{movi(KENTRY_ADDR, 32'd5), nop(), movi(KRET_ADDR, 32'h99), syscall(), movi(2, 32'd2), movr(1, KRET_ADDR)});
+
         // システムコールハンドラで読む戻り先は，システムコールの次の4番地になる
         expect_end();
         expect_reg(1, 32'd4);
@@ -1583,6 +1701,7 @@ module cpu_tb;
         `BEGIN_TEST("直前にメモリから読み込んだ戻り先へSYSRETで飛ぶ");
         user_code = '{movi(2, 32'd2), nop()};
         run({set_user_region(), movi(1, 32'd1), wm(4'hf, 6'h00, 1, im(32'h100)), rm(4'hf, 6'h00, KRET_ADDR, im(32'h100)), sysret()});
+
         // 読み込んだPC 1へ飛び，PC 0の代入は実行されない
         expect_end();
         expect_reg(2, 32'd0);
@@ -1592,6 +1711,7 @@ module cpu_tb;
         `BEGIN_TEST("ユーザーモードで読み書きできないレジスタを余りの格納先にした割り算は例外を起こす");
         user_code = '{movi(1, 32'd6), movi(2, 32'd4), div(1, 2, 3, im(LED_ADDR))};
         run(enter_user_mode());
+
         // 割り算のPCで，カーネルモードでだけ実行できる命令として例外を起こす
         expect_exception_jump(2, EXCEPTION_PRIVILEGED);
 
@@ -1633,6 +1753,7 @@ module cpu_tb;
         // 領域の先頭の番地と大きさへ，使わないビットを含めてすべてのビットが1の値を書き込んでから読み出す
         `BEGIN_TEST("領域の先頭の番地と大きさは，下位3ビットと容量を超えるビットが0になる");
         run('{movi(UBASE_ADDR, 32'hffff_ffff), movi(USIZE_ADDR, 32'hffff_ffff), movr(1, UBASE_ADDR), movr(2, USIZE_ADDR)});
+
         // 先頭の番地はメモリの番地を表せるビットより上が0に，大きさはメモリの容量を表せるビットより上が0になり，どちらも8の倍数になる
         expect_end();
         expect_reg(1, ram_p::RAM_SIZE - 8);
@@ -1641,6 +1762,7 @@ module cpu_tb;
         // 書き込む前の領域の先頭の番地と大きさを読み出す
         `BEGIN_TEST("リセット直後の領域の先頭の番地と大きさは0である");
         run('{movi(1, 32'h77), movi(2, 32'h77), movr(1, UBASE_ADDR), movr(2, USIZE_ADDR)});
+
         // どちらも0が読める
         expect_end();
         expect_reg(1, 32'h0);
@@ -1650,6 +1772,7 @@ module cpu_tb;
         `BEGIN_TEST("ユーザーモードの命令は，同じPCのROMの命令ではなく領域の命令を実行する");
         user_code = '{movi(1, 32'd1)};
         run(enter_user_mode());
+
         // 領域の代入が実行され，ROMの命令で領域の設定が書き換わることもない
         expect_end();
         expect_reg(1, 32'd1);
@@ -1661,6 +1784,7 @@ module cpu_tb;
         decoy_code = '{movi(1, 32'd1)};
         user_code = '{movi(2, 32'd2)};
         run(enter_user_mode());
+
         // 領域の先頭の番地にある代入だけが実行される
         expect_end();
         expect_reg(1, 32'd0);
@@ -1670,6 +1794,7 @@ module cpu_tb;
         `BEGIN_TEST("ユーザーモードでPCを読むと，領域の先頭の命令を0として数えたPCが読める");
         user_code = '{nop(), movr(1, PC_ADDR), rm(4'hf, 6'h00, 2, im(32'h100)), movr(3, PC_ADDR)};
         run(enter_user_mode());
+
         // それぞれのMOV自身のPCが入る
         expect_end();
         expect_reg(1, 32'd1);
@@ -1680,6 +1805,7 @@ module cpu_tb;
         user_code = '{movi(1, 32'h1122_3344), wm(4'hf, 6'h00, 1, im(32'h100)), rm(4'hf, 6'h00, 2, im(32'h100)),
                       movi(3, 32'h200), wmr(4'hf, 3, 1, im(32'd4)), rmr(4'hf, 3, 4, im(32'd4))};
         run(enter_user_mode());
+
         // 領域の先頭の番地を足した番地に書き込まれ，足さない番地は書き換わらず，書いた値が読める
         expect_end();
         expect_mem32(USER_BASE_DEFAULT + 32'h100, 32'h1122_3344);
@@ -1693,6 +1819,7 @@ module cpu_tb;
         `BEGIN_TEST("ユーザーモードで領域の末尾の4バイトへ書き込める");
         user_code = '{movi(1, 32'h55), wm(4'hf, 6'h00, 1, im(USER_SIZE_DEFAULT - 4))};
         run(enter_user_mode());
+
         // 正常終了し，領域の末尾へ書き込まれる
         expect_end();
         expect_mem32(USER_BASE_DEFAULT + USER_SIZE_DEFAULT - 4, 32'h55);
@@ -1701,6 +1828,7 @@ module cpu_tb;
         `BEGIN_TEST("ユーザーモードで領域の大きさ以上の番地へ書き込むと例外を起こす");
         user_code = '{movi(1, 32'h55), wm(4'hf, 6'h00, 1, im(USER_SIZE_DEFAULT))};
         run(enter_user_mode());
+
         // WMのPCで例外を起こし，その番地は書き換わらない
         expect_exception_jump(1, EXCEPTION_MEMORY);
         expect_mem32(USER_BASE_DEFAULT + USER_SIZE_DEFAULT, 32'h0);
@@ -1709,6 +1837,7 @@ module cpu_tb;
         `BEGIN_TEST("ユーザーモードで領域の大きさ以上の番地から読み込むと例外を起こす");
         user_code = '{movi(2, 32'h77), rm(4'hf, 6'h00, 2, im(USER_SIZE_DEFAULT))};
         run(enter_user_mode());
+
         // RMのPCで例外を起こし，読み込み先は書き換わらない
         expect_exception_jump(1, EXCEPTION_MEMORY);
         expect_reg(2, 32'h77);
@@ -1717,6 +1846,7 @@ module cpu_tb;
         `BEGIN_TEST("ユーザーモードで負の値を足して折り返した番地を読み込むと例外を起こす");
         user_code = '{movi(3, 32'd0), rmr(4'hf, 3, 2, im(-32'sd4))};
         run(enter_user_mode());
+
         // RMRのPCで例外を起こす
         expect_exception_jump(1, EXCEPTION_MEMORY);
 
@@ -1726,6 +1856,7 @@ module cpu_tb;
         user_size = 32'h2000;
         user_code = '{movi(1, 32'h55), wm(4'hf, 6'h00, 1, im(32'h0ffc)), wm(4'hf, 6'h00, 1, im(32'h1000))};
         run(enter_user_mode());
+
         // メモリの末尾の4バイトへは書き込め，メモリの末尾を超える番地へのWMで例外を起こす
         expect_exception_jump(2, EXCEPTION_MEMORY);
         expect_mem32(ram_p::RAM_SIZE - 4, 32'h55);
@@ -1735,6 +1866,7 @@ module cpu_tb;
         user_size = 16;
         user_code = '{movi(1, 32'd1)};
         run(enter_user_mode());
+
         // PC 1の正常終了を表す命令まで実行する
         expect_end();
         expect_reg(1, 32'd1);
@@ -1744,6 +1876,7 @@ module cpu_tb;
         user_size = 8;
         user_code = '{movi(1, 32'd1)};
         run(enter_user_mode());
+
         // PC 0の命令は実行され，その次のPCで例外を起こす
         expect_exception_jump(1, EXCEPTION_FETCH);
         expect_reg(1, 32'd1);
@@ -1753,6 +1886,7 @@ module cpu_tb;
         user_size = 0;
         user_code = '{movi(1, 32'd1)};
         run(enter_user_mode());
+
         // PC 0で例外を起こす
         expect_exception_jump(0, EXCEPTION_FETCH);
         expect_reg(1, 32'd0);
@@ -1761,6 +1895,7 @@ module cpu_tb;
         `BEGIN_TEST("ユーザーモードで領域の外の番地へジャンプすると例外を起こす");
         user_code = '{jmp(6'h00, im(USER_SIZE_DEFAULT / 8))};
         run(enter_user_mode());
+
         // ジャンプ先のPCで例外を起こす
         expect_exception_jump(USER_SIZE_DEFAULT / 8, EXCEPTION_FETCH);
 
@@ -1768,6 +1903,7 @@ module cpu_tb;
         `BEGIN_TEST("ユーザーモードで，8を掛けるとあふれるPCへジャンプすると例外を起こす");
         user_code = '{jmp(6'h00, im(32'h2000_0000))};
         run(enter_user_mode());
+
         // 8を掛けて折り返したPC 0の命令を実行せず，ジャンプ先のPCで例外を起こす
         expect_exception_jump(32'h2000_0000, EXCEPTION_FETCH);
 
@@ -1777,6 +1913,7 @@ module cpu_tb;
         user_size = 32'h2000;
         user_code = '{jmp(6'h00, im(32'h1000 / 8))};
         run(enter_user_mode());
+
         // ジャンプ先のPCで例外を起こす
         expect_exception_jump(32'h1000 / 8, EXCEPTION_FETCH);
 
@@ -1785,6 +1922,7 @@ module cpu_tb;
         user_code = '{movi(SP_ADDR, 32'h800), call(6'h00, im(4)), movi(2, 32'd2), jmp(6'h00, im(7)),
                       movi(1, 32'd1), movr(3, SP_ADDR), ret()};
         run(enter_user_mode());
+
         // 関数を実行して呼び出しの次へ戻る．SPは領域の中の番地で動き，戻り先は領域の中のスタックへ積まれる
         expect_end();
         expect_reg(1, 32'd1);
@@ -1798,6 +1936,7 @@ module cpu_tb;
         `BEGIN_TEST("ユーザーモードで空のスタックからRETすると例外を起こす");
         user_code = '{movi(SP_ADDR, USER_SIZE_DEFAULT), ret()};
         run(enter_user_mode());
+
         // RETのPCで例外を起こし，SPは書き換わらない
         expect_exception_jump(1, EXCEPTION_MEMORY);
         expect_reg(SP_ADDR, USER_SIZE_DEFAULT);
@@ -1806,6 +1945,7 @@ module cpu_tb;
         `BEGIN_TEST("ユーザーモードで空のスタックへCALLで積める");
         user_code = '{movi(SP_ADDR, USER_SIZE_DEFAULT), call(6'h00, im(3)), jmp(6'h00, im(4)), ret()};
         run(enter_user_mode());
+
         // 領域の末尾の4バイトへ戻り先が積まれ，戻ってくる
         expect_end();
         expect_mem32(USER_BASE_DEFAULT + USER_SIZE_DEFAULT - 4, 32'd2);
@@ -1815,6 +1955,7 @@ module cpu_tb;
         `BEGIN_TEST("ユーザーモードで領域の先頭より前へCALLで積もうとすると例外を起こす");
         user_code = '{movi(SP_ADDR, 32'd0), call(6'h00, im(0))};
         run(enter_user_mode());
+
         // CALLのPCで例外を起こし，SPは書き換わらない
         expect_exception_jump(1, EXCEPTION_MEMORY);
         expect_reg(SP_ADDR, 32'd0);
@@ -1826,6 +1967,7 @@ module cpu_tb;
         user_code = '{movi(2, 32'd2)};
         run('{movi(USIZE_ADDR, USER_SIZE_DEFAULT), movi(KRET_ADDR, 32'd0), movi(UBASE_ADDR, DECOY_CODE_BASE),
               movi(UBASE_ADDR, USER_BASE_DEFAULT), sysret()});
+
         // 書き換えた後の番地の命令だけが実行される
         expect_end();
         expect_reg(1, 32'd0);
@@ -1837,6 +1979,7 @@ module cpu_tb;
         user_code = '{movi(2, 32'd2)};
         run('{movi(USIZE_ADDR, USER_SIZE_DEFAULT), movi(KRET_ADDR, 32'd0), movi(UBASE_ADDR, DECOY_CODE_BASE),
               nop(), movi(UBASE_ADDR, USER_BASE_DEFAULT), sysret()});
+
         // 書き換えた後の番地の命令だけが実行される
         expect_end();
         expect_reg(1, 32'd0);
@@ -1847,6 +1990,7 @@ module cpu_tb;
         user_code = '{movi(2, 32'd2)};
         run('{movi(UBASE_ADDR, USER_BASE_DEFAULT), movi(KRET_ADDR, 32'd0), movi(USIZE_ADDR, 32'd0),
               nop(), movi(USIZE_ADDR, USER_SIZE_DEFAULT), sysret()});
+
         // 書き換えた後の大きさで範囲内となり，命令が実行される
         expect_end();
         expect_reg(2, 32'd2);
@@ -1856,6 +2000,7 @@ module cpu_tb;
         user_code = '{movi(2, 32'd2)};
         run('{movi(USIZE_ADDR, USER_SIZE_DEFAULT), movi(KRET_ADDR, 32'd0), movi(1, USER_BASE_DEFAULT),
               wm(4'hf, 6'h00, 1, im(32'h100)), rm(4'hf, 6'h00, UBASE_ADDR, im(32'h100)), sysret()});
+
         // 読み込んだ番地の命令が実行される
         expect_end();
         expect_reg(2, 32'd2);
@@ -1866,6 +2011,7 @@ module cpu_tb;
         user_code = '{movi(3, 32'd1), movi(2, 32'd5), add(1, 3, 1), ne(1, 2, im(-32'sd1)),
                       movi(4, 32'd7), jmp(4, NO_IMM), movi(5, 32'd1)};
         run(enter_user_mode());
+
         // ループを抜けた時点でr1が5になり，r5は0のまま残る
         expect_end();
         expect_reg(1, 32'd5);
@@ -1876,6 +2022,7 @@ module cpu_tb;
         user_code = '{movi(15, 32'(movi(1, 32'h55))),       wm(4'hf, 6'h00, 15, im(32'd32)),
                       movi(15, 32'(movi(1, 32'h55) >> 32)), wm(4'hf, 6'h00, 15, im(32'd36)), nop()};
         run(enter_user_mode());
+
         // 書き換えた後の代入が実行される
         expect_end();
         expect_reg(1, 32'h55);
@@ -1886,6 +2033,7 @@ module cpu_tb;
         user_size = ram_p::RAM_SIZE;
         user_code = '{movi(1, 32'h1234), wm(4'hf, 6'h00, 1, im(ram_p::RAM_SIZE - 4)), rm(4'hf, 6'h00, 2, im(ram_p::RAM_SIZE - 4))};
         run(enter_user_mode());
+
         // 書いた値が読める．領域の大きさのレジスタには，メモリの容量がそのまま残る
         expect_end();
         expect_mem32(ram_p::RAM_SIZE - 4, 32'h1234);
@@ -1898,6 +2046,7 @@ module cpu_tb;
         user_size = 8;
         user_code = '{movi(1, 32'd1)};
         run(enter_user_mode());
+
         // PC 0の命令は実行され，その次のPCで例外を起こす
         expect_exception_jump(1, EXCEPTION_FETCH);
         expect_reg(1, 32'd1);
@@ -1907,6 +2056,7 @@ module cpu_tb;
         decoy_code = '{movi(1, 32'd1)};
         user_code = '{syscall()};
         run({movi(KENTRY_ADDR, rom_p::MAX_LINE_NUM), enter_user_mode()});
+
         // システムコールハンドラの番地で停止し，囮の命令列は実行されない
         expect_halt(rom_p::MAX_LINE_NUM);
         expect_reg(1, 32'd0);
@@ -1915,6 +2065,7 @@ module cpu_tb;
         `BEGIN_TEST("ユーザーモードからSYSCALLで入ったカーネルモードでは，番地を変換しない");
         user_code = '{syscall()};
         run({movi(KENTRY_ADDR, 32'd5), enter_user_mode(), movi(1, 32'h66), wm(4'hf, 6'h00, 1, im(32'h100))});
+
         // 領域の先頭の番地を足さない番地へ書き込まれる
         expect_end();
         expect_mem32(32'h100, 32'h66);
@@ -1940,6 +2091,7 @@ module cpu_tb;
         // r1・r2へ0以外を入れてから，書き込む前の例外ハンドラの番地と原因を読み出す
         `BEGIN_TEST("リセット直後の例外ハンドラの番地と原因は0である");
         run('{movi(1, 32'h77), movi(2, 32'h77), movr(1, EENTRY_ADDR), movr(2, ECAUSE_ADDR)});
+
         // どちらも0が読める
         expect_end();
         expect_reg(1, 32'h0);
@@ -1948,6 +2100,7 @@ module cpu_tb;
         // 例外ハンドラへ値を書き込んでから読み出す
         `BEGIN_TEST("カーネルモードで例外ハンドラの番地を読み書きできる");
         run('{movi(EENTRY_ADDR, 32'h8765_4321), movr(1, EENTRY_ADDR)});
+
         // 書き込んだ32ビットの値がそのまま読める
         expect_end();
         expect_reg(1, 32'h8765_4321);
@@ -1956,6 +2109,7 @@ module cpu_tb;
         `BEGIN_TEST("命令を取り出す番地が範囲外の例外から，例外ハンドラへ飛んで戻り先と原因を読める");
         user_code = '{jmp(6'h00, im(USER_SIZE_DEFAULT / 8))};
         run_to_exception_handler();
+
         // ジャンプ先のPCと，命令の取得の原因が読める
         expect_exception_handler(USER_SIZE_DEFAULT / 8, EXCEPTION_FETCH);
 
@@ -1963,6 +2117,7 @@ module cpu_tb;
         `BEGIN_TEST("不正な命令の例外から，例外ハンドラへ飛んで戻り先と原因を読める");
         user_code = '{nop(), raw(3'h7, 6'h00, 0, 0, 0, NO_IMM)};
         run_to_exception_handler();
+
         // その命令のPCと，不正な命令の原因が読める
         expect_exception_handler(1, EXCEPTION_ILLEGAL);
 
@@ -1970,6 +2125,7 @@ module cpu_tb;
         `BEGIN_TEST("カーネルモードでだけ実行できる命令の例外から，例外ハンドラへ飛んで戻り先と原因を読める");
         user_code = '{nop(), movr(3, BTN_ADDR)};
         run_to_exception_handler();
+
         // その命令のPCと，カーネルモードでだけ実行できる命令の原因が読める
         expect_exception_handler(1, EXCEPTION_PRIVILEGED);
 
@@ -1977,6 +2133,7 @@ module cpu_tb;
         `BEGIN_TEST("除数が0の例外から，例外ハンドラへ飛んで戻り先と原因を読め，商と余りは書き込まれない");
         user_code = '{movi(4, 32'h77), movi(6, 32'h88), div(5, 0, 4, im(6))};
         run_to_exception_handler();
+
         // 割り算のPCと，除数が0の原因が読め，商と余りの格納先は書き換わらない
         expect_exception_handler(2, EXCEPTION_DIVIDE_ZERO);
         expect_reg(4, 32'h77);
@@ -1986,6 +2143,7 @@ module cpu_tb;
         `BEGIN_TEST("除数が0のDIVUも，除数が0の例外を起こす");
         user_code = '{movi(4, 32'h77), divu(5, 0, 4, NO_IMM)};
         run_to_exception_handler();
+
         // DIVUのPCと，除数が0の原因が読め，商の格納先は書き換わらない
         expect_exception_handler(1, EXCEPTION_DIVIDE_ZERO);
         expect_reg(4, 32'h77);
@@ -1994,6 +2152,7 @@ module cpu_tb;
         `BEGIN_TEST("メモリの番地が範囲外の例外から，例外ハンドラへ飛んで戻り先と原因を読め，メモリは書き込まれない");
         user_code = '{movi(3, 32'h55), wm(4'hf, 6'h00, 3, im(USER_SIZE_DEFAULT))};
         run_to_exception_handler();
+
         // WMのPCと，メモリの番地が範囲外の原因が読め，その番地は書き換わらない
         expect_exception_handler(1, EXCEPTION_MEMORY);
         expect_mem32(USER_BASE_DEFAULT + USER_SIZE_DEFAULT, 32'h0);
@@ -2002,6 +2161,7 @@ module cpu_tb;
         `BEGIN_TEST("ユーザーモードで読めないレジスタを使い，ほかの条件にも当たる命令は，不正な命令の例外を起こす");
         user_code = '{nop(), movr(REGISTER_MAX_ADDR + 1, BTN_ADDR)};
         run(enter_user_mode());
+
         // 書き込み先がレジスタ番地の上限を超えるため，カーネルモードでも実行できない命令として扱う
         expect_exception_jump(1, EXCEPTION_ILLEGAL);
 
@@ -2009,6 +2169,7 @@ module cpu_tb;
         `BEGIN_TEST("ユーザーモードで定義されていないfuncの命令は，不正な命令の例外を起こす");
         user_code = '{nop(), raw(3'h1, 6'h3f, 1, 2, 3, NO_IMM)};
         run(enter_user_mode());
+
         // その命令のPCで例外を起こす
         expect_exception_jump(1, EXCEPTION_ILLEGAL);
 
@@ -2016,6 +2177,7 @@ module cpu_tb;
         `BEGIN_TEST("ユーザーモードでimmの使用が必須の命令にimmを使わないと，不正な命令の例外を起こす");
         user_code = '{nop(), eq(1, 2, NO_IMM)};
         run(enter_user_mode());
+
         // その命令のPCで例外を起こす
         expect_exception_jump(1, EXCEPTION_ILLEGAL);
 
@@ -2023,6 +2185,7 @@ module cpu_tb;
         `BEGIN_TEST("ユーザーモードでWMRの番地が範囲外なら，メモリの番地が範囲外の例外を起こす");
         user_code = '{movi(3, USER_SIZE_DEFAULT - 4), movi(1, 32'h55), wmr(4'hf, 3, 1, im(32'd4))};
         run(enter_user_mode());
+
         // WMRのPCで例外を起こし，その番地は書き換わらない
         expect_exception_jump(2, EXCEPTION_MEMORY);
         expect_mem32(USER_BASE_DEFAULT + USER_SIZE_DEFAULT, 32'h0);
@@ -2032,6 +2195,7 @@ module cpu_tb;
         user_code = '{movi(1, 32'h66), wm(4'hf, 6'h00, 1, im(32'h100)), rm(4'hf, 6'h00, 2, im(32'h100)),
                       movi(4, 32'd9), movi(5, 32'd2), div(4, 5, 6, im(7)), movr(8, BTN_ADDR)};
         run(enter_user_mode());
+
         // 例外を起こした命令のPCで終わり，読み込んだ値と商・余りが残る
         expect_exception_jump(6, EXCEPTION_PRIVILEGED);
         expect_reg(2, 32'h66);
@@ -2044,6 +2208,7 @@ module cpu_tb;
         user_code = '{raw(3'h7, 6'h00, 0, 0, 0, NO_IMM), syscall()};
         run({movi(KENTRY_ADDR, 32'd8), movi(EENTRY_ADDR, 32'd6), enter_user_mode(), movi(KRET_ADDR, 32'd1), sysret(), movr(2, ECAUSE_ADDR)},
             1'b1, 1'b0, 1'b0);
+
         // システムコールハンドラで，最初の例外の原因が読める
         expect_end();
         expect_reg(2, EXCEPTION_ILLEGAL);
@@ -2054,6 +2219,7 @@ module cpu_tb;
         user_code = '{raw(3'h7, 6'h00, 0, 0, 0, NO_IMM), div(1, 0, 2, NO_IMM)};
         run({movi(EENTRY_ADDR, 32'd5), enter_user_mode(), movi(EENTRY_ADDR, 32'd9), movi(KRET_ADDR, 32'd1), sysret(), nop(),
              movr(1, KRET_ADDR), movr(2, ECAUSE_ADDR)}, 1'b1, 1'b0, 1'b0);
+
         // 2回目の例外ハンドラから正常終了し，戻り先と原因は2回目のものになる
         expect_exception_handler(1, EXCEPTION_DIVIDE_ZERO);
 
@@ -2062,6 +2228,7 @@ module cpu_tb;
         user_code = '{raw(3'h7, 6'h00, 0, 0, 0, NO_IMM)};
         run({movi(KENTRY_ADDR, 32'd8), movi(EENTRY_ADDR, 32'd9), enter_user_mode(), nop(), nop(), movi(3, 32'd3), movi(4, 32'd4)},
             1'b1, 1'b0, 1'b0);
+
         // 例外ハンドラの代入だけが実行され，システムコールハンドラの代入は実行されない
         expect_end();
         expect_reg(3, 32'd0);
@@ -2072,6 +2239,7 @@ module cpu_tb;
         `BEGIN_TEST("例外ハンドラからSYSRETでユーザーモードへ戻ると，その後のメモリの読み書きも番地を変換して行う");
         user_code = '{movi(3, 32'h55), wm(4'hf, 6'h00, 3, im(USER_SIZE_DEFAULT)), wm(4'hf, 6'h00, 3, im(32'h100))};
         run({movi(EENTRY_ADDR, 32'd5), enter_user_mode(), movi(KRET_ADDR, 32'd2), sysret()}, 1'b1, 1'b0, 1'b0);
+
         // ユーザーモードで正常終了し，領域の先頭の番地を足した番地へ書き込まれる
         expect_end();
         expect_kernel_mode(1'b0);
@@ -2082,6 +2250,7 @@ module cpu_tb;
         `BEGIN_TEST("例外ハンドラの番地がROMの命令がない番地なら，例外の後にカーネルモードで停止する");
         user_code = '{raw(3'h7, 6'h00, 0, 0, 0, NO_IMM)};
         run({movi(EENTRY_ADDR, 32'd100), enter_user_mode()}, 1'b1, 1'b0, 1'b0);
+
         // 例外ハンドラの番地で停止し，例外の原因は書き込まれている
         expect_halt(100);
         expect_reg(ECAUSE_ADDR, EXCEPTION_ILLEGAL);
@@ -2091,6 +2260,7 @@ module cpu_tb;
         decoy_code = '{movi(1, 32'd1)};
         user_code = '{raw(3'h7, 6'h00, 0, 0, 0, NO_IMM)};
         run({movi(EENTRY_ADDR, rom_p::MAX_LINE_NUM), enter_user_mode()}, 1'b1, 1'b0, 1'b0);
+
         // 例外ハンドラの番地で停止し，囮の命令列は実行されない
         expect_halt(rom_p::MAX_LINE_NUM);
         expect_reg(1, 32'd0);
@@ -2098,6 +2268,7 @@ module cpu_tb;
         // 例外ハンドラの番地を設定してから，カーネルモードでr0(0)で割る
         `BEGIN_TEST("カーネルモードで起きた例外は，例外ハンドラの番地を設定しても例外ハンドラへ飛ばず停止する");
         run('{movi(EENTRY_ADDR, 32'd3), div(1, 0, 2, NO_IMM), nop(), nop()});
+
         // 割り算の番地で停止し，戻り先と原因は書き換わらない
         expect_halt(1);
         expect_reg(KRET_ADDR, 32'd0);
@@ -2109,10 +2280,12 @@ module cpu_tb;
         input int count  // 命令数
     );
         machine_queue_t instructions;  // 作る命令列
+
         // 命令を1つずつ加える
         for (int i = 0; i < count; i++) begin
             instructions.push_back(movi(i + 1, i + 1));
         end
+
         return instructions;
     endfunction
 
@@ -2121,6 +2294,7 @@ module cpu_tb;
         input int stop_pc,  // 実行していない最初の命令のPC
         input int count     // 命令列の命令数
     );
+
         // 命令ごとに，実行したならその代入の値，実行していないなら0が残ることを確かめる
         for (int i = 0; i < count; i++) begin
             expect_reg(i + 1, (i < stop_pc) ? i + 1 : 0);
@@ -2147,6 +2321,7 @@ module cpu_tb;
         `BEGIN_TEST("リセット直後のIENTRY・TINTERVAL・TCOUNTは0である");
         run('{movi(IENTRY_ADDR, 32'h8765_4321), movi(TINTERVAL_ADDR, 32'hfedc_ba98), movi(TCOUNT_ADDR, 32'h1234_5678)});
         run('{movi(1, 32'h77), movi(2, 32'h77), movi(3, 32'h77), movr(1, IENTRY_ADDR), movr(2, TINTERVAL_ADDR), movr(3, TCOUNT_ADDR)});
+
         // どれも0が読める
         expect_end();
         expect_reg(1, 32'h0);
@@ -2156,6 +2331,7 @@ module cpu_tb;
         // IENTRYとTINTERVALへ値を書き込んでから読み出す
         `BEGIN_TEST("カーネルモードでIENTRYとTINTERVALを読み書きできる");
         run('{movi(IENTRY_ADDR, 32'h8765_4321), movi(TINTERVAL_ADDR, 32'hfedc_ba98), movr(1, IENTRY_ADDR), movr(2, TINTERVAL_ADDR)});
+
         // 書き込んだ32ビットの値がそのまま読め，カーネルモードの間は割り込まれない
         expect_end();
         expect_reg(1, 32'h8765_4321);
@@ -2164,6 +2340,7 @@ module cpu_tb;
         // 割り込み周期が0のまま，TCOUNTへ値を書き込み，数命令おいてから読み出す
         `BEGIN_TEST("TINTERVALが0の間は，TCOUNTは数えず，書き込んだ値を保つ");
         run('{movi(TCOUNT_ADDR, 32'd1234), nop(), nop(), nop(), movr(1, TCOUNT_ADDR)});
+
         // 書き込んだ値がそのまま読め，実行を終えた時点でも変わらない
         expect_end();
         expect_reg(1, 32'd1234);
@@ -2181,6 +2358,7 @@ module cpu_tb;
         // NOPは3個以上置く(2個以下では，読み出す命令がTCOUNTへの書き込みを終える前の時点で読み出し，数えた値ではなく書き込む0を受け取るため)
         `BEGIN_TEST("TINTERVALが0以外の間，TCOUNTは1サイクルに1つ増え，割り込み周期に達すると0に戻る");
         timer_reads.delete();
+
         // NOPの数を3個から27個まで変えながら実行し，読み出したTCOUNTを控える
         for (int nops = 3; nops <= 27; nops++) begin
             machine_queue_t body;  // ROMへ書き込む命令列
@@ -2197,6 +2375,7 @@ module cpu_tb;
             expect_end();
             timer_reads.push_back(regs[1]);
         end
+
         // 控えた各値が，NOP3個のときの値から，NOPが1個多いごとに1つ進み，割り込み周期の10に達すると0に戻ることを確かめる
         foreach (timer_reads[i]) begin
             if (timer_reads[i] != (timer_reads[0] + i) % 10) begin
@@ -2208,6 +2387,7 @@ module cpu_tb;
         `BEGIN_TEST("TINTERVALが0なら，ユーザーモードの実行は割り込まれない");
         user_code = numbered_movs(15);
         run({movi(IENTRY_ADDR, 32'd6), movi(TINTERVAL_ADDR, 32'd0), enter_user_mode()});
+
         // ユーザーモードのまま正常終了し，すべての命令を実行する
         expect_end();
         expect_kernel_mode(1'b0);
@@ -2217,8 +2397,10 @@ module cpu_tb;
         `BEGIN_TEST("ユーザーモードの実行はタイマーが割り込み周期に達すると割り込まれ，取得しようとした命令より前の命令だけを実行して割り込みハンドラへ飛ぶ");
         user_code = numbered_movs(15);
         run({movi(IENTRY_ADDR, 32'd6), movi(TINTERVAL_ADDR, 32'd60), enter_user_mode()});
+
         // 命令列の途中で割り込まれ，戻り先の命令より前の命令の結果だけが残る
         expect_interrupt_jump(regs[KRET_ADDR]);
+
         // 戻り先が命令列の先頭か，命令列を終えた後なら，命令列の途中で割り込まれたことにならない
         if (
             // 戻り先が命令列の先頭である
@@ -2228,6 +2410,7 @@ module cpu_tb;
         ) begin
             fail($sformatf("命令列の途中で割り込まれていない(戻り先%0d)", regs[KRET_ADDR]));
         end
+
         expect_numbered_movs_until(regs[KRET_ADDR], 15);
 
         // 割り込みハンドラ(ROMのPC 6)で，戻り先をRAXへ控え，割り込み周期を0にしてSYSRETで戻る
@@ -2235,9 +2418,11 @@ module cpu_tb;
         user_code = numbered_movs(15);
         run({movi(IENTRY_ADDR, 32'd6), movi(TINTERVAL_ADDR, 32'd60), enter_user_mode(),
              movr(RAX_ADDR, KRET_ADDR), movi(TINTERVAL_ADDR, 32'd0), sysret()}, 1'b1, 1'b0, 1'b0);
+
         // 命令列の途中で割り込まれ，戻った後に残りの命令を実行してユーザーモードで正常終了する
         expect_end();
         expect_kernel_mode(1'b0);
+
         // 控えた戻り先が命令列の先頭か，命令列を終えた後なら，命令列の途中で割り込まれたことにならない
         if (
             // 控えた戻り先が命令列の先頭である
@@ -2247,11 +2432,13 @@ module cpu_tb;
         ) begin
             fail($sformatf("命令列の途中で割り込まれていない(戻り先%0d)", regs[RAX_ADDR]));
         end
+
         expect_numbered_movs_until(15, 15);
 
         // 割り込み周期を変えながら，メモリの読み書き・CALL・RETを含む命令列をユーザーモードで実行する．
         // 割り込みハンドラ(ROMのPC 7)は，RAXに1を足し，割り込み周期を変えずにSYSRETで戻る．短い割り込み周期では，命令列の途中で何度も割り込まれる
         `BEGIN_TEST("タイマーが割り込み周期に達するたびに割り込まれても，割り込みハンドラから戻るたびに止めた命令から再開し，命令列の結果は割り込まれない場合と同じになる");
+
         // 割り込み周期を4サイクルずつ長くしながら実行する
         for (int interval = 40; interval <= 120; interval += 4) begin
             // SPを領域の末尾にし，メモリへ書いて読み戻し，PC 8の関数をCALLで呼んでRETで戻ってから，PC 10の正常終了へジャンプする命令列
@@ -2286,6 +2473,7 @@ module cpu_tb;
         `BEGIN_TEST("割り込みハンドラの番地がROMの命令がない番地なら，割り込みの後にカーネルモードで停止する");
         user_code = '{movi(1, 32'd1)};
         run({movi(IENTRY_ADDR, 32'd100), movi(TINTERVAL_ADDR, 32'd1), enter_user_mode()}, 1'b1, 1'b0, 1'b0);
+
         // 割り込みハンドラの番地で停止し，ユーザーモードの命令は実行しない
         expect_halt(100);
         expect_reg(1, 32'd0);
@@ -2294,6 +2482,7 @@ module cpu_tb;
         // 長い割り込み周期では，割り込まれる前に正常終了する
         `BEGIN_TEST("割り算の実行中にタイマーが割り込み周期に達しても，割り算を完了してから，次の命令を取得する前に割り込みハンドラへ飛ぶ");
         interrupted_after_div = 0;
+
         // 割り込み周期を2サイクルずつ長くしながら実行する
         for (int interval = 10; interval <= 150; interval += 2) begin
             user_code = '{movi(1, 32'd100), movi(2, 32'd7), div(1, 2, 3, NO_IMM), movi(4, 32'd4), movi(5, 32'd5)};
@@ -2315,6 +2504,7 @@ module cpu_tb;
                 interrupted_after_div++;
             end
         end
+
         // 割り算は30サイクル以上かかり，その間にタイマーが割り込み周期に達しやすいため，多くの割り込み周期で，割り算の次の命令を取得する前に割り込まれる
         if (interrupted_after_div < 10) begin
             fail($sformatf("割り算の次の命令を取得する前に割り込まれた回数が少ない(%0d)", interrupted_after_div));
@@ -2324,6 +2514,7 @@ module cpu_tb;
         // 割り込みハンドラはROMのPC 6に置く．長い割り込み周期では，割り込まれる前に正常終了する
         `BEGIN_TEST("ジャンプの直後に割り込まれると，戻り先はジャンプの飛び先になる");
         interrupted_after_jump = 0;
+
         // 割り込み周期を1サイクルずつ長くしながら実行する
         for (int interval = 10; interval <= 60; interval++) begin
             user_code = '{movi(1, 32'd1), jmp(6'h00, im(32'd3)), movi(2, 32'd2), movi(3, 32'd3), movi(4, 32'd4)};
@@ -2349,6 +2540,7 @@ module cpu_tb;
                 interrupted_after_jump++;
             end
         end
+
         // ジャンプの飛び先を取得する前に割り込まれる割り込み周期がある
         if (interrupted_after_jump == 0) begin
             fail($sformatf("ジャンプの飛び先の命令を取得する前に割り込まれた回数が0である"));
@@ -2358,6 +2550,7 @@ module cpu_tb;
         `BEGIN_TEST("カーネルモードの間にタイマーが割り込み周期に達しても割り込みハンドラへ飛ばず，SYSRETでユーザーモードへ戻った直後，戻り先の命令を取得する前に飛ぶ");
         user_code = '{movi(1, 32'd1)};
         run({movi(IENTRY_ADDR, 32'd9), movi(TINTERVAL_ADDR, 32'd2), nop(), nop(), movi(5, 32'd5), enter_user_mode()});
+
         // カーネルモードの命令はすべて実行され，ユーザーモードの最初の命令は実行しない
         expect_interrupt_jump(0);
         expect_reg(5, 32'd5);
@@ -2369,6 +2562,7 @@ module cpu_tb;
         user_code = '{syscall(), movi(1, 32'd1)};
         run({movi(KENTRY_ADDR, 32'd6), movi(IENTRY_ADDR, 32'd11), enter_user_mode(),
              movi(TINTERVAL_ADDR, 32'd2), nop(), nop(), nop(), sysret()});
+
         // システムコールの戻り先(PC 1)の命令を取得する前に割り込まれ，その命令は実行しない
         expect_interrupt_jump(1);
         expect_reg(1, 32'd0);
@@ -2379,6 +2573,7 @@ module cpu_tb;
         run({movi(EENTRY_ADDR, 32'd10), movi(IENTRY_ADDR, 32'd7), movi(TINTERVAL_ADDR, 32'd1), enter_user_mode(USER_SIZE_DEFAULT / 8),
              movi(TINTERVAL_ADDR, 32'd0), movr(RAX_ADDR, KRET_ADDR), sysret(),
              movr(1, KRET_ADDR), movr(2, ECAUSE_ADDR)}, 1'b1, 1'b0, 1'b0);
+
         // 割り込みハンドラも例外ハンドラも，領域の外のPCを戻り先として受け取る
         expect_end();
         expect_kernel_mode(1'b1);
@@ -2392,6 +2587,7 @@ module cpu_tb;
         user_code = '{raw(3'h7, 6'h00, 0, 0, 0, NO_IMM), movi(1, 32'd1)};
         run({movi(EENTRY_ADDR, 32'd6), movi(IENTRY_ADDR, 32'd9), enter_user_mode(),
              movi(TINTERVAL_ADDR, 32'd1), movi(KRET_ADDR, 32'd1), sysret()}, 1'b1, 1'b0, 1'b0);
+
         // 例外ハンドラから戻った直後に割り込まれ，例外の原因は不正な命令のまま残る
         expect_end();
         expect_kernel_mode(1'b1);
@@ -2405,6 +2601,7 @@ module cpu_tb;
         user_code = '{movi(1, 32'd1)};
         run({movi(IENTRY_ADDR, 32'd12), movi(TINTERVAL_ADDR, 32'd200), movi(RSI_ADDR, 32'd1), kernel_busy_loop(300), enter_user_mode(),
              add(RAX_ADDR, RSI_ADDR, RAX_ADDR), sysret()}, 1'b1, 1'b0, 1'b0);
+
         // 割り込みハンドラは1回だけ実行され，戻った後にユーザーモードの命令を実行して正常終了する
         expect_end();
         expect_kernel_mode(1'b0);
@@ -2501,6 +2698,7 @@ module cpu_tb;
         // タイマーが割り込み周期に達するサイクルと，即値の代入かメモリからの読み込みでTCOUNTへ500を書き込むサイクルを重ねる．
         // その後，数命令おいてTCOUNTを読み出し，ユーザーモードへ移る．割り込みハンドラは正常終了を表す命令に置く
         `BEGIN_TEST("タイマーが割り込み周期に達するサイクルにTCOUNTへ書き込んでも，書き込んだ値から数え，保留中の割り込みを取り消す");
+
         // TCOUNTへ書き込む命令を，即値の代入とメモリからの読み込みに切り替えて実行する
         foreach (tcount_write_from_memory[k]) begin
             bit from_memory = tcount_write_from_memory[k];  // メモリからの読み込みでTCOUNTへ書き込むか
@@ -2584,8 +2782,10 @@ module cpu_tb;
         run('{movi(LED_ADDR, 32'h5), movi(RGB_LED_ADDR, 32'h2a), movi(PMOD_A_ADDR, 32'ha5), movi(PMOD_B_ADDR, 32'h5a),
               movi(AR0_7_ADDR, 32'h81), movi(AR8_13_ADDR, 32'b101010), movi(AR_MISC_ADDR, 32'b101),
               movi(SPI_ADDR, 32'b0110), movi(GPIO1_ADDR, 32'h81), movi(GPIO2_ADDR, 32'h42), movi(GPIO3_ADDR, 32'h5)});
+
         // 正常終了する
         expect_end();
+
         // LED・RGB LED・Pmodへ書いた値がそのままピンに出る
         if (led !== 4'h5) begin
             fail($sformatf("LED: 期待値0x5，実際0x%h", led));
@@ -2596,14 +2796,17 @@ module cpu_tb;
         if (ja !== 8'ha5 || jb !== 8'h5a) begin
             fail($sformatf("Pmod A・B: 期待値0xa5・0x5a，実際0x%h・0x%h", ja, jb));
         end
+
         // AR0〜AR7へ書いた値がそのまま出る
         if (ar !== 8'h81) begin
             fail($sformatf("AR0〜AR7: 期待値0x81，実際0x%h", ar));
         end
+
         // AR8〜AR13へ書いた値が，ビットごとに対応するEthernetモジュールのピンに出る
         if ({eth_sck, eth_mosi, eth_csn, eth_rstn} !== 4'b1101) begin
             fail($sformatf("Ethernetモジュール(SCK,MOSI,CSn,RSTn): 期待値1101，実際%b", {eth_sck, eth_mosi, eth_csn, eth_rstn}));
         end
+
         // Arduinoの単体ピン・I2C・SPIへ書いた値が，ビットごとに対応するピンに出る
         if ({a, ar_sda, ar_scl} !== 3'b101) begin
             fail($sformatf("A・AR_SDA・AR_SCL: 期待値101，実際%b", {a, ar_sda, ar_scl}));
@@ -2611,6 +2814,7 @@ module cpu_tb;
         if ({ck_sck, ck_mosi, ck_ss} !== 3'b110) begin
             fail($sformatf("SPI(SCK,MOSI,SS): 期待値110，実際%b", {ck_sck, ck_mosi, ck_ss}));
         end
+
         // GPIOの3つのレジスタへ書いた値が，GPIO番号の順に並んで出る
         if (gpio !== 19'h54281) begin
             fail($sformatf("GPIO8〜GPIO26: 期待値0x54281，実際0x%h", gpio));
@@ -2621,6 +2825,7 @@ module cpu_tb;
         run('{movi(LED_ADDR, '1), movi(RGB_LED_ADDR, '1), movi(PMOD_A_ADDR, '1), movi(PMOD_B_ADDR, '1),
               movi(AR0_7_ADDR, '1), movi(AR8_13_ADDR, '1), movi(AR_MISC_ADDR, '1),
               movi(GPIO0_ADDR, '1), movi(GPIO1_ADDR, '1), movi(GPIO2_ADDR, '1), movi(GPIO3_ADDR, '1)});
+
         // 仕様で使うとされたビットだけが1で残る．どのピンにも出ないGPIO0は全ビット0になる．
         // AR8〜AR13のINTn・MISOのビットは，書き込んだ値ではなくピンの0になる
         expect_end();
@@ -2641,9 +2846,11 @@ module cpu_tb;
         btn = 4'b1010;
         sw  = 2'b01;
         run('{movr(1, BTN_ADDR), movr(2, SW_ADDR)});
+
         // 後のテストケースへ影響しないよう，スイッチを離した状態へ戻す
         btn = 4'b0;
         sw  = 2'b0;
+
         // 押したスイッチのビットが1で読める
         expect_end();
         expect_reg(1, 32'b1010);
@@ -2653,8 +2860,10 @@ module cpu_tb;
         `BEGIN_TEST("MISOピンの値がSPIのレジスタのビット3に読める");
         ck_miso = 1'b1;
         run('{movr(1, SPI_ADDR)});
+
         // 後のテストケースへ影響しないよう，MISOピンを0へ戻す
         ck_miso = 1'b0;
+
         // ビット3がMISOの1，ビット0がSSの初期値1になる
         expect_end();
         expect_reg(1, 32'b1001);
@@ -2662,6 +2871,7 @@ module cpu_tb;
         // MISOピンを0にした状態で，ビット3を1にした値をSPIのレジスタへ書き込んでから読み出す
         `BEGIN_TEST("SPIのレジスタへの書き込みではMISOのビットが変わらない");
         run('{movi(SPI_ADDR, 32'b1001), movr(1, SPI_ADDR)});
+
         // ビット3は書き込んだ1ではなくMISOの0になり，ほかのビットは書き込んだ値になる
         expect_end();
         expect_reg(1, 32'b0001);
@@ -2670,8 +2880,10 @@ module cpu_tb;
         `BEGIN_TEST("SPIのレジスタへMOVで書き込んだ直後と2つ後の命令もMISOの値を読める");
         ck_miso = 1'b1;
         run('{movi(SPI_ADDR, 32'b0110), movr(1, SPI_ADDR), movr(2, SPI_ADDR)});
+
         // 後のテストケースへ影響しないよう，MISOピンを0へ戻す
         ck_miso = 1'b0;
+
         // どちらもビット3がMISOの1，ほかのビットが書き込んだ値になる
         expect_end();
         expect_reg(1, 32'b1110);
@@ -2681,8 +2893,10 @@ module cpu_tb;
         `BEGIN_TEST("SPIのレジスタへ書き込んだ直後の命令が第2オペランドで読んでもMISOの値を読める");
         ck_miso = 1'b1;
         run('{movi(SPI_ADDR, 32'b0110), or_(0, SPI_ADDR, 1)});
+
         // 後のテストケースへ影響しないよう，MISOピンを0へ戻す
         ck_miso = 1'b0;
+
         // ビット3がMISOの1，ほかのビットが書き込んだ値になる
         expect_end();
         expect_reg(1, 32'b1110);
@@ -2691,8 +2905,10 @@ module cpu_tb;
         `BEGIN_TEST("SPIのレジスタへRMで書き込んだ直後の命令もMISOの値を読める");
         ck_miso = 1'b1;
         run('{movi(1, 32'b0100), wm(4'hf, 6'h00, 1, im(32'h100)), rm(4'hf, 6'h00, SPI_ADDR, im(32'h100)), movr(2, SPI_ADDR)});
+
         // 後のテストケースへ影響しないよう，MISOピンを0へ戻す
         ck_miso = 1'b0;
+
         // ビット3がMISOの1，ほかのビットがメモリから読んだ値になる
         expect_end();
         expect_reg(2, 32'b1100);
@@ -2700,6 +2916,7 @@ module cpu_tb;
         // MISOピンを0にした状態で，上位ビットを立てた値をMOVでSPIのレジスタへ書き込み，直後と2つ後の命令で読み出す
         `BEGIN_TEST("SPIのレジスタへMOVで書き込んでも上位28ビットは0で読める");
         run('{movi(SPI_ADDR, 32'hffff_fff6), movr(1, SPI_ADDR), movr(2, SPI_ADDR)});
+
         // どちらも上位28ビットが0，ビット3がMISOの0，ほかのビットが書き込んだ値になる
         expect_end();
         expect_reg(1, 32'b0110);
@@ -2708,6 +2925,7 @@ module cpu_tb;
         // MISOピンを0にした状態で，上位ビットを立てた値をRMでSPIのレジスタへ書き込み，直後の命令で読み出す
         `BEGIN_TEST("SPIのレジスタへRMで書き込んでも上位28ビットは0で読める");
         run('{movi(1, 32'hffff_fff6), wm(4'hf, 6'h00, 1, im(32'h100)), rm(4'hf, 6'h00, SPI_ADDR, im(32'h100)), movr(2, SPI_ADDR)});
+
         // 上位28ビットが0，ビット3がMISOの0，ほかのビットがメモリから読んだ値になる
         expect_end();
         expect_reg(2, 32'b0110);
@@ -2715,6 +2933,7 @@ module cpu_tb;
         // MISOピンを0にした状態で，全ビットが1の余り(-10÷-9の余り-1)をSPIのレジスタへ書き込み，直後の命令で読み出す
         `BEGIN_TEST("SPIのレジスタへ割り算の余りを書き込んでも上位28ビットは0で読める");
         run('{movi(1, 32'hffff_fff6), movi(2, 32'hffff_fff7), div(1, 2, 3, im(SPI_ADDR)), movr(4, SPI_ADDR)});
+
         // 上位28ビットが0，ビット3がMISOの0，ほかのビットが余りの1になる
         expect_end();
         expect_reg(4, 32'b0111);
@@ -2723,16 +2942,21 @@ module cpu_tb;
         `BEGIN_TEST("INTn・MISOピンの値がそれぞれAR8〜AR13のレジスタのビット0・4に読める");
         eth_intn = 1'b1;
         run('{movr(1, AR8_13_ADDR)});
+
         // 次の読み出しへ影響しないよう，INTnピンを0へ戻す
         eth_intn = 1'b0;
+
         // ビット0だけがピンの1になり，ビット1・2はRSTn・CSnの初期値1になる
         expect_end();
         expect_reg(1, 32'b000111);
+
         // MISOピンだけを1にした状態で，AR8〜AR13のレジスタを読み出す
         eth_miso = 1'b1;
         run('{movr(1, AR8_13_ADDR)});
+
         // 後のテストケースへ影響しないよう，MISOピンを0へ戻す
         eth_miso = 1'b0;
+
         // ビット4だけがピンの1になり，ビット1・2はRSTn・CSnの初期値1になる
         expect_end();
         expect_reg(1, 32'b010110);
@@ -2743,9 +2967,11 @@ module cpu_tb;
         eth_intn = 1'b1;
         eth_miso = 1'b1;
         run('{movi(AR8_13_ADDR, 32'hffff_ffea), movr(1, AR8_13_ADDR), or_(0, AR8_13_ADDR, 2)});
+
         // 後のテストケースへ影響しないよう，INTn・MISOピンを0へ戻す
         eth_intn = 1'b0;
         eth_miso = 1'b0;
+
         // どちらも上位26ビットが0，ビット0・4がピンの1，ほかのビットが書き込んだ値になる
         expect_end();
         expect_reg(1, 32'b111011);
@@ -2757,6 +2983,7 @@ module cpu_tb;
         // 使わないフィールド(NOPのrs1)にレジスタ番地の上限を超える値を入れる
         `BEGIN_TEST("使わないフィールドでもレジスタ番地の上限を超えると停止する");
         run('{nop(), raw(3'h0, NOP, REGISTER_MAX_ADDR + 1, 0, 0, NO_IMM)});
+
         // その命令の番地で停止する
         expect_halt(1);
 
@@ -2764,6 +2991,7 @@ module cpu_tb;
         // 実行できないと判定する経路を通る
         `BEGIN_TEST("先読みした命令が実行できない場合もその番地で停止する");
         run('{movi(1, 32'd9), movi(2, 32'd4), div(1, 2, 3, NO_IMM), raw(3'h1, 6'h0a, 1, 2, 4, NO_IMM)});
+
         // 先読みした命令の番地で停止し，DIVの商は書き込まれ，停止した命令の書き込み先は書き換わらない
         expect_halt(3);
         expect_reg(3, 32'd2);
@@ -2772,6 +3000,7 @@ module cpu_tb;
         // 0除算で停止するDIVの後に，r3への代入を置く
         `BEGIN_TEST("実行中に停止した命令の後の命令は実行されない");
         run('{movi(1, 32'd7), div(1, 0, 2, NO_IMM), movi(3, 32'd1)});
+
         // DIVの番地で停止し，後の命令の書き込み先は書き換わらない
         expect_halt(1);
         expect_reg(3, 32'd0);
@@ -2779,6 +3008,7 @@ module cpu_tb;
         // 正常終了を表す命令を付けずに，2つの命令だけを実行する
         `BEGIN_TEST("ROMの最後の命令の次へ進むと停止する");
         run('{nop(), nop()}, 1'b0);
+
         // ROMの範囲外の番地で停止する
         expect_halt(2);
 
@@ -2786,6 +3016,7 @@ module cpu_tb;
         // ROMの範囲外の番地を先読みする経路を通る
         `BEGIN_TEST("複数サイクルかかる最後の命令の次へ進むと停止する");
         run('{movi(1, 32'h1), wm(4'hf, 6'h00, 1, im(32'h100))}, 1'b0);
+
         // ROMの範囲外の番地で停止し，最後のWMは実行されている
         expect_halt(2);
         expect_mem32(32'h100, 32'h1);
@@ -2794,18 +3025,22 @@ module cpu_tb;
         // NOPは，r1への代入と同時実行したSPへの代入の結果を，停止する前にレジスタへ書き込ませるために置く
         `BEGIN_TEST("停止するとレジスタが初期値へ戻り，リセットまで停止が続く");
         run('{movi(1, 32'd5), movi(SP_ADDR, 32'h100), nop(), movi(PC_ADDR, 32'd0)});
+
         // 停止した番地と，停止した時点のr1・SPの値を確かめる
         expect_halt(3);
         expect_reg(1, 32'd5);
         expect_reg(SP_ADDR, 32'h100);
+
         // 次のクロックまで進めてから，レジスタの値を写し取る
         @(posedge clk);
         #1;
         take_snapshot();
+
         // r1・SP・PCが初期値へ戻っている
         expect_reg(1, 32'd0);
         expect_reg(SP_ADDR, 32'h8000);
         expect_reg(PC_ADDR, 32'd0);
+
         // リセットを入れていないので，停止したまま
         if (dut.alu_sv_0.is_halted !== 1'b1) begin
             fail($sformatf("リセットを入れる前に停止が解除された"));
@@ -2815,12 +3050,15 @@ module cpu_tb;
         `BEGIN_TEST("停止後のリセットでメモリを保持したまま先頭から実行し直す");
         run('{movi(3, 32'd1), rm(4'hf, 6'h00, 1, im(32'h100)), add(1, 3, 1),
               wm(4'hf, 6'h00, 1, im(32'h100)), movi(PC_ADDR, 32'd0)});
+
         // 停止し，メモリの値が1になっている
         expect_halt(4);
         expect_mem32(32'h100, 32'd1);
+
         // 同じ命令列を，メモリを消さずにもう一度実行する
         run('{movi(3, 32'd1), rm(4'hf, 6'h00, 1, im(32'h100)), add(1, 3, 1),
               wm(4'hf, 6'h00, 1, im(32'h100)), movi(PC_ADDR, 32'd0)}, 1'b1, 1'b1);
+
         // 先頭から実行し直して再び停止し，前の実行で書いた1にさらに1が足されている
         expect_halt(4);
         expect_mem32(32'h100, 32'd2);
@@ -2832,6 +3070,7 @@ module cpu_tb;
         `BEGIN_TEST("カーネルモードではメインメモリの命令を実行せず，ROMへ渡せる幅に収まらないPCで停止する");
         decoy_code = '{movi(1, 32'd1)};
         run('{jmp(6'h00, im(rom_p::MAX_LINE_NUM))});
+
         // ジャンプ先のPCで停止し，囮の命令列は実行されない
         expect_halt(rom_p::MAX_LINE_NUM);
         expect_reg(1, 32'd0);
@@ -2840,6 +3079,7 @@ module cpu_tb;
         `BEGIN_TEST("カーネルモードでROMへ渡せる幅に収まらないPCをCALLで呼ぶと停止する");
         decoy_code = '{movi(1, 32'd1)};
         run('{call(6'h00, im(rom_p::MAX_LINE_NUM))});
+
         // 呼び出し先のPCで停止し，囮の命令列は実行されない
         expect_halt(rom_p::MAX_LINE_NUM);
         expect_reg(1, 32'd0);
@@ -2849,6 +3089,7 @@ module cpu_tb;
         decoy_code = '{movi(2, 32'd2)};
         rom_tail = '{movi(1, 32'd1)};
         run('{jmp(6'h00, im(rom_p::MAX_LINE_NUM - 1))});
+
         // ROMの最後の命令は実行され，その次のPCで停止する．囮の命令列は実行されない
         expect_halt(rom_p::MAX_LINE_NUM);
         expect_reg(1, 32'd1);
@@ -2858,6 +3099,7 @@ module cpu_tb;
         `BEGIN_TEST("ROMの命令数の上限まで格納したROMの，複数サイクルかかる最後の命令の次へ進むと停止する");
         rom_tail = '{rm(4'hf, 6'h00, 1, im(32'h100))};
         run('{movi(3, 32'h55), wm(4'hf, 6'h00, 3, im(32'h100)), jmp(6'h00, im(rom_p::MAX_LINE_NUM - 1))});
+
         // 最後のRMは実行され，その次のPCで停止する
         expect_halt(rom_p::MAX_LINE_NUM);
         expect_reg(1, 32'h55);
@@ -2867,6 +3109,7 @@ module cpu_tb;
         `BEGIN_TEST("命令キューに命令を残したままROMの範囲を出ると，残りの命令を実行してから停止する");
         rom_tail = '{div(1, 2, 3, NO_IMM), movi(4, 32'd4), movi(5, 32'd5)};
         run('{movi(1, 32'd9), movi(2, 32'd4), jmp(6'h00, im(rom_p::MAX_LINE_NUM - 3))});
+
         // ROMの最後の3命令がすべて実行されてから，その次のPCで停止する
         expect_halt(rom_p::MAX_LINE_NUM);
         expect_reg(3, 32'd2);
@@ -2885,6 +3128,7 @@ module cpu_tb;
         base = cycles;
         run('{movi(1, 32'd1), movi(2, 32'd2), add(0, 0, 3), sll(0, 0, 4, im(1)), movi(5, 32'd5), or_(0, 0, 6),
               movi(7, 32'd7), xor_(0, 0, 8), movi(9, 32'd9), not_(0, 10), movi(11, 32'd11)});
+
         // 並べた10命令ぶんの半分のサイクル数だけ多くかかる
         expect_end();
         expect_reg(10, 32'hffff_ffff);
@@ -2900,6 +3144,7 @@ module cpu_tb;
             body.push_back(add(1, 1, 1));
         end
         run(body);
+
         // 1を10回2倍した値になり，並べた10命令ぶんのサイクル数だけ多くかかる
         expect_end();
         expect_reg(1, 32'd1024);
@@ -2908,6 +3153,7 @@ module cpu_tb;
         // r1へ代入し，1つ命令を挟んでからr1を2倍する
         `BEGIN_TEST("2つ前の命令の結果を読める");
         run('{movi(1, 32'd7), nop(), add(1, 1, 2)});
+
         // 代入した値の2倍になる
         expect_end();
         expect_reg(2, 32'd14);
@@ -2916,6 +3162,7 @@ module cpu_tb;
         `BEGIN_TEST("1サイクル命令の結果を直後のWM・RMRが使える");
         run('{movi(1, 32'd5), add(1, 1, 2), wm(4'hf, 6'h00, 2, im(32'h100)),
               movi(3, 32'h80), add(3, 3, 4), rmr(4'hf, 4, 5, im(32'd0))});
+
         // 0x100番地へ10が書かれ，それを読み戻せる
         expect_end();
         expect_mem32(32'h100, 32'd10);
@@ -2926,6 +3173,7 @@ module cpu_tb;
         run('{movi(1, 32'd5), movi(6, 32'd1), add(6, 6, 7), sll(1, 7, 8, NO_IMM),
               movi(10, 32'd10), add(1, 1, 9), eq(9, 10, im(2)), movi(11, 32'd1),
               add(1, 1, 12), eq(10, 12, im(2)), movi(13, 32'd1)});
+
         // 5を2ビットシフトした20になり，どちらの分岐も成立して代入を飛び越える
         expect_end();
         expect_reg(8, 32'd20);
@@ -2937,6 +3185,7 @@ module cpu_tb;
         run('{movi(1, 32'd2), add(1, 1, 3), jmp(3, NO_IMM), movi(2, 32'd1),
               movi(5, 32'd4), add(5, 5, 6), call(6, NO_IMM), jmp(6'h00, im(10)),
               movi(7, 32'd1), ret()});
+
         // JMPはr2への代入を飛び越え，CALLは関数を実行して戻り先7を積む
         expect_end();
         expect_reg(2, 32'd0);
@@ -2950,6 +3199,7 @@ module cpu_tb;
         base = cycles;
         run('{movi(1, 32'd9), movi(2, 32'd4), div(1, 2, 3, NO_IMM),
               movi(4, 32'd4), movi(5, 32'd5), movi(6, 32'd6), movi(7, 32'd7), movi(8, 32'd8)});
+
         // 1つ目の代入はDIVと同時に実行され，残りの4命令ぶんの半分のサイクル数だけ多くかかる
         expect_end();
         expect_reg(8, 32'd8);
@@ -2960,6 +3210,7 @@ module cpu_tb;
         run('{movi(1, 32'd1)});
         base = cycles;
         run('{movi(1, 32'd1), ne(0, 0, im(5)), ne(0, 0, im(5)), ne(0, 0, im(5))});
+
         // 並べた3命令ぶんのサイクル数だけ多くかかる
         expect_end();
         expect_cycles(base + 3);
@@ -2969,6 +3220,7 @@ module cpu_tb;
         run('{movi(1, 32'd1)});
         base = cycles;
         run('{movi(1, 32'd1), eq(0, 0, im(1)), eq(0, 0, im(1)), eq(0, 0, im(1))});
+
         // 3命令ぶんの4倍のサイクル数だけ多くかかる
         expect_end();
         expect_cycles(base + 12);
@@ -2978,6 +3230,7 @@ module cpu_tb;
         run('{movi(1, 32'd1)});
         base = cycles;
         run('{movi(1, 32'd1), jmp(6'h00, im(2)), jmp(6'h00, im(3)), jmp(6'h00, im(4))});
+
         // 3命令ぶんの2倍のサイクル数から1を引いたサイクル数だけ多くかかる．
         // 1を引くのは，基準の命令列では正常終了を表す命令が代入と同じ組で届き，代入を実行段へ渡すまで1サイクル待つため
         expect_end();
@@ -2988,6 +3241,7 @@ module cpu_tb;
         run('{nop(), nop(), movi(2, 32'd1)});
         base = cycles;
         run('{jmp(6'h00, im(2)), movi(1, 32'd1), movi(2, 32'd1)});
+
         // 奇数番地の代入は実行されず，飛び先の代入は実行される．
         // 奇数番地の代入を読み飛ばすサイクルは飛び先が届くのを待つ間に重なるため，NOPを2つ並べた場合より
         // 多くかかるのは，そちらで2つ目のNOPと飛び先の代入を同時に実行して減る1サイクルぶんだけになる
@@ -3001,6 +3255,7 @@ module cpu_tb;
         run('{movi(1, 32'd1), nop(), movi(3, 32'd1)});
         base = cycles;
         run('{movi(1, 32'd1), jmp(6'h00, im(3)), movi(2, 32'd1), movi(3, 32'd1)});
+
         // 偶数番地の代入と飛び先の代入は実行され，飛び越えた代入は実行されない．
         // 偶数番地の代入を実行している間に飛び先が届くため，JMPの代わりにNOPを1つ置いた場合より多くかかるのは，
         // そちらでNOPと次の代入を同時に実行して減る1サイクルぶんだけになる
@@ -3013,6 +3268,7 @@ module cpu_tb;
         // 奇数番地へ飛ぶ即値のJMPを置き，飛び先の直前(同じ組の偶数番地)には，飛び先の次の代入を飛び越える即値のJMPを置く
         `BEGIN_TEST("飛び先が奇数番地なら，同じ組の偶数番地の命令は実行も先行取得もされない");
         run('{jmp(6'h00, im(3)), movi(1, 32'd1), jmp(6'h00, im(5)), movi(2, 32'd1), movi(3, 32'd1), movi(4, 32'd1)});
+
         // 飛び先から順に実行され，偶数番地のJMPの飛び先へは進まない
         expect_end();
         expect_reg(1, 32'd0);
@@ -3025,6 +3281,7 @@ module cpu_tb;
         run('{jmp(6'h00, im(2)), nop(), movi(1, 32'd1), movi(2, 32'd1), movi(3, 32'd1)});
         base = cycles;
         run('{jmp(6'h00, im(3)), nop(), nop(), movi(1, 32'd1), movi(2, 32'd1), movi(3, 32'd1)});
+
         // どちらも飛び先の3つの代入を実行する．
         // 奇数番地へ飛ぶ場合は最初に1命令しか届かないが，その1命令を実行する間に次の組が届くため，サイクル数は変わらない
         expect_end();
@@ -3034,6 +3291,7 @@ module cpu_tb;
         // 組の偶数番地に即値のCALLを，奇数番地(CALLの戻り先)に別の番地への即値のJMPを置く
         `BEGIN_TEST("組の2命令とも即値のジャンプなら偶数番地の飛び先へ進み，戻った後に奇数番地のジャンプを実行する");
         run('{call(6'h00, im(3)), jmp(6'h00, im(5)), movi(1, 32'd1), movi(2, 32'd1), ret(), movi(3, 32'd1)});
+
         // 呼んだ関数の代入を実行してから戻り先のJMPで飛び，飛び越えた代入は実行されない
         expect_end();
         expect_reg(1, 32'd0);
@@ -3044,6 +3302,7 @@ module cpu_tb;
         `BEGIN_TEST("命令キューに命令が溜まっている間に読み飛ばした奇数番地のWMは実行されない");
         run('{movi(1, 32'd9), movi(2, 32'd4), div(1, 2, 3, NO_IMM), movi(4, 32'd1),
               jmp(6'h00, im(6)), wm(4'hf, 6'h00, 1, im(32'h100)), movi(5, 32'd1)});
+
         // 商が求まり，JMPの手前と飛び先の代入は実行され，WMはメモリへ書き込まない
         expect_end();
         expect_reg(3, 32'd2);
@@ -3056,6 +3315,7 @@ module cpu_tb;
         run('{movi(1, 32'd2)});
         base = cycles;
         run('{movi(1, 32'd2), jmp(1, NO_IMM)});
+
         // 1命令ぶんの4倍のサイクル数だけ多くかかる
         expect_end();
         expect_cycles(base + 4);
@@ -3065,6 +3325,7 @@ module cpu_tb;
         run('{movi(1, 32'd2), call(1, NO_IMM)});
         base = cycles;
         run('{movi(1, 32'd2), call(6'h00, im(2))});
+
         // 呼び出しが正しく行われる．即値のCALLはスタックへの書き込みを待つ間に飛び先を取得し終え，
         // 完了の次のサイクルに飛び先を実行できる．レジスタの番地へのCALLは完了後に4サイクルかかるため，3サイクル早い
         expect_end();
@@ -3075,6 +3336,7 @@ module cpu_tb;
         // 呼んだ関数の先頭ですぐにRETで戻る
         `BEGIN_TEST("即値のCALLの飛び先の先頭がRETでも復帰する");
         run('{call(6'h00, im(3)), movi(1, 32'd1), jmp(6'h00, im(4)), ret()});
+
         // 戻り先の代入が実行され，SPが元に戻る
         expect_end();
         expect_reg(1, 32'd1);
@@ -3084,6 +3346,7 @@ module cpu_tb;
         `BEGIN_TEST("即値のCALLの飛び先の先頭がCALLでも呼び出し・復帰する");
         run('{call(6'h00, im(3)), movi(1, 32'd1), jmp(6'h00, im(7)),
               call(6'h00, im(5)), ret(), movr(2, SP_ADDR), ret()});
+
         // 2段呼び出した中でSPが8減っており，2段戻ってSPが元に戻る
         expect_end();
         expect_reg(1, 32'd1);
@@ -3093,6 +3356,7 @@ module cpu_tb;
         // 呼んだ関数の先頭で，SPからの相対位置のRMRで積まれた戻り先を読む
         `BEGIN_TEST("即値のCALLの飛び先の先頭のRMRは下げた後のSPから戻り先を読む");
         run('{call(6'h00, im(3)), movi(1, 32'd1), jmp(6'h00, im(5)), rmr(4'hf, SP_ADDR, 2, im(0)), ret()});
+
         // 戻り先1が読め，戻った後の代入も実行される
         expect_end();
         expect_reg(1, 32'd1);
@@ -3101,6 +3365,7 @@ module cpu_tb;
         // r1を3から1ずつ減らし，0になったら抜けるループを，末尾の後方への即値のJMPで先頭の判定へ戻して回す
         `BEGIN_TEST("後方への即値のJMPで戻るループを繰り返してから抜ける");
         run('{movi(1, 32'd3), movi(3, 32'd1), eq(1, 0, im(4)), sub(1, 3, 1), add(2, 3, 2), jmp(6'h00, im(2))});
+
         // 3回繰り返して抜ける
         expect_end();
         expect_reg(1, 32'd0);
@@ -3109,6 +3374,7 @@ module cpu_tb;
         // 即値のJMPの飛び先に，別の即値のJMPを置く
         `BEGIN_TEST("即値のJMPの飛び先が即値のJMPでも，飛び越えた命令は実行されない");
         run('{jmp(6'h00, im(2)), movi(1, 32'd1), jmp(6'h00, im(4)), movi(2, 32'd1), movi(3, 32'd1)});
+
         // 2つの代入を飛び越え，最後の代入だけが実行される
         expect_end();
         expect_reg(1, 32'd0);
@@ -3119,6 +3385,7 @@ module cpu_tb;
         `BEGIN_TEST("命令キューが満杯の間に届いた即値のJMPも飛び先へ進む");
         run('{movi(1, 32'd9), movi(2, 32'd4), div(1, 2, 3, NO_IMM), movi(4, 32'd1), movi(5, 32'd1),
               jmp(6'h00, im(8)), movi(6, 32'd1), movi(7, 32'd1), movi(8, 32'd1)});
+
         // 商が求まり，JMPの手前までと飛び先の代入だけが実行される
         expect_end();
         expect_reg(3, 32'd2);
@@ -3131,6 +3398,7 @@ module cpu_tb;
         // (分岐とJMPが同じ組で届き，分岐が実行段で完了する前にJMPの飛び先を取得し始める)
         `BEGIN_TEST("成立した分岐で飛び越えた即値のJMPの飛び先へは進まない");
         run('{eq(0, 0, im(2)), jmp(6'h00, im(3)), movi(1, 32'd1), movi(2, 32'd1)});
+
         // 分岐先の代入から順に実行される
         expect_end();
         expect_reg(1, 32'd1);
@@ -3140,6 +3408,7 @@ module cpu_tb;
         `BEGIN_TEST("RETで飛び越えた即値のJMPの飛び先へは進まない");
         run('{call(6'h00, im(4)), movi(1, 32'd1), movi(2, 32'd1), jmp(6'h00, im(7)),
               ret(), jmp(6'h00, im(2)), movi(3, 32'd1)});
+
         // 戻り先の代入から順に実行され，RETの後のJMPの飛び先は実行されない
         expect_end();
         expect_reg(1, 32'd1);
@@ -3150,10 +3419,12 @@ module cpu_tb;
         // 命令キューに命令が溜まって組の取得が2サイクルに1回になるため，分岐の実行段と同じサイクルにJMPが届く
         `BEGIN_TEST("成立した分岐の実行と同じサイクルに届いた即値のJMPの飛び先へは進まない");
         run('{nop(), nop(), eq(0, 0, im(3)), nop(), jmp(6'h00, im(6)), movi(1, 32'd1), movi(2, 32'd1)});
+
         // 分岐先の代入から順に実行される
         expect_end();
         expect_reg(1, 32'd1);
         expect_reg(2, 32'd1);
+
         // 命令の配置が意図どおり，分岐の実行と同じサイクルにJMPを届かせている(命令キューの深さなどが変わると届く時機がずれるため確かめる)
         if (!redirect_met_early_jump) begin
             fail("分岐で取得し直すサイクルに即値のJMPが届いていません");
@@ -3162,6 +3433,7 @@ module cpu_tb;
         // 即値のJMPの直後に，WM・MOVを置き，JMPでそれを飛び越える
         `BEGIN_TEST("即値のJMPで飛び越えたWM・MOVは実行されない");
         run('{movi(1, 32'd5), jmp(6'h00, im(4)), wm(4'hf, 6'h00, 1, im(32'h100)), movi(2, 32'd1)});
+
         // メモリへの書き込みもレジスタへの代入も行われない
         expect_end();
         expect_mem32(32'h100, 32'd0);
@@ -3170,6 +3442,7 @@ module cpu_tb;
         // 成立する分岐の直後に，N系で未定義のfuncを持つ命令を置き，分岐でそれを飛び越える
         `BEGIN_TEST("成立した分岐で飛び越えた実行できない命令では停止しない");
         run('{eq(0, 0, im(2)), raw(3'h0, 6'h01, 0, 0, 0, NO_IMM), movi(1, 32'd1)});
+
         // 停止せずに飛び先の命令が実行される
         expect_end();
         expect_reg(1, 32'd1);
@@ -3177,6 +3450,7 @@ module cpu_tb;
         // JMPの直後に，N系で未定義のfuncを持つ命令を置き，JMPでそれを飛び越える
         `BEGIN_TEST("JMPで飛び越えた実行できない命令では停止しない");
         run('{jmp(6'h00, im(2)), raw(3'h0, 6'h01, 0, 0, 0, NO_IMM), movi(1, 32'd1)});
+
         // 停止せずに飛び先の命令が実行される
         expect_end();
         expect_reg(1, 32'd1);
@@ -3184,6 +3458,7 @@ module cpu_tb;
         // 成立しない分岐の直後に，N系で未定義のfuncを持つ命令を置く
         `BEGIN_TEST("成立しない分岐の直後の実行できない命令では停止する");
         run('{ne(0, 0, im(2)), raw(3'h0, 6'h01, 0, 0, 0, NO_IMM), movi(1, 32'd1)});
+
         // 分岐の次の命令の番地で停止する
         expect_halt(1);
     endtask
@@ -3198,6 +3473,7 @@ module cpu_tb;
         run('{movi(1, 32'd1), movi(2, 32'd2)});
         pair = cycles;
         run('{movi(1, 32'd1), movi(1, 32'd2)});
+
         // 後の代入の値が残り，同時実行できる場合より1サイクル多くかかる
         expect_end();
         expect_reg(1, 32'd2);
@@ -3206,10 +3482,12 @@ module cpu_tb;
         // 代入の後に，単純な演算でないNOPを置く
         `BEGIN_TEST("2番目が単純な演算でなければ同時実行されない");
         run('{movi(1, 32'd1), nop()});
+
         // 同時実行できる場合より1サイクル多くかかる
         expect_end();
         expect_cycles(pair + 1);
         run('{movi(1, 32'd3), movi(2, 32'd4), movi(5, 32'd1), mul(1, 2, 3)});
+
         // 複数サイクルかかるMULは単純な演算でないため同時実行されず，積が書き込まれる
         expect_end();
         expect_reg(3, 32'd12);
@@ -3217,6 +3495,7 @@ module cpu_tb;
         // 成立しない分岐の後に代入を置く
         `BEGIN_TEST("先頭が分岐なら同時実行されない");
         run('{ne(0, 0, im(5)), movi(2, 32'd2)});
+
         // 同時実行できる場合より1サイクル多くかかる
         expect_end();
         expect_reg(2, 32'd2);
@@ -3225,6 +3504,7 @@ module cpu_tb;
         // 代入の後に，N系で未定義のfuncを持つ命令を置く
         `BEGIN_TEST("2番目が実行できなければ同時実行されず，先頭の実行後にその番地で停止する");
         run('{movi(1, 32'd1), raw(3'h0, 6'h01, 0, 0, 0, NO_IMM)});
+
         // 先頭の代入は実行され，2番目の番地で停止する
         expect_halt(1);
         expect_reg(1, 32'd1);
@@ -3232,16 +3512,19 @@ module cpu_tb;
         // 代入の後に，代入先を第1オペランド・第2オペランドとして読むADDをそれぞれ置く
         `BEGIN_TEST("2番目が先頭の書き込み先を読むなら同時実行されない");
         run('{movi(1, 32'd1), add(1, 0, 2)});
+
         // 第1オペランドで読む場合は，代入した値を受け取り，同時実行できる場合より1サイクル多くかかる
         expect_end();
         expect_reg(2, 32'd1);
         expect_cycles(pair + 1);
         run('{movi(1, 32'd1), add(0, 1, 2)});
+
         // 第2オペランドで読む場合も同じ
         expect_end();
         expect_reg(2, 32'd1);
         expect_cycles(pair + 1);
         run('{movi(1, 32'h55), wm(4'hf, 6'h00, 1, im(32'h100)), rm(4'hf, 6'h00, 3, im(32'h100)), add(3, 0, 4)});
+
         // 先頭がメモリから読み込むRMで，2番目がその書き込み先を読む場合は，同時実行されずにRMが読み込んだ値を受け取る
         expect_end();
         expect_reg(4, 32'h55);
@@ -3249,11 +3532,13 @@ module cpu_tb;
         // 代入の後に，代入先の番地をオペランドのフィールドに持つが，その値を使わない命令をそれぞれ置く
         `BEGIN_TEST("2番目が実際には使わないオペランドが先頭の書き込み先と同じでも同時実行される");
         run('{movi(1, 32'd1), mov(4'hf, 1, 2, im(32'd5))});
+
         // イミディエイトデータを代入するMOVの第1オペランドは使わないため，同時実行できる場合と同じサイクル数で終わる
         expect_end();
         expect_reg(2, 32'd5);
         expect_cycles(pair);
         run('{movi(1, 32'd1), sll(0, 1, 2, im(1))});
+
         // シフト量をイミディエイトデータで指定したシフトの第2オペランドも使わないため同じ
         expect_end();
         expect_cycles(pair);
@@ -3263,6 +3548,7 @@ module cpu_tb;
         run('{wm(4'hf, 6'h00, 0, im(32'h100)), nop()});
         base = cycles;
         run('{wm(4'hf, 6'h00, 0, im(32'h100)), add(0, 0, 2)});
+
         // ADDはWMと同時に実行され，WMの後にNOPを実行する場合より1サイクル早く終わる
         expect_end();
         expect_cycles(base - 1);
@@ -3272,21 +3558,25 @@ module cpu_tb;
         run('{movi(1, 32'd9), movi(2, 32'd4), div(1, 2, 3, im(4)), add(0, 0, 5)});
         base = cycles;
         run('{movi(1, 32'd9), movi(2, 32'd4), div(1, 2, 3, im(4)), add(3, 0, 5)});
+
         // 商を読む場合は，商を受け取り，関係しない演算より1サイクル多くかかる
         expect_end();
         expect_reg(5, 32'd2);
         expect_cycles(base + 1);
         run('{movi(1, 32'd9), movi(2, 32'd4), div(1, 2, 3, im(4)), add(4, 0, 5)});
+
         // 余りを読む場合も同じ
         expect_end();
         expect_reg(5, 32'd1);
         expect_cycles(base + 1);
         run('{movi(1, 32'd9), movi(2, 32'd4), div(1, 2, 3, im(4)), movi(3, 32'd7)});
+
         // 商の書き込み先へ書き込む場合は，後の代入の値が残り，関係しない演算より1サイクル多くかかる
         expect_end();
         expect_reg(3, 32'd7);
         expect_cycles(base + 1);
         run('{movi(1, 32'd9), movi(2, 32'd4), div(1, 2, 3, im(4)), movi(4, 32'd7)});
+
         // 余りの書き込み先へ書き込む場合は，後の代入の値が残り，関係しない演算より1サイクル多くかかる
         expect_end();
         expect_reg(4, 32'd7);
@@ -3295,6 +3585,7 @@ module cpu_tb;
         // 代入の後に，AR_SPIを読む代入を置く
         `BEGIN_TEST("2番目がAR_SPIを読むなら同時実行されない");
         run('{movi(1, 32'd1), movr(2, SPI_ADDR)});
+
         // SSの初期値1を読み，同時実行できる場合より1サイクル多くかかる
         expect_end();
         expect_reg(2, 32'd1);
@@ -3303,6 +3594,7 @@ module cpu_tb;
         // 代入の後に，AR8〜AR13を読む代入を置く
         `BEGIN_TEST("2番目がAR8〜AR13を読むなら同時実行されない");
         run('{movi(1, 32'd1), movr(2, AR8_13_ADDR)});
+
         // RSTn・CSnの初期値1を読み，同時実行できる場合より1サイクル多くかかる
         expect_end();
         expect_reg(2, 32'b000110);
@@ -3311,6 +3603,7 @@ module cpu_tb;
         // 代入の後に，プログラムカウンタを読む代入を置く
         `BEGIN_TEST("同時実行した2番目の命令はプログラムカウンタとして自身の番地を読む");
         run('{movi(1, 32'd1), movr(2, PC_ADDR)});
+
         // 2番目の命令の番地1を読み，同時実行できる場合と同じサイクル数で終わる
         expect_end();
         expect_reg(2, 32'd1);
@@ -3321,6 +3614,7 @@ module cpu_tb;
         run('{movi(1, 32'd3), movi(2, 32'd5), movi(3, 32'd8), movi(4, 32'hffff_fffe)});
         base = cycles;
         run('{movi(1, 32'd3), movi(2, 32'd5), add(2, 1, 3), sub(1, 2, 4)});
+
         // 先頭は5+3，2番目は3-5を求め，4つの代入と同じサイクル数で終わる
         expect_end();
         expect_reg(3, 32'd8);
@@ -3332,6 +3626,7 @@ module cpu_tb;
         run('{movi(1, 32'd9), movi(2, 32'd4), div(1, 2, 3, im(4)), movi(6, 32'd1), movi(7, 32'd1), movi(5, 32'd3)});
         base = cycles;
         run('{movi(1, 32'd9), movi(2, 32'd4), div(1, 2, 3, im(4)), movi(6, 32'd1), movi(7, 32'd1), add(3, 4, 5)});
+
         // DIVと同時実行したr6への代入はDIVの完了時に書き込まれ，ADDは商2と余り1の和を求める．
         // ADDの代わりに和を代入する命令列と同じサイクル数で終わる
         expect_end();
@@ -3342,6 +3637,7 @@ module cpu_tb;
         // DIVとr6への代入を同時実行し，DIVの完了後に実行するADDがr6を読む
         `BEGIN_TEST("複数サイクル命令と同時実行した2番目の命令の結果を，次の命令が受け取る");
         run('{movi(1, 32'd9), movi(2, 32'd4), div(1, 2, 3, NO_IMM), movi(6, 32'd5), add(6, 0, 7)});
+
         // ADDはr6へ代入した値を受け取る
         expect_end();
         expect_reg(7, 32'd5);
@@ -3349,6 +3645,7 @@ module cpu_tb;
         // DIVとr6への代入を同時実行し，DIVの完了後に単独で実行段へ渡すr8への代入をはさんで，その次に実行段へ渡すADDがr6を読む
         `BEGIN_TEST("複数サイクル命令と同時実行した2番目の命令の結果を，1命令後に実行段へ渡す命令が受け取る");
         run('{movi(1, 32'd9), movi(2, 32'd4), div(1, 2, 3, NO_IMM), movi(6, 32'd5), movi(8, 32'd1), add(6, 8, 7)});
+
         // ADDはr6へ代入した5とr8へ代入した1の和を求める
         expect_end();
         expect_reg(7, 32'd6);
@@ -3356,24 +3653,32 @@ module cpu_tb;
         // 2つの代入を同時実行し，次のサイクルに単独で実行段へ渡す代入をはさんで，その次に実行段へ渡す命令が
         // r2を第1オペランドと第2オペランドのそれぞれで読む
         `BEGIN_TEST("同時実行した2番目の結果を，1命令後に実行段へ渡す命令が受け取る");
+
         // r6への代入を読むADDは代入と同時実行されず，代入の次のサイクルに先頭として実行段へ渡す
         run('{movi(1, 32'd3), movi(2, 32'd5), movi(6, 32'd1), add(2, 6, 3)});
+
         // ADDはr2へ代入した5とr6へ代入した1の和を求める
         expect_end();
         expect_reg(3, 32'd6);
+
         // r6へ代入する2命令は同時実行されず，後の代入の次のサイクルに，2番目として後の代入と同時実行するADDを実行段へ渡す
         run('{movi(1, 32'd3), movi(2, 32'd5), movi(6, 32'd1), movi(6, 32'd2), add(2, 1, 3)});
+
         // ADDはr2へ代入した5とr1へ代入した3の和を求める
         expect_end();
         expect_reg(3, 32'd8);
+
         // r6への代入を読むSUBは代入と同時実行されず，代入の次のサイクルに先頭として実行段へ渡し，r2を第2オペランドで読む
         run('{movi(1, 32'd3), movi(2, 32'd5), movi(6, 32'd1), sub(6, 2, 3)});
+
         // SUBはr6へ代入した1からr2へ代入した5を引く
         expect_end();
         expect_reg(3, 32'hffff_fffc);
+
         // r6へ代入する2命令は同時実行されず，後の代入の次のサイクルに，2番目として後の代入と同時実行するSUBを実行段へ渡し，
         // SUBはr2を第2オペランドで読む
         run('{movi(1, 32'd3), movi(2, 32'd5), movi(6, 32'd1), movi(6, 32'd2), sub(1, 2, 3)});
+
         // SUBはr1へ代入した3からr2へ代入した5を引く
         expect_end();
         expect_reg(3, 32'hffff_fffe);
@@ -3394,13 +3699,16 @@ module cpu_tb;
         `BEGIN_TEST("同時実行した2番目がスタックポインタへ書き込んだ直後のCALL・RETは，書き込んだ値を使う");
         run('{movi(1, 32'd1), movi(SP_ADDR, 32'h200), call(6'h00, im(4)), jmp(6'h00, im(6)),
               movr(5, SP_ADDR), ret()});
+
         // 代入した番地の1ワード下へ戻り先3を積み，戻るとスタックポインタは代入した値に戻る
         expect_end();
         expect_reg(5, 32'h1fc);
         expect_mem32(32'h1fc, 32'd3);
         expect_reg(SP_ADDR, 32'h200);
+
         // 戻り先5をメモリへ書き込むWMと，その番地のスタックポインタへの代入を同時実行し，直後のRETで戻る
         run('{movi(2, 32'd5), wm(4'hf, 6'h00, 2, im(32'h100)), movi(SP_ADDR, 32'h100), ret(), movi(3, 32'd1)});
+
         // 代入した番地から戻り先5を下ろして正常終了し，RETの直後の代入は実行されない
         expect_end();
         expect_reg(3, 32'd0);
@@ -3411,14 +3719,17 @@ module cpu_tb;
         run('{movi(1, 32'd5), movi(2, 32'd3), movi(3, 32'd8), movi(1, 32'd9)});
         base = cycles;
         run('{movi(1, 32'd5), movi(2, 32'd3), add(1, 2, 3), movi(1, 32'd9)});
+
         // ADDは書き込む前のr1で和を求め，r1には後の代入の値が残る．
         // ADDの代わりに和を代入する命令列と同じサイクル数で終わる
         expect_end();
         expect_reg(3, 32'd8);
         expect_reg(1, 32'd9);
         expect_cycles(base);
+
         // WMと，WMがメモリへ書き込むr1への代入を同時実行する
         run('{movi(1, 32'd5), wm(4'hf, 6'h00, 1, im(32'h100)), movi(1, 32'd9)});
+
         // メモリには書き込む前のr1が書かれ，r1には後の代入の値が残る
         expect_end();
         expect_mem32(32'h100, 32'd5);
@@ -3427,6 +3738,7 @@ module cpu_tb;
         // 0で割るDIVと代入を同時実行する
         `BEGIN_TEST("先頭が停止すると，同時実行した2番目の命令は書き込まない");
         run('{movi(1, 32'd9), div(1, 0, 3, NO_IMM), movi(5, 32'd1)});
+
         // DIVの番地で停止し，代入は書き込まれない
         expect_halt(1);
         expect_reg(5, 32'd0);
@@ -3434,6 +3746,7 @@ module cpu_tb;
         // 成立する分岐の後に，同時実行できる2つの代入と，分岐先の代入を置く
         `BEGIN_TEST("成立した分岐が完了するサイクルに同時実行した2命令は，どちらも実行されない");
         run('{eq(0, 0, im(3)), movi(1, 32'd1), movi(2, 32'd1), movi(3, 32'd1)});
+
         // 分岐で飛び越えた2つの代入は書き込まれず，分岐先の代入は実行される
         expect_end();
         expect_reg(1, 32'd0);
@@ -3444,8 +3757,10 @@ module cpu_tb;
         `BEGIN_TEST("同時実行した2番目の命令がAR_SPIへ書き込んだ直後の命令もMISOの値を読める");
         ck_miso = 1'b1;
         run('{movi(1, 32'd1), movi(SPI_ADDR, 32'hffff_fff6), movr(2, SPI_ADDR)});
+
         // 後のテストケースへ影響しないよう，MISOピンを0へ戻す
         ck_miso = 1'b0;
+
         // 上位28ビットが0，ビット3がMISOの1，ほかのビットが書き込んだ値になる
         expect_end();
         expect_reg(2, 32'b1110);
@@ -3455,8 +3770,10 @@ module cpu_tb;
         `BEGIN_TEST("同時実行した2番目の命令がAR_SPIへ書き込んだ1命令後の命令もMISOの値を読める");
         ck_miso = 1'b1;
         run('{movi(1, 32'd1), movi(SPI_ADDR, 32'hffff_fff6), movi(6, 32'd1), movr(2, SPI_ADDR)});
+
         // 後のテストケースへ影響しないよう，MISOピンを0へ戻す
         ck_miso = 1'b0;
+
         // 上位28ビットが0，ビット3がMISOの1，ほかのビットが書き込んだ値になる
         expect_end();
         expect_reg(2, 32'b1110);
@@ -3466,9 +3783,11 @@ module cpu_tb;
         eth_intn = 1'b1;
         eth_miso = 1'b1;
         run('{movi(1, 32'd1), movi(AR8_13_ADDR, 32'hffff_ffea), movr(2, AR8_13_ADDR)});
+
         // 後のテストケースへ影響しないよう，INTn・MISOピンを0へ戻す
         eth_intn = 1'b0;
         eth_miso = 1'b0;
+
         // 上位26ビットが0，ビット0・4がピンの1，ほかのビットが書き込んだ値になる
         expect_end();
         expect_reg(2, 32'b111011);
@@ -3479,9 +3798,11 @@ module cpu_tb;
         eth_intn = 1'b1;
         eth_miso = 1'b1;
         run('{movi(1, 32'd1), movi(AR8_13_ADDR, 32'hffff_ffea), movi(6, 32'd1), movr(2, AR8_13_ADDR)});
+
         // 後のテストケースへ影響しないよう，INTn・MISOピンを0へ戻す
         eth_intn = 1'b0;
         eth_miso = 1'b0;
+
         // 上位26ビットが0，ビット0・4がピンの1，ほかのビットが書き込んだ値になる
         expect_end();
         expect_reg(2, 32'b111011);
@@ -3499,6 +3820,7 @@ module cpu_tb;
         // 受信バッファが空で送信バッファに空きがある状態で，UARTのレジスタを読み出す
         `BEGIN_TEST("UARTのレジスタで送信バッファに空きがあることを読める");
         run('{movr(1, UART_ADDR)});
+
         // 空きがあることを示すビット25だけが1になる
         expect_end();
         expect_reg(1, 32'h0200_0000);
@@ -3507,6 +3829,7 @@ module cpu_tb;
         `BEGIN_TEST("UARTのレジスタで受信バッファの先頭のバイトを読める");
         uart_rx_queue = '{8'h41};
         run('{movr(1, UART_ADDR)});
+
         // ビット16〜23が先頭のバイト，ビット24が受信したバイトがあること，ビット25が空きがあることを示す
         expect_end();
         expect_reg(1, 32'h0341_0000);
@@ -3516,6 +3839,7 @@ module cpu_tb;
         uart_rx_queue = '{8'h41, 8'h42};
         run('{movi(5, 32'h0300_0000), movi(UART_ADDR, 32'h200), movr(2, UART_ADDR), nop(), nop(), nop(), nop(), movr(3, UART_ADDR),
               and_(2, 5, 4)});
+
         // 直後の命令ではバイトがあること・空きがあることのビットが0になり，後の命令では1バイトだけ取り除いた状態が読める
         expect_end();
         expect_reg(4, 32'h0);
@@ -3524,6 +3848,7 @@ module cpu_tb;
         // 送信を指示するビットを立てた値と，立てない値を続けてUARTのレジスタへ書き込む
         `BEGIN_TEST("送信を指示したバイトだけが送信バッファへ入る");
         run('{movi(UART_ADDR, 32'h141), movi(UART_ADDR, 32'h042), movi(UART_ADDR, 32'h143), nop(), nop()});
+
         // 送信を指示した1つ目と3つ目のバイトが，書き込んだ順に入る
         expect_end();
         expect_uart_tx('{8'h41, 8'h43});
@@ -3531,6 +3856,7 @@ module cpu_tb;
         // 送信を指示した直後の命令と，数命令後の命令でUARTのレジスタを読み出す
         `BEGIN_TEST("送信を指示した直後は空きがあることを示さず，後で空きがあることを示す");
         run('{movi(UART_ADDR, 32'h141), movr(2, UART_ADDR), nop(), nop(), nop(), nop(), movr(3, UART_ADDR)});
+
         // 直後の命令では空きがあることのビットが0になり，後の命令では空きがあることを示す
         expect_end();
         expect_uart_tx('{8'h41});
@@ -3541,6 +3867,7 @@ module cpu_tb;
         `BEGIN_TEST("送信バッファが満杯になると送信の指示は無視され，空きがないことを示す");
         run('{movi(UART_ADDR, 32'h141), movi(UART_ADDR, 32'h142), movi(UART_ADDR, 32'h143), movi(UART_ADDR, 32'h144),
               movi(UART_ADDR, 32'h145), nop(), nop(), nop(), nop(), movr(1, UART_ADDR)});
+
         // ためられる4バイトだけが入り，空きがあることのビットが0になる
         expect_end();
         expect_uart_tx('{8'h41, 8'h42, 8'h43, 8'h44});
@@ -3549,6 +3876,7 @@ module cpu_tb;
         // 代入と，UARTのレジスタへの送信の指示を同時実行する
         `BEGIN_TEST("同時実行した2番目の命令による送信の指示も送信バッファへ入る");
         run('{movi(1, 32'd1), movi(UART_ADDR, 32'h146), nop(), nop()});
+
         // 指示したバイトが入る
         expect_end();
         expect_uart_tx('{8'h46});
@@ -3556,6 +3884,7 @@ module cpu_tb;
         // メモリから読んだ値をRMでUARTのレジスタへ書き込む
         `BEGIN_TEST("RMによる送信の指示も送信バッファへ入る");
         run('{movi(1, 32'h147), wm(4'hf, 6'h00, 1, im(32'h100)), rm(4'hf, 6'h00, UART_ADDR, im(32'h100)), nop(), nop()});
+
         // 読んだ値のバイトが入る
         expect_end();
         expect_uart_tx('{8'h47});
@@ -3563,6 +3892,7 @@ module cpu_tb;
         // 0x148÷0x1000の余り0x148を，UARTのレジスタへ書き込む
         `BEGIN_TEST("割り算の余りによる送信の指示も送信バッファへ入る");
         run('{movi(1, 32'h148), movi(2, 32'h1000), div(1, 2, 3, im(UART_ADDR)), nop(), nop()});
+
         // 余りのバイトが入る
         expect_end();
         expect_uart_tx('{8'h48});
@@ -3570,6 +3900,7 @@ module cpu_tb;
         // 全ビットが1の値をUARTのレジスタへ書き込んでから，数命令後に読み出す
         `BEGIN_TEST("UARTのレジスタへ書き込んだ指示のビットは読み出せない");
         run('{movi(UART_ADDR, '1), nop(), nop(), nop(), nop(), movr(1, UART_ADDR)});
+
         // 送信を指示したバイトが入り，読み出した値は空きがあることのビット25だけが1になる
         expect_end();
         expect_uart_tx('{8'hff});
@@ -3586,6 +3917,7 @@ module cpu_tb;
         test_j_type();
         test_m_type();
         test_undefined_type();
+
         // 命令の種類をまたぐテストケースを実行する
         test_register_access();
         test_operand_checks();
@@ -3599,6 +3931,7 @@ module cpu_tb;
         test_rom_boundary();
         test_pipeline();
         test_simultaneous_execution();
+
         // 最後のテストケースを数える
         finish_test();
 

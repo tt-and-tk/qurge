@@ -111,31 +111,37 @@ module uart_bridge_tb;
     initial begin
         forever begin
             logic [31:0] addr;  // 受け取った読み出し番地
+
             // 読み出し番地が有効になるまで待つ
             @(negedge clk);
             if (!arvalid) begin
                 continue;
             end
+
             // 決められたサイクル数だけ空けてから受け取る
             repeat (model_delay) begin
                 @(negedge clk);
             end
             arready = 1'b1;
             @(posedge clk);
+
             // 待つ間にリセットで取り下げられていれば，受け取らずに次の番地を待つ
             if (!arvalid) begin
                 @(negedge clk);
                 arready = 1'b0;
                 continue;
             end
+
             addr = araddr;
             model_reads++;
             @(negedge clk);
             arready = 1'b0;
+
             // 決められたサイクル数だけ空けてから応答する
             repeat (model_delay) begin
                 @(negedge clk);
             end
+
             // その番地で失敗の応答にする数が残っていれば，値0xe0を添えた失敗の応答にする
             // 0xe0は，状態としては受信FIFOが空でなく送信FIFOに空きがあることを表すため，橋渡し回路が誤って使えば受信FIFOを読みに行く
             if (
@@ -168,7 +174,9 @@ module uart_bridge_tb;
                 rresp = RESP_OKAY;
                 rdata = 32'h0;
             end
+
             rvalid = 1'b1;
+
             // 橋渡し回路は応答を常に受け取るため，1サイクルで取り下げる
             @(posedge clk);
             if (!rready) begin
@@ -191,12 +199,14 @@ module uart_bridge_tb;
             end
             awready = 1'b1;
             @(posedge clk);
+
             // 待つ間にリセットで取り下げられていれば，受け取らずに次の番地を待つ
             if (!awvalid) begin
                 @(negedge clk);
                 awready = 1'b0;
                 continue;
             end
+
             model_awaddr = awaddr;
             aw_received = 1;
             @(negedge clk);
@@ -217,12 +227,14 @@ module uart_bridge_tb;
             end
             wready = 1'b1;
             @(posedge clk);
+
             // 待つ間にリセットで取り下げられていれば，受け取らずに次のデータを待つ
             if (!wvalid) begin
                 @(negedge clk);
                 wready = 1'b0;
                 continue;
             end
+
             model_wdata = wdata[7:0];
             if (wstrb != 4'b0001) begin
                 fail($sformatf("書き込むバイトの指定: 期待値0001，実際%b", wstrb));
@@ -243,6 +255,7 @@ module uart_bridge_tb;
             repeat (model_delay) begin
                 @(negedge clk);
             end
+
             // 失敗の応答にする数が残っていれば，記録せずに失敗の応答にする
             if (model_write_errors > 0) begin
                 model_write_errors--;
@@ -255,9 +268,11 @@ module uart_bridge_tb;
                     model_tx_log.push_back(model_wdata);
                 end
             end
+
             aw_received = 0;
             w_received = 0;
             bvalid = 1'b1;
+
             // 橋渡し回路は応答を常に受け取るため，1サイクルで取り下げる
             @(posedge clk);
             if (!bready) begin
@@ -330,6 +345,7 @@ module uart_bridge_tb;
                 fail($sformatf("受信バッファから%0dバイト取り出せない(%0dバイトで打ち切り)", count, received.size()));
                 return;
             end
+
             // 受信したバイトがあれば取り出し，なければ1サイクル待つ
             if (rx_not_empty) begin
                 pop_rx();
@@ -365,6 +381,7 @@ module uart_bridge_tb;
         if (!test_open) begin
             return;
         end
+
         // 不一致がなければ合格，あれば不合格として数える
         if (test_errors == 0) begin
             passed++;
@@ -372,6 +389,7 @@ module uart_bridge_tb;
         else begin
             failed++;
         end
+
         test_open = 1'b0;
     endfunction
 
@@ -415,6 +433,7 @@ module uart_bridge_tb;
         reset_dut();
         model_rx_fifo = '{8'h41, 8'h42, 8'h43};
         receive(3);
+
         // 受信した順に取り出せる
         expect_received('{8'h41, 8'h42, 8'h43});
 
@@ -424,6 +443,7 @@ module uart_bridge_tb;
         model_delay = 3;
         model_rx_fifo = '{8'h44, 8'h45};
         receive(2);
+
         // 受信した順に取り出せる
         expect_received('{8'h44, 8'h45});
 
@@ -434,10 +454,12 @@ module uart_bridge_tb;
         repeat (START_WAIT_CYCLES + 200) begin
             @(negedge clk);
         end
+
         // 受信バッファに入りきらない分は，受信FIFOに残る
         if (model_rx_fifo.size() != 6 - BUFFER_DEPTH) begin
             fail($sformatf("受信FIFOに残ったバイト数: 期待値%0d，実際%0d", 6 - BUFFER_DEPTH, model_rx_fifo.size()));
         end
+
         // 取り出すと，残りも順に受け取れる
         receive(6);
         expect_received('{8'h51, 8'h52, 8'h53, 8'h54, 8'h55, 8'h56});
@@ -448,6 +470,7 @@ module uart_bridge_tb;
         push_tx(8'h61);
         push_tx(8'h62);
         wait_tx(2);
+
         // 入れた順に書き込まれる
         expect_sent('{8'h61, 8'h62});
 
@@ -459,6 +482,7 @@ module uart_bridge_tb;
         push_tx(8'h64);
         push_tx(8'h65);
         wait_tx(2);
+
         // 入れた順に書き込まれる
         expect_sent('{8'h64, 8'h65});
 
@@ -469,6 +493,7 @@ module uart_bridge_tb;
         push_tx(8'h66);
         push_tx(8'h67);
         wait_tx(2);
+
         // 入れた順に書き込まれる
         expect_sent('{8'h66, 8'h67});
 
@@ -480,8 +505,10 @@ module uart_bridge_tb;
         repeat (START_WAIT_CYCLES + 200) begin
             @(negedge clk);
         end
+
         // 満杯の間は書き込まれない
         expect_sent('{});
+
         // 空きができると書き込まれる
         model_tx_full = 0;
         wait_tx(1);
@@ -495,12 +522,15 @@ module uart_bridge_tb;
         push_tx(8'h72);
         push_tx(8'h73);
         push_tx(8'h74);
+
         // 満杯になると空きがないことを示す
         @(negedge clk);
         if (tx_not_full) begin
             fail("満杯の送信バッファで空きがあることを示している");
         end
+
         push_tx(8'h75);
+
         // 空きができると，満杯になるまでに入れた4バイトだけが書き込まれる
         model_tx_full = 0;
         wait_tx(4);
@@ -517,6 +547,7 @@ module uart_bridge_tb;
         push_tx(8'h92);
         receive(3);
         wait_tx(2);
+
         // どちらも順番どおりに行われる
         expect_received('{8'h81, 8'h82, 8'h83});
         expect_sent('{8'h91, 8'h92});
@@ -531,12 +562,15 @@ module uart_bridge_tb;
         push_tx(8'hf1);
         push_tx(8'hf2);
         wait_tx(2);
+
         // 受信バッファが満杯のまま，送信バッファのバイトが書き込まれる
         expect_sent('{8'hf1, 8'hf2});
+
         // 受信バッファに入りきらない分は，受信FIFOに残る
         if (model_rx_fifo.size() != 6 - BUFFER_DEPTH) begin
             fail($sformatf("受信FIFOに残ったバイト数: 期待値%0d，実際%0d", 6 - BUFFER_DEPTH, model_rx_fifo.size()));
         end
+
         // 取り出すと，受信FIFOに残したバイトも順に受け取る
         receive(6);
         expect_received('{8'he1, 8'he2, 8'he3, 8'he4, 8'he5, 8'he6});
@@ -545,11 +579,13 @@ module uart_bridge_tb;
         `BEGIN_TEST("リセットの解除後に届いた求めていない応答を捨て，その後の読み書きを正しく行う");
         reset_dut();
         model_rx_fifo = '{8'ha1};
+
         // リセットの直前に始まっていた読み出しをモデルが受け取った場合に数えないよう，数え直してから届ける
         repeat (5) begin
             @(negedge clk);
         end
         model_reads = 0;
+
         // 書き換える前の回路の応答を模して，読み出しの応答と書き込みの応答を1回ずつ届ける
         @(negedge clk);
         rresp = RESP_OKAY;
@@ -560,6 +596,7 @@ module uart_bridge_tb;
         @(negedge clk);
         rvalid = 1'b0;
         bvalid = 1'b0;
+
         // 待つサイクル数の間は読み出しを求めない
         repeat (START_WAIT_CYCLES - 20) begin
             @(negedge clk);
@@ -567,6 +604,7 @@ module uart_bridge_tb;
         if (model_reads != 0) begin
             fail($sformatf("待つ間に読み出しを求めた(%0d回)", model_reads));
         end
+
         // 待ち終えた後は，届いた応答に惑わされず受信FIFOのバイトを取り出せる
         push_tx(8'hb1);
         receive(1);
@@ -581,6 +619,7 @@ module uart_bridge_tb;
         repeat (START_WAIT_CYCLES + 200) begin
             @(negedge clk);
         end
+
         // 失敗の応答の値に従って受信FIFOを読みに行かず，状態を読み直し続ける
         if (rx_not_empty) begin
             fail("失敗の応答の値に従って受信FIFOを読み出している");
@@ -588,6 +627,7 @@ module uart_bridge_tb;
         if (model_status_errors != 0) begin
             fail($sformatf("状態を読み直していない(残りの失敗の応答%0d回)", model_status_errors));
         end
+
         // 読み直した状態に従って，後から届いたバイトを受け取る
         model_rx_fifo = '{8'hc1};
         receive(1);
@@ -602,6 +642,7 @@ module uart_bridge_tb;
         repeat (200) begin
             @(negedge clk);
         end
+
         // 失敗の応答に添えた値は入らず，受信FIFOのバイトだけを受け取る
         expect_received('{8'hc2, 8'hc3});
         if (rx_not_empty) begin
@@ -618,6 +659,7 @@ module uart_bridge_tb;
         repeat (200) begin
             @(negedge clk);
         end
+
         // 失敗したバイトは書き直さず，次のバイトだけが書き込まれる
         expect_sent('{8'hd2});
 
