@@ -101,7 +101,8 @@ static int syscall_console_read(int a, int b) {
         return SYSCALL_ERR_INVALID;
     }
 
-    // 格納先を要素に控える(フォアグラウンド待ちでも控えるのは，フォアグラウンドのプロセスになったときに入力待ちへ移すだけで受け取れるようにするため．移す処理は#387で加える)
+    // 格納先を要素に控える
+    // フォアグラウンド待ちでも控えるのは，フォアグラウンドのプロセスへ戻したときに，入力待ちへ移すだけで受け取れるようにするため(戻す処理は#387で加える)
     process_table[process_current].console_read_buffer = buf;
     process_table[process_current].console_read_size = b;
 
@@ -224,7 +225,8 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
         return EXEC_REASON_SYSCALL_DONE;
     }
 
-    // 戻り値の置き場のメモリの番地を要素に控える(機能がプロセスを動かせない状態にした場合に，動かせる状態へ戻す処理が戻り値を書き込むため)
+    // 戻り値の置き場のメモリの番地を要素に控える
+    // 機能がプロセスを動かせない状態にした場合に，動かせる状態へ戻す処理が戻り値を書き込むため
     process_table[process_current].syscall_result = &args[SYSCALL_ARG_RESULT];
 
     // 引数を取り出す

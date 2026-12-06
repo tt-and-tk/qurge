@@ -480,12 +480,14 @@ static void exec_deliver_input(void) {
         }
     }
 
+    // 入力待ちのプロセスが無ければ何もしない
     if (process == PROCESS_NONE) {
         return;
     }
 
     // 届いている文字を，エコーと1行の編集をしながら受け取り，1行がそろっていなければ入力待ちのままにする
-    // 受け取る途中で新たな端末がtelnetで接続すれば，受け取り途中の行は捨てられ，次の呼び出しから受け取り直す(新たに接続した相手へQosmosの名前を出すのはシェルだけのため，ここでは何も出力しない)
+    // 受け取る途中で新たな端末がtelnetで接続すれば，受け取り途中の行は捨てられ，次の呼び出しから受け取り直す
+    // 新たに接続した相手へQosmosの名前を出すのはシェルだけのため，ここでは何も出力しない
     buf = process_table[process].console_read_buffer;
     if (console_poll_line(buf, process_table[process].console_read_size) != CONSOLE_LINE_DONE) {
         return;
@@ -506,8 +508,9 @@ void exec_wait(int process, struct ExecResult *result) {
     // シェルが終わりを待つプロセスにする
     exec_awaited = process;
 
-    // 終わったプロセスを外す処理が，シェルが終わりを待つプロセスが無い状態に戻すまで，入力待ちのプロセスへ届いた文字を渡す処理と，動かせるプロセスを1つ選んで動かす処理を交互に行う
-    // (プロセステーブルの要素の状態では判定しない．外した要素を，ほかのプロセスが起動した子が使いうるため)
+    // 届いた文字を入力待ちのプロセスへ渡す処理と，動かせるプロセスを1つ選んで動かす処理を交互に行う
+    // 終わったプロセスを外す処理が，シェルが終わりを待つプロセスが無い状態に戻したら終える
+    // プロセステーブルの要素の状態では判定しないのは，外した要素を，ほかのプロセスが起動した子が使いうるため
     while (exec_awaited != PROCESS_NONE) {
         exec_deliver_input();
         exec_schedule();
