@@ -1098,33 +1098,17 @@ module alu_sv (
             // 演算系
             P_TYPE: begin
                 unique case (func)
-                    AND: begin
-                        one_cycle_result = rs1 & rs2;
-                    end
-                    OR: begin
-                        one_cycle_result = rs1 | rs2;
-                    end
-                    XOR: begin
-                        one_cycle_result = rs1 ^ rs2;
-                    end
-                    NOT: begin
-                        one_cycle_result = ~rs1;
-                    end
-                    NAND: begin
-                        one_cycle_result = ~(rs1 & rs2);
-                    end
-                    ADD: begin
-                        one_cycle_result = rs1 + rs2;
-                    end
-                    SUB: begin
-                        one_cycle_result = rs1 - rs2;
-                    end
+                    AND:  one_cycle_result = rs1 & rs2;
+                    OR:   one_cycle_result = rs1 | rs2;
+                    XOR:  one_cycle_result = rs1 ^ rs2;
+                    NOT:  one_cycle_result = ~rs1;
+                    NAND: one_cycle_result = ~(rs1 & rs2);
+                    ADD:  one_cycle_result = rs1 + rs2;
+                    SUB:  one_cycle_result = rs1 - rs2;
                     // 掛け算・割り算は結果の確定に複数サイクルかかるため，順序回路側で求める
-                    MUL, DIV, DIVU: begin
-                    end
+                    MUL, DIV, DIVU: ;
                     // 不正なfunc．確認段で例外として検出し，実行段へ渡さないため来ない
-                    default: begin
-                    end
+                    default: ;
                 endcase
             end
 
@@ -1132,43 +1116,30 @@ module alu_sv (
             S_TYPE: begin
                 unique case (func)
                     // 左シフト・論理右シフトは，シフト量が32以上なら空いたビットを埋める0だけが残る
-                    SLL: begin
-                        one_cycle_result = shift_overflow ? '0 : rs1 << shift_amount;
-                    end
-                    SRL: begin
-                        one_cycle_result = shift_overflow ? '0 : rs1 >> shift_amount;
-                    end
-                    SLA: begin
-                        one_cycle_result = shift_overflow ? '0 : rs1 <<< shift_amount;
-                    end
+                    SLL: one_cycle_result = shift_overflow ? '0 : rs1 << shift_amount;
+                    SRL: one_cycle_result = shift_overflow ? '0 : rs1 >> shift_amount;
+                    SLA: one_cycle_result = shift_overflow ? '0 : rs1 <<< shift_amount;
                     // 算術右シフトは，シフト量が32以上なら空いたビットを埋める符号ビットだけが残る．
                     // シフトは$unsignedで囲んで単独で評価させる(囲まないと，条件演算子のもう一方が符号なしのため
                     // 式全体が符号なしとして評価され，>>>が論理シフトになる)
-                    SRA: begin
-                        one_cycle_result = shift_overflow ? {32{rs1[31]}} : $unsigned($signed(rs1) >>> shift_amount);
-                    end
+                    SRA: one_cycle_result = shift_overflow ? {32{rs1[31]}} : $unsigned($signed(rs1) >>> shift_amount);
                     // 不正なfunc．確認段で例外として検出し，実行段へ渡さないため来ない
-                    default: begin
-                    end
+                    default: ;
                 endcase
             end
 
             // 代入系．マスクは未実装のため参照せず，常にrdの全バイトへ書き込む
             A_TYPE: begin
                 unique case (func)
-                    MOV: begin
-                        one_cycle_result = imm[32] ? imm[31:0] : rs1;
-                    end
+                    MOV: one_cycle_result = imm[32] ? imm[31:0] : rs1;
                     // 不正なfunc．確認段で例外として検出し，実行段へ渡さないため来ない
-                    default: begin
-                    end
+                    default: ;
                 endcase
             end
 
             // 残りの命令タイプは，1サイクルで確定する書き込み値を持たない(応答を待つ命令の
             // 読み出し結果は，下の実行段の完了判定で求める)
-            default: begin
-            end
+            default: ;
         endcase
     endfunction
 
@@ -1238,8 +1209,7 @@ module alu_sv (
                             late_write_value      = div_result_tdata[63:32];
                             remainder_write_valid = (div_state == RESPONSE) && div_result_tvalid && imm_r[32];
                         end
-                        default: begin
-                        end
+                        default: ;
                     endcase
                 end
 
@@ -1286,8 +1256,7 @@ module alu_sv (
                         SYSRET: begin
                             ex_completes = 1'b1;
                         end
-                        default: begin
-                        end
+                        default: ;
                     endcase
                 end
 
@@ -1304,13 +1273,11 @@ module alu_sv (
                         WM, WMR: begin
                             ex_completes = (ram_write_state == EXECUTE) && ram_write.ready;
                         end
-                        default: begin
-                        end
+                        default: ;
                     endcase
                 end
 
-                default: begin
-                end
+                default: ;
             endcase
         end
     end
@@ -2023,15 +1990,13 @@ module alu_sv (
                 // 関数タイプごとに実行
                 unique case (command.m_type)
                     // 処理を実行しない(N系)．不正な値が入っても全て無視する
-                    N_TYPE: begin
-                    end
+                    N_TYPE: ;
 
                     // 演算系(P系)
                     P_TYPE: begin
                         unique case (func_r)
                             // 1サイクルで完了する演算は，共通の処理で結果を書き込むだけで，ここで行うことはない
-                            AND, OR, XOR, NOT, NAND, ADD, SUB: begin
-                            end
+                            AND, OR, XOR, NOT, NAND, ADD, SUB: ;
 
                             // 掛け算．結果が確定するまで1サイクル待ってから完了する
                             MUL: begin
@@ -2117,8 +2082,7 @@ module alu_sv (
                     S_TYPE: begin
                         unique case (func_r)
                             // 共通の処理でシフト結果を書き込むだけで，ここで行うことはない
-                            SLL, SRL, SLA, SRA: begin
-                            end
+                            SLL, SRL, SLA, SRA: ;
                             default: begin
                                 is_halted <= 1'b1;
                             end
@@ -2137,8 +2101,7 @@ module alu_sv (
                     F_TYPE: begin
                         unique case (func_r)
                             // 共通の処理で比較結果を反映した番地へ進むだけで，ここで行うことはない
-                            EQ, NE, LT, GT, ELT, EGT, LTU, GTU, ELTU, EGTU: begin
-                            end
+                            EQ, NE, LT, GT, ELT, EGT, LTU, GTU, ELTU, EGTU: ;
                             // 定義されていない比較方法は実行できない
                             default: begin
                                 is_halted <= 1'b1;
@@ -2151,8 +2114,7 @@ module alu_sv (
                         // 命令ごとに処理実行
                         unique case (func_r)
                             // ジャンプ．共通の処理で飛び先へ進むだけで，ここで行うことはない
-                            JMP: begin
-                            end
+                            JMP: ;
 
                             // 関数呼び出し
                             CALL: begin

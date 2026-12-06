@@ -594,18 +594,10 @@ module cpu_tb;
     function automatic logic [7:0] ram_byte(input int addr);
         // メインメモリは番地を4で割った余りごとに別の配列(レーン)へ分けて持っている
         case (addr % 4)
-            0: begin
-                return ram.memory_lane_0[addr / 4];
-            end
-            1: begin
-                return ram.memory_lane_1[addr / 4];
-            end
-            2: begin
-                return ram.memory_lane_2[addr / 4];
-            end
-            default: begin
-                return ram.memory_lane_3[addr / 4];
-            end
+            0: return ram.memory_lane_0[addr / 4];
+            1: return ram.memory_lane_1[addr / 4];
+            2: return ram.memory_lane_2[addr / 4];
+            default: return ram.memory_lane_3[addr / 4];
         endcase
     endfunction
 
@@ -1295,24 +1287,16 @@ module cpu_tb;
     // 仕様で定めた読み書きの可否に基づき，その番地のレジスタをカーネルモードで命令のオペランドとして読めるかを返す
     function automatic bit spec_readable(input addr_t addr);
         case (addr) inside
-            [6'h00:6'h19], [6'h1c:6'h21], 6'h26, 6'h2a, 6'h31: begin
-                return 1'b1;
-            end
-            default: begin
-                return 1'b0;
-            end
+            [6'h00:6'h19], [6'h1c:6'h21], 6'h26, 6'h2a, 6'h31: return 1'b1;
+            default: return 1'b0;
         endcase
     endfunction
 
     // 仕様で定めた読み書きの可否に基づき，その番地のレジスタをカーネルモードで命令のオペランドとして書けるかを返す
     function automatic bit spec_writable(input addr_t addr);
         case (addr) inside
-            [6'h00:6'h15], [6'h17:6'h19], 6'h1d, 6'h1e, [6'h22:6'h28], 6'h2a, [6'h2d:6'h31]: begin
-                return 1'b1;
-            end
-            default: begin
-                return 1'b0;
-            end
+            [6'h00:6'h15], [6'h17:6'h19], 6'h1d, 6'h1e, [6'h22:6'h28], 6'h2a, [6'h2d:6'h31]: return 1'b1;
+            default: return 1'b0;
         endcase
     endfunction
 
@@ -1320,12 +1304,8 @@ module cpu_tb;
     // できる番地の読み書きの可否は，カーネルモードと同じになる
     function automatic bit spec_user_accessible(input addr_t addr);
         case (addr) inside
-            KENTRY_ADDR, KRET_ADDR, UBASE_ADDR, USIZE_ADDR, EENTRY_ADDR, ECAUSE_ADDR, IENTRY_ADDR, TINTERVAL_ADDR, TCOUNT_ADDR, [6'h20:6'h3f]: begin
-                return 1'b0;
-            end
-            default: begin
-                return 1'b1;
-            end
+            KENTRY_ADDR, KRET_ADDR, UBASE_ADDR, USIZE_ADDR, EENTRY_ADDR, ECAUSE_ADDR, IENTRY_ADDR, TINTERVAL_ADDR, TCOUNT_ADDR, [6'h20:6'h3f]: return 1'b0;
+            default: return 1'b1;
         endcase
     endfunction
 

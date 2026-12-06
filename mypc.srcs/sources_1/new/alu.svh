@@ -545,15 +545,13 @@ package alu_p;
                 P_TYPE: begin
                     unique case (func)
                         // 単項演算: 読み出し元1つと書き込み先が有効か
-                        NOT: begin
+                        NOT:
                             is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_writable_in_mode(kernel_mode, rd);
-                        end
                         // 二項演算: 読み出し元2つと書き込み先が有効か
-                        AND, OR, XOR, NAND, ADD, SUB, MUL: begin
+                        AND, OR, XOR, NAND, ADD, SUB, MUL:
                             is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_readable_in_mode(kernel_mode, rs2) && is_writable_in_mode(kernel_mode, rd);
-                        end
                         // 割り算: 読み出し元2つと書き込み先(イミディエイトデータ使用時は余りの書き込み先も)が有効か
-                        DIV, DIVU: begin
+                        DIV, DIVU:
                             is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_readable_in_mode(kernel_mode, rs2) && is_writable_in_mode(kernel_mode, rd)
                                 // イミディエイトデータを使わないなら，余りを書き込まないため判定しない
                                 && (!imm[32]
@@ -562,103 +560,71 @@ package alu_p;
                                     || (imm[31:0] <= REGISTER_MAX_ADDR
                                         // かつ，その番地が書き込み可能である(上限以下のため下位6ビットで表せる)
                                         && is_writable_in_mode(kernel_mode, imm[5:0])));
-                        end
                         // それ以外は不正な命令として無効扱い
-                        default: begin
-                            is_instruction_executable = util_p::FALSE;
-                        end
+                        default: is_instruction_executable = util_p::FALSE;
                     endcase
                 end
                 S_TYPE: begin
                     unique case (func)
                         // シフト系: イミディエイトデータ使用時は読み出し元1つ，未使用時は読み出し元2つと書き込み先が有効か
-                        SLL, SRL, SLA, SRA: begin
+                        SLL, SRL, SLA, SRA:
                             is_instruction_executable = imm[32]
                                 ? (is_readable_in_mode(kernel_mode, rs1) && is_writable_in_mode(kernel_mode, rd))
                                 : (is_readable_in_mode(kernel_mode, rs1) && is_readable_in_mode(kernel_mode, rs2) && is_writable_in_mode(kernel_mode, rd));
-                        end
                         // それ以外は不正な命令として無効扱い
-                        default: begin
-                            is_instruction_executable = util_p::FALSE;
-                        end
+                        default: is_instruction_executable = util_p::FALSE;
                     endcase
                 end
                 A_TYPE: begin
                     unique case (func)
                         // 代入系: イミディエイトデータ使用時は書き込み先のみ，未使用時は読み出し元と書き込み先が有効か
-                        MOV: begin
+                        MOV:
                             is_instruction_executable = imm[32]
                                 ? is_writable_in_mode(kernel_mode, rd)
                                 : (is_readable_in_mode(kernel_mode, rs1) && is_writable_in_mode(kernel_mode, rd));
-                        end
                         // それ以外は不正な命令として無効扱い
-                        default: begin
-                            is_instruction_executable = util_p::FALSE;
-                        end
+                        default: is_instruction_executable = util_p::FALSE;
                     endcase
                 end
                 F_TYPE: begin
                     unique case (func)
                         // 分岐系: 読み出し元2つが有効で，かつ分岐先はイミディエイトデータでの指定に限る
-                        EQ, NE, LT, GT, ELT, EGT, LTU, GTU, ELTU, EGTU: begin
+                        EQ, NE, LT, GT, ELT, EGT, LTU, GTU, ELTU, EGTU:
                             is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_readable_in_mode(kernel_mode, rs2) && imm[32];
-                        end
                         // それ以外は不正な命令として無効扱い
-                        default: begin
-                            is_instruction_executable = util_p::FALSE;
-                        end
+                        default: is_instruction_executable = util_p::FALSE;
                     endcase
                 end
                 J_TYPE: begin
                     unique case (func)
                         // ジャンプ・関数呼び出し: ジャンプ先をイミディエイトデータで指定するか，読み出し元が有効か
-                        JMP, CALL: begin
-                            is_instruction_executable = imm[32] || is_readable_in_mode(kernel_mode, rs1);
-                        end
+                        JMP, CALL: is_instruction_executable = imm[32] || is_readable_in_mode(kernel_mode, rs1);
                         // 関数リターンは引数を使わないので，デコード時点では常に有効(実行時にも別途判定する)
-                        RET: begin
-                            is_instruction_executable = util_p::TRUE;
-                        end
+                        RET:       is_instruction_executable = util_p::TRUE;
                         // システムコールは引数を使わず，どちらの動作状態でも有効
-                        SYSCALL: begin
-                            is_instruction_executable = util_p::TRUE;
-                        end
+                        SYSCALL:   is_instruction_executable = util_p::TRUE;
                         // カーネルモードからの復帰は引数を使わず，カーネルモードでだけ有効
-                        SYSRET: begin
-                            is_instruction_executable = kernel_mode;
-                        end
+                        SYSRET:    is_instruction_executable = kernel_mode;
                         // それ以外は不正な命令として無効扱い
-                        default: begin
-                            is_instruction_executable = util_p::FALSE;
-                        end
+                        default:   is_instruction_executable = util_p::FALSE;
                     endcase
                 end
                 M_TYPE: begin
                     unique case (func)
                         // メモリ読み込み: 書き込み先が有効で，かつ読み込みアドレスをイミディエイトデータで
                         // 指定するか読み出し元が有効か
-                        RM: begin
-                            is_instruction_executable = is_writable_in_mode(kernel_mode, rd) && (imm[32] || is_readable_in_mode(kernel_mode, rs1));
-                        end
+                        RM:      is_instruction_executable = is_writable_in_mode(kernel_mode, rd) && (imm[32] || is_readable_in_mode(kernel_mode, rs1));
                         // メモリ書き込み: 書き込むデータの読み出し元が有効で，かつ書き込みアドレスを
                         // イミディエイトデータで指定するか読み出し元が有効か
-                        WM: begin
-                            is_instruction_executable = is_readable_in_mode(kernel_mode, rs2) && (imm[32] || is_readable_in_mode(kernel_mode, rs1));
-                        end
+                        WM:      is_instruction_executable = is_readable_in_mode(kernel_mode, rs2) && (imm[32] || is_readable_in_mode(kernel_mode, rs1));
                         // レジスタ相対のメモリ読み込み: 書き込み先と番地の基準になる読み出し元が有効で，
                         // かつ番地に足すイミディエイトデータを指定しているか
-                        RMR: begin
-                            is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_writable_in_mode(kernel_mode, rd) && imm[32];
-                        end
+                        RMR:     is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_writable_in_mode(kernel_mode, rd) && imm[32];
                         // レジスタ相対のメモリ書き込み: 書き込むデータと番地の基準になる読み出し元が有効で，
                         // かつ番地に足すイミディエイトデータを指定しているか
-                        WMR: begin
-                            is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_readable_in_mode(kernel_mode, rs2) && imm[32];
-                        end
+                        WMR:     is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_readable_in_mode(kernel_mode, rs2) && imm[32];
                         // それ以外は不正な命令として無効扱い
-                        default: begin
-                            is_instruction_executable = util_p::FALSE;
-                        end
+                        default: is_instruction_executable = util_p::FALSE;
                     endcase
                 end
                 // 定義されていない命令タイプは無効扱い
