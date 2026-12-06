@@ -1754,8 +1754,8 @@ module cpu_tb;
         `BEGIN_TEST("領域の先頭の番地と大きさは，下位3ビットと，メモリの番地・容量を表せる幅より上のビットが0になる");
         run('{movi(UBASE_ADDR, 32'hffff_ffff), movi(USIZE_ADDR, 32'hffff_ffff), movr(1, UBASE_ADDR), movr(2, USIZE_ADDR)});
 
-        // 先頭の番地はメモリの番地を表せる幅より上のビットが0に，大きさはメモリの容量を表せる幅より上のビットが0になり，どちらも8の倍数になる．
-        // 大きさには，容量を超える値が残る
+        // 先頭の番地はメモリの番地を表せる幅より上のビットが0に，大きさはメモリの容量を表せる幅より上のビットが0になって容量を超える値が残り，
+        // どちらも8の倍数になる
         expect_end();
         expect_reg(1, ram_p::RAM_SIZE - 8);
         expect_reg(2, ram_p::RAM_SIZE * 2 - 8);
