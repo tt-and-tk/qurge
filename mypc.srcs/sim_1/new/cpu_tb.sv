@@ -1751,10 +1751,11 @@ module cpu_tb;
     // ユーザーモードでの番地の変換と，領域の範囲外の検出
     task automatic test_address_translation();
         // 領域の先頭の番地と大きさへ，使わないビットを含めてすべてのビットが1の値を書き込んでから読み出す
-        `BEGIN_TEST("領域の先頭の番地と大きさは，下位3ビットと容量を超えるビットが0になる");
+        `BEGIN_TEST("領域の先頭の番地と大きさは，下位3ビットと，メモリの番地・容量を表せる幅より上のビットが0になる");
         run('{movi(UBASE_ADDR, 32'hffff_ffff), movi(USIZE_ADDR, 32'hffff_ffff), movr(1, UBASE_ADDR), movr(2, USIZE_ADDR)});
 
-        // 先頭の番地はメモリの番地を表せるビットより上が0に，大きさはメモリの容量を表せるビットより上が0になり，どちらも8の倍数になる
+        // 先頭の番地はメモリの番地を表せる幅より上のビットが0に，大きさはメモリの容量を表せる幅より上のビットが0になり，どちらも8の倍数になる．
+        // 大きさには，容量を超える値が残る
         expect_end();
         expect_reg(1, ram_p::RAM_SIZE - 8);
         expect_reg(2, ram_p::RAM_SIZE * 2 - 8);
@@ -1851,15 +1852,26 @@ module cpu_tb;
         expect_exception_jump(1, EXCEPTION_MEMORY);
 
         // 領域の先頭をメモリの末尾の近くにし，領域の大きさをメモリの末尾より先まで広げる
-        `BEGIN_TEST("ユーザーモードで領域の中の番地がメモリの末尾を超えると例外を起こす");
+        `BEGIN_TEST("ユーザーモードで，読み書きするメモリの番地が容量以上になると例外を起こす");
         user_base = ram_p::RAM_SIZE - 32'h1000;
         user_size = 32'h2000;
         user_code = '{movi(1, 32'h55), wm(4'hf, 6'h00, 1, im(32'h0ffc)), wm(4'hf, 6'h00, 1, im(32'h1000))};
         run(enter_user_mode());
 
-        // メモリの末尾の4バイトへは書き込め，メモリの末尾を超える番地へのWMで例外を起こす
+        // メモリの末尾の4バイトへは書き込め，メモリの番地が容量と同じになるWMで例外を起こす
         expect_exception_jump(2, EXCEPTION_MEMORY);
         expect_mem32(ram_p::RAM_SIZE - 4, 32'h55);
+
+        // 領域の先頭をメモリの末尾の近くにし，領域の大きさを持てる最大の値にして，メモリの番地が容量の2倍になる番地へ書き込む
+        `BEGIN_TEST("ユーザーモードで，読み書きするメモリの番地が容量の2倍以上になると例外を起こす");
+        user_base = ram_p::RAM_SIZE - 32'h1000;
+        user_size = ram_p::RAM_SIZE * 2 - 8;
+        user_code = '{movi(1, 32'h55), wm(4'hf, 6'h00, 1, im(ram_p::RAM_SIZE + 32'h1000))};
+        run(enter_user_mode());
+
+        // WMのPCで例外を起こし，メモリの番地から容量の2倍を引いた番地(メモリの先頭)は書き換わらない
+        expect_exception_jump(1, EXCEPTION_MEMORY);
+        expect_mem32(32'h0, 32'h0);
 
         // 領域の大きさを2命令ぶんにし，PC 0の命令と，PC 1の正常終了を表す命令を置く
         `BEGIN_TEST("ユーザーモードで領域の末尾の命令を実行できる");
@@ -1907,8 +1919,8 @@ module cpu_tb;
         // 8を掛けて折り返したPC 0の命令を実行せず，ジャンプ先のPCで例外を起こす
         expect_exception_jump(32'h2000_0000, EXCEPTION_FETCH);
 
-        // 領域の大きさをメモリの末尾より先まで広げ，メモリの末尾を超える位置に当たる番地へジャンプする
-        `BEGIN_TEST("ユーザーモードで，命令の番地がメモリの末尾を超えると例外を起こす");
+        // 領域の先頭をメモリの末尾の近くにし，領域の大きさをメモリの末尾より先まで広げて，メモリの番地が容量と同じになる番地へジャンプする
+        `BEGIN_TEST("ユーザーモードで，命令を取り出すメモリの番地が容量以上になると例外を起こす");
         user_base = ram_p::RAM_SIZE - 32'h1000;
         user_size = 32'h2000;
         user_code = '{jmp(6'h00, im(32'h1000 / 8))};
@@ -1916,6 +1928,16 @@ module cpu_tb;
 
         // ジャンプ先のPCで例外を起こす
         expect_exception_jump(32'h1000 / 8, EXCEPTION_FETCH);
+
+        // 領域の先頭をメモリの末尾の近くにし，領域の大きさを持てる最大の値にして，メモリの番地が容量の2倍になる番地へジャンプする
+        `BEGIN_TEST("ユーザーモードで，命令を取り出すメモリの番地が容量の2倍以上になると例外を起こす");
+        user_base = ram_p::RAM_SIZE - 32'h1000;
+        user_size = ram_p::RAM_SIZE * 2 - 8;
+        user_code = '{jmp(6'h00, im((ram_p::RAM_SIZE + 32'h1000) / 8))};
+        run(enter_user_mode());
+
+        // ジャンプ先のPCで例外を起こす
+        expect_exception_jump((ram_p::RAM_SIZE + 32'h1000) / 8, EXCEPTION_FETCH);
 
         // ユーザーモードで，SPを設定してからPC 4の関数をCALLで呼び，その中でSPを読んでからRETで戻る
         `BEGIN_TEST("ユーザーモードのCALL・RETは領域の中のスタックを使う");
