@@ -1,6 +1,6 @@
 // 自作OS Qosmosの本体(ROMに書き込むプログラムの入口)．起動時にプロセスを動かすためのCPUの設定とハードウェアの初期化をした後，コンソール(telnetで接続した端末と，UARTで接続した端末の2つで共有する入出力)へQosmosの名前を表示し，シェルとして動く
 // シェルはコンソールから1行受け取り，先頭のトークンをコマンド名として解析し，対応する処理を呼び出す．行の末尾の'&'は，実行ファイルをバックグラウンドで起動することを表す
-// シェルが1行の入力を待つ間と，フォアグラウンドで起動したプロセスの終わりを待つ間は，次の2つの処理を交互に行う
+// シェルが1行の入力を待つ間と，フォアグラウンドのプロセスの終わりを待つ間(フォアグラウンドで起動したときと，fgコマンドの間)は，次の2つの処理を交互に行う
 // - コンソールに届いた文字を，1行を受け取る側(シェルか入力待ちのプロセス)へ渡す処理
 // - メモリに置いたプロセスを切り替えながら動かす処理
 #include "args.pn"
@@ -13,7 +13,8 @@
 
 static const int INPUT_SIZE = CONSOLE_LINE_SIZE;  // 1行分の入力バッファの要素数(引数を取り出す配列も同じ幅で確保し，打ち切りを起こさない)
 static const int EXIT_SUCCESS = 0;                // コマンドが成功した場合(実行ファイルをバックグラウンドで実行する場合は，起動できた場合)の終了状態
-static const int EXIT_FAILURE = 1;                // コマンドがエラーになった場合と，フォアグラウンドで起動したプロセスが例外で終わった場合の終了状態
+static const int EXIT_FAILURE = 1;                // コマンドがエラーになった場合と，シェルが終わりを待ったプロセスが例外で終わった場合の終了状態
+static const int PS_PID_WIDTH = 5;                // psコマンドがPIDの列に取る文字数(PIDは右に揃える)
 
 static char input[INPUT_SIZE];                     // 1行分の入力バッファ
 static char cmd[INPUT_SIZE];                       // 入力の先頭トークン(コマンド名)
@@ -347,6 +348,162 @@ static int handle_pwd(int pos) {
     return EXIT_SUCCESS;
 }
 
+// kill・fgコマンドが引数として取る1つのPIDを取り出し，そのPIDのプロセスのプロセステーブルでの位置をprocessへ書き込む
+// 引数が無いか余分な引数があるか，該当するプロセスが無ければエラーを出力して0を返し，取り出せれば1を返す
+static int extract_pid_arg(int pos, int *process) {
+    char arg[INPUT_SIZE];  // 先頭の引数(PIDを表す10進数)
+    int pid = 0;           // 引数が表すPID
+    int digit;             // 見ている桁の数字の値
+
+    // コマンド名の直後の引数を取り出す．引数が無いか余分な引数があれば，取り出す処理がエラーを出力するため何もせず終える
+    if (extract_only_arg(pos, arg) == 0) {
+        return 0;
+    }
+
+    // 上の桁から順に，10進の数字をPIDの値へ加える
+    for (int i = 0; arg[i] != '\0'; i++) {
+        digit = arg[i] - '0';
+
+        // どのプロセスのPIDにもならない引数は，該当するプロセスが無いものとする．次のいずれかの場合が当たる
+        if (
+            // 数字でない文字を含む
+            arg[i] < '0' || arg[i] > '9'
+            // または，PIDが取りうる最大値を超える(加える前に比べるため桁あふれしない)
+            || pid > (PID_MAX - digit) / 10) {
+            print_error("no such process\n");
+            return 0;
+        }
+
+        pid = pid * 10 + digit;
+    }
+
+    // PIDからプロセスを探し，無ければエラーにする
+    *process = process_find_pid(pid);
+    if (*process == PROCESS_NONE) {
+        print_error("no such process\n");
+        return 0;
+    }
+
+    return 1;
+}
+
+// psコマンドの列を右に揃えるため，lengthの文字数の値の前に，PIDの列の幅に足りない分の空白を出力する
+static void print_ps_padding(int length) {
+    // 足りない文字数だけ空白を出力する(値が列の幅以上の文字数なら何もせず，列はずれる)
+    for (int i = length; i < PS_PID_WIDTH; i++) {
+        console_print(" ");
+    }
+}
+
+// psコマンドのPIDの列に，pidを右に揃えて出力する(pidは1以上)
+static void print_ps_pid(int pid) {
+    int length = 1;  // pidの10進数の桁数
+    int rest = pid;  // 桁数を数え終えていない上位の桁の値
+
+    // 桁数を数える
+    while (rest >= 10) {
+        rest = rest / 10;
+        length++;
+    }
+
+    // 右に揃えて出力する
+    print_ps_padding(length);
+    console_print_decimal(pid);
+}
+
+// psコマンド: メモリに置いたプロセスを，見出しの行に続けて，プロセステーブルの順に1つ1行で出力する
+// 各行は"<PID> <親のPID> <状態> <コマンド名>"の形で，PIDの列は右に，状態の列は左に揃える(親が無ければ親のPIDを'-'とする)
+static int handle_ps(int pos) {
+    int parent;  // 出力するプロセスの親のプロセステーブルでの位置
+
+    // 引数を取らないコマンドのため，引数が指定されていれば何もしない
+    if (has_extra_args(input, pos)) {
+        print_error("too many arguments\n");
+        return EXIT_FAILURE;
+    }
+
+    // 列の名前を並べた見出しの行を出力する
+    console_print("  PID  PPID STATE   NAME\n");
+
+    // 使っている要素ごとに1行を出力する
+    for (int i = 0; i < PROCESS_MAX; i++) {
+        // 空いている要素はプロセスを表さないため出力しない
+        if (process_table[i].state == PROCESS_UNUSED) {
+            continue;
+        }
+
+        // PIDを出力する
+        print_ps_pid(process_table[i].pid);
+        console_print(" ");
+
+        // 親のPIDを出力する(親が無ければ'-'を出力する)
+        parent = process_table[i].parent;
+        if (parent == PROCESS_NONE) {
+            print_ps_padding(1);
+            console_print("-");
+        } else {
+            print_ps_pid(process_table[parent].pid);
+        }
+        console_print(" ");
+
+        // 状態を，最も長い"stopped"の7文字に揃えて出力する
+        switch (process_table[i].state) {
+        case PROCESS_READY:
+            console_print("ready   ");
+            break;
+        case PROCESS_WAITING_CHILD:
+            console_print("child   ");
+            break;
+        case PROCESS_WAITING_INPUT:
+            console_print("input   ");
+            break;
+        case PROCESS_STOPPED:
+            console_print("stopped ");
+            break;
+        }
+
+        // コマンド名を出力して行を終える
+        console_print(process_table[i].name);
+        console_print("\n");
+    }
+
+    return EXIT_SUCCESS;
+}
+
+// killコマンド: 引数のPIDのプロセスと，その子孫をすべて終わらせる(領域は空きに戻る)
+static int handle_kill(int pos) {
+    int process;  // 終わらせるプロセスのプロセステーブルでの位置
+
+    // 引数のPIDからプロセスを探す．見つからなければ，探す処理がエラーを出力するため何もせず終える
+    if (extract_pid_arg(pos, &process) == 0) {
+        return EXIT_FAILURE;
+    }
+
+    // プロセスと子孫を終わらせる
+    exec_kill(process);
+    return EXIT_SUCCESS;
+}
+
+// fgコマンド: 引数のPIDのプロセスをフォアグラウンドのプロセスにし，終わるまで待って，その終了状態を返す
+// 戻り値: フォアグラウンドのプロセスの終わりを待つ関数の戻り値 / EXIT_FAILURE(エラーになった)
+static int handle_fg(int pos) {
+    int process;  // フォアグラウンドのプロセスにするプロセスのプロセステーブルでの位置
+
+    // 引数のPIDからプロセスを探す．見つからなければ，探す処理がエラーを出力するため何もせず終える
+    if (extract_pid_arg(pos, &process) == 0) {
+        return EXIT_FAILURE;
+    }
+
+    // シェルが起動したプロセスでなければ，シェルが終わりを待てないため何もしない(終わり方は親へ伝わるため)
+    if (process_table[process].parent != PROCESS_NONE) {
+        print_error("not started by shell\n");
+        return EXIT_FAILURE;
+    }
+
+    // フォアグラウンドのプロセスにして，終わるまで待つ
+    return wait_foreground(process);
+}
+
 // SDカードを初期化し，カード上のFAT32ファイルシステムをマウントする．各段階の成否を[ OK ]・[FAIL]の行で出力する
 // 戻り値: 1(マウントまで成功) / 0(失敗．ファイルシステムは外れた状態になる)
 static int init_storage(void) {
@@ -525,6 +682,9 @@ static int handle_help(int pos) {
     console_print("rmdir\n");
     console_print("cd\n");
     console_print("pwd\n");
+    console_print("ps\n");
+    console_print("kill\n");
+    console_print("fg\n");
     console_print("reboot\n");
     console_print("exit\n");
     return EXIT_SUCCESS;
@@ -559,17 +719,36 @@ static void handle_unknown(void) {
     print_error("unknown command\n");
 }
 
+// シェルが起動したプロセスをフォアグラウンドのプロセスにして，終わるまで待ち，終了状態を返す
+// 例外で終われば，statusコマンドで確かめられるよう例外の原因の番号を残す
+// process: 待つプロセスのプロセステーブルでの位置(シェルが起動し，まだ終わっていないこと)
+// 戻り値: 終了のシステムコールで伝えた終了状態 / EXIT_FAILURE(例外で終わった)
+static int wait_foreground(int process) {
+    struct ExecResult result;  // 待ったプロセスの終わり方
+
+    // プロセスが終わるまで，届いた文字を入力待ちのプロセスへ渡しながら，動かせるプロセスを動かす
+    exec_wait(process, &result);
+
+    // 例外で終わっていれば，statusコマンドで確かめられるよう例外の原因の番号を残し，失敗とする(終了状態は不定のため使わない．例外を伝える行は，終わったプロセスを外す処理が出力済み)
+    // 待つ間はシェルがコマンドを受け付けないため，killで終わることは無い
+    if (result.termination == TERMINATION_EXCEPTION) {
+        exit_exception_cause = result.exception_cause;
+        return EXIT_FAILURE;
+    }
+
+    // 終了のシステムコールで伝えられた終了状態を返す
+    return result.exit_status;
+}
+
 // 既定のディレクトリ/binから，コマンド名と同じ名前の実行ファイルを探し，プロセスとして起動する(コマンド名は空でないこと)
 // プロセスには，コマンド名とそれに続く引数を入力行から取り出し，argc・argvとして渡す
 // 実行ファイルが見つからなければ，組み込みコマンドとも一致しなかったコマンドとして未対応のエラーにする
-// フォアグラウンドで起動したプロセスが例外で終われば，statusコマンドで確かめられるよう原因の番号を残す(例外を伝える行は，終わったプロセスを外す処理が出力する)
 // background: 1ならバックグラウンドで起動し，終わるのを待たない．0ならフォアグラウンドで起動し，終わるまで待つ
-// 戻り値: フォアグラウンドで起動したプロセスが終了のシステムコールで伝えた終了状態 / EXIT_SUCCESS(バックグラウンドで起動した) /
-//         EXIT_FAILURE(実行ファイルを実行できなかったか，フォアグラウンドで起動したプロセスが例外で終わった)
+// 戻り値: フォアグラウンドで起動したプロセスの終わりを待つ関数の戻り値 / EXIT_SUCCESS(バックグラウンドで起動した) /
+//         EXIT_FAILURE(実行ファイルを実行できなかった)
 static int run_executable(int background) {
-    struct ExecResult result;  // フォアグラウンドで起動したプロセスの終わり方
-    int process;               // 起動したプロセスのプロセステーブルでの位置
-    int status;                // 起動の結果
+    int process;  // 起動したプロセスのプロセステーブルでの位置
+    int status;   // 起動の結果
 
     // 入力行を半角空白で区切ってコマンド名と引数を渡し，実行ファイルをプロセスとして起動する
     status = exec_spawn(input, &process);
@@ -609,19 +788,8 @@ static int run_executable(int background) {
         return EXIT_SUCCESS;
     }
 
-    // フォアグラウンドで起動したプロセスが終わるまで，届いた文字を入力待ちのプロセスへ渡しながら，動かせるプロセスを動かす
-    exec_wait(process, &result);
-
-    // statusコマンドで確かめられるよう，例外の原因の番号を残す(終了のシステムコールで終わった場合は，例外なしを表す番号が残る)
-    exit_exception_cause = result.exception_cause;
-
-    // 例外で終わっていれば失敗とする(終了状態は不定のため使わない)
-    if (exit_exception_cause != EXCEPTION_NONE) {
-        return EXIT_FAILURE;
-    }
-
-    // 終了のシステムコールで伝えられた終了状態を返す
-    return result.exit_status;
+    // フォアグラウンドで起動したプロセスが終わるまで待つ
+    return wait_foreground(process);
 }
 
 // グローバル配列cmdの内容に応じた処理を呼び出し，その終了状態を返す(streqは配列変数のみ受け付けるため，パラメータではなくグローバル配列を直接比較する)
@@ -657,6 +825,12 @@ static int dispatch(int pos, int background) {
         handler = handle_cd;
     } else if (streq(cmd, "pwd")) {
         handler = handle_pwd;
+    } else if (streq(cmd, "ps")) {
+        handler = handle_ps;
+    } else if (streq(cmd, "kill")) {
+        handler = handle_kill;
+    } else if (streq(cmd, "fg")) {
+        handler = handle_fg;
     } else if (streq(cmd, "reboot")) {
         handler = handle_reboot;
     } else if (streq(cmd, "exit")) {

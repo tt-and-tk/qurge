@@ -11,6 +11,7 @@ static const unsigned int PROCESS_ARGS_AREA_SIZE = 256;  // 領域の末尾の�
 const int PROCESS_MAX = 16;                              // プロセステーブルの要素数(同時にメモリに置けるプロセスの数．同時に動かすプロセスの数として十分で，要素は約120バイトのため16要素でもカーネル用の範囲に収まる数とした)
 const int PROCESS_NONE = -1;                             // どのプロセスも指さないことを表す，プロセステーブルでの位置
 const int PROCESS_NAME_SIZE = 9;                         // 要素に控えるコマンド名の配列の要素数(実行ファイルの名前は拡張子の無い8.3形式で8文字以内のため，ヌル終端を足した数)
+const int PID_MAX = 0x7FFFFFFF;                          // PIDが取りうる最大値(intの最大値．PIDは1から割り当て，この値に達した後の割り当ては決めていない)
 
 // SPとPC以外に退避するレジスタの並び
 // r0〜r15はレジスタ番地と同じ位置に，その後ろにRSI・RAXを置く(FLGはどの命令も書き換えず，UBASE・USIZEは領域から戻せるため退避しない)
@@ -24,7 +25,7 @@ enum ProcessState {
     PROCESS_READY,               // 動かせる
     PROCESS_WAITING_CHILD,       // 子の終了待ち(spawnで起動した子の終了を待つ)
     PROCESS_WAITING_INPUT,       // 入力待ち(フォアグラウンドのプロセスが求めた1行がそろうのを待つ)
-    PROCESS_WAITING_FOREGROUND,  // フォアグラウンド待ち(バックグラウンドのプロセスが1行を求め，フォアグラウンドのプロセスになるのを待つ)
+    PROCESS_STOPPED,             // 一時停止中(バックグラウンドのプロセスが1行を求めて止まり，フォアグラウンドのプロセスになるのを待つ)
 };
 
 // プロセスを加える関数の結果
@@ -35,10 +36,11 @@ const int PROCESS_NO_MEMORY = 2;   // 必要な大きさの領域が空きに収
 // プロセステーブルの要素．1つのプロセスを表す
 struct Process {
     enum ProcessState state;                         // 状態
+    int pid;                                         // PID(プロセスを指す番号．読み込みに成功したプロセスに1から順に割り当て，使い回さない)
     int parent;                                      // 親(このプロセスを起動し，終了を待つプロセス)のプロセステーブルでの位置．シェルが起動したプロセスは，どのプロセスも指さない位置
     unsigned int base;                               // 領域の先頭のメモリの番地
     unsigned int size;                               // 領域の大きさ(8の倍数)
-    char name[PROCESS_NAME_SIZE];                    // コマンド名(起動を求める1行の先頭．例外で終わったことを伝える行に使う)
+    char name[PROCESS_NAME_SIZE];                    // コマンド名(起動を求める1行の先頭．psコマンドの表示と，例外で終わったこと・一時停止中になったことを伝える行に使う)
     // プロセスを止めている間の退避用
     unsigned int sp;                                 // SP(領域の中の番地)
     unsigned int pc;                                 // 再開する命令のPC
@@ -46,14 +48,17 @@ struct Process {
     // 動かせない状態の間に完了を待つシステムコールの控え(書き込み先と格納先は，このプロセスの領域の中を指すメモリの番地)
     int *syscall_result;                             // 戻り値の書き込み先
     int *spawn_exit_status;                          // spawnで起動した子の終了状態の書き込み先(子の終了待ちの間だけ使う)
-    char *console_read_buffer;                       // 1行の格納先(入力待ち・フォアグラウンド待ちの間だけ使う)
-    int console_read_size;                           // 1行の格納先の要素数(入力待ち・フォアグラウンド待ちの間だけ使う)
+    int *spawn_exception_cause;                      // spawnで起動した子を終わらせた例外の原因の番号の書き込み先(子の終了待ちの間だけ使う)
+    char *console_read_buffer;                       // 1行の格納先(入力待ち・一時停止中の間だけ使う)
+    int console_read_size;                           // 1行の格納先の要素数(入力待ち・一時停止中の間だけ使う)
 };
 
 // プロセステーブル(親・実行中のプロセスなどをプロセステーブルでの位置で指すため，各要素は動かさない)
 struct Process process_table[PROCESS_MAX];
 // 実行中のプロセス(ユーザーモードで動いているプロセスか，Qosmosが処理しているシステムコールを呼んだプロセス)のプロセステーブルでの位置．シェルが動いている間は，どのプロセスも指さない位置
 int process_current = PROCESS_NONE;
+// 次に割り当てるPID
+static int process_next_pid = 1;
 
 // 先頭のメモリの番地baseから大きさsizeの候補の範囲に，領域を割り振れるかを返す(baseはプロセス用の範囲の中にあること)
 // 戻り値: 1(割り振れる) / 0(割り振れない)
@@ -188,13 +193,45 @@ void process_wake(int process, int result) {
     process_table[process].state = PROCESS_READY;
 }
 
+// プロセステーブルでの位置processのプロセスへ，次のPIDを割り当てる
+void process_assign_pid(int process) {
+    // 次のPIDを割り当て，その次のPIDへ進める
+    process_table[process].pid = process_next_pid;
+    process_next_pid++;
+}
+
+// PIDがpidのプロセスのプロセステーブルでの位置を返す．該当するプロセスが無ければ，どのプロセスも指さない位置を返す
+int process_find_pid(int pid) {
+    // 使っている要素からPIDが一致するものを探す
+    for (int i = 0; i < PROCESS_MAX; i++) {
+        if (process_table[i].state != PROCESS_UNUSED && process_table[i].pid == pid) {
+            return i;
+        }
+    }
+
+    return PROCESS_NONE;
+}
+
+// プロセステーブルでの位置processのプロセスの子の位置を返す．子が無ければ，どのプロセスも指さない位置を返す
+// (親は子が終わるまで子の終了待ちのため，子は同時に1つまで)
+int process_find_child(int process) {
+    // 使っている要素から，親がprocessのものを探す(外した要素にも親の位置が残るため，使っている要素に限る)
+    for (int i = 0; i < PROCESS_MAX; i++) {
+        if (process_table[i].state != PROCESS_UNUSED && process_table[i].parent == process) {
+            return i;
+        }
+    }
+
+    return PROCESS_NONE;
+}
+
 // プロセステーブルでの位置processのプロセスを，プロセステーブルから外す
 void process_destroy(int process) {
     // 要素を空ける(領域はどの要素からも指されなくなるため，空きに戻る)
     process_table[process].state = PROCESS_UNUSED;
 }
 
-// すべてのプロセスをプロセステーブルから外し，実行中のプロセスが無い状態(シェルが動く状態)にする
+// すべてのプロセスをプロセステーブルから外し，実行中のプロセスが無い状態(シェルが動く状態)にして，PIDを1から割り当て直す
 void process_destroy_all(void) {
     // すべての要素を空ける
     // (構造体の配列には初期化子を書けず，電源を入れた直後の値が保証されないため．rebootのときは，それまで動いていたプロセスの要素が残っているため)
@@ -204,6 +241,9 @@ void process_destroy_all(void) {
 
     // シェルが動く状態に戻す
     process_current = PROCESS_NONE;
+
+    // PIDを1から割り当て直す
+    process_next_pid = 1;
 }
 
 // 実行中のプロセスの領域の中の番地addrを，メモリの番地を指すポインタへ変換する．addrからsizeバイトの範囲が領域に収まらなければnullptrを返す

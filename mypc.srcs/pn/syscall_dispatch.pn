@@ -91,7 +91,7 @@ static int syscall_file_write(int a, int b, int c) {
 
 // コンソールから1行を受け取るため，領域の中の番地aからのbバイトの格納先を控え，実行中のプロセスを動かせない状態にする
 // フォアグラウンドのプロセスは入力待ちにする．1行がそろうと，入力待ちのプロセスへ1行を渡す処理が，格納先へヌル終端付きで格納し，格納した文字数を戻り値として書き込む
-// バックグラウンドのプロセスはフォアグラウンド待ちにし，"<コマンド名>: waiting for foreground"の1行を出力する
+// バックグラウンドのプロセスは一時停止中にし，"<コマンド名>: stopped"の1行を出力する
 // 戻り値: 0(動かせない状態にした) / 受け取れない理由のエラー
 static int syscall_console_read(int a, int b) {
     char *buf = process_buffer(a, b);  // 格納先(1行を渡すときには領域の設定が別のプロセスのものへ変わっているため，メモリの番地へ変換して控える)
@@ -102,7 +102,7 @@ static int syscall_console_read(int a, int b) {
     }
 
     // 格納先を要素に控える
-    // フォアグラウンド待ちでも控えるのは，フォアグラウンドのプロセスへ戻したときに，入力待ちへ移すだけで受け取れるようにするため(戻す処理は#387で加える)
+    // 一時停止中にする場合も控えるのは，fgコマンドでフォアグラウンドのプロセスになったときに，入力待ちへ移すだけで受け取れるようにするため
     process_table[process_current].console_read_buffer = buf;
     process_table[process_current].console_read_size = b;
 
@@ -112,10 +112,10 @@ static int syscall_console_read(int a, int b) {
         return 0;
     }
 
-    // バックグラウンドのプロセスであれば，フォアグラウンド待ちにし，コンソールの入力を受け取れずに止まったことを出力する
-    process_table[process_current].state = PROCESS_WAITING_FOREGROUND;
+    // バックグラウンドのプロセスであれば，一時停止中にし，コンソールの入力を受け取れずに止まったことを出力する
+    process_table[process_current].state = PROCESS_STOPPED;
     console_print(process_table[process_current].name);
-    console_print(": waiting for foreground\n");
+    console_print(": stopped\n");
     return 0;
 }
 
@@ -137,28 +137,34 @@ static int syscall_console_write(int a, int b) {
 }
 
 // /binの実行ファイルを，実行中のプロセスの子としてプロセステーブルに加え，実行中のプロセスを子の終了待ちにする
-// 子が終わると，終わったプロセスを外す処理が，親の要素に控えた書き込み先へ子の終了状態を書き込み，0か子を終わらせた例外の原因の番号を戻り値として書き込む
+// 子が終わると，終わったプロセスを外す処理が，子の終わり方を戻り値として書き込み，親の要素に控えた書き込み先へ子の終了状態か例外の原因の番号を書き込む
 // a: 半角空白で区切ったコマンド名と引数の1行の，領域の中の番地
 // b: 子の終了状態の格納先の，領域の中の番地(子が終了のシステムコールで終わった場合だけ書き込む)
+// c: 子を終わらせた例外の原因の番号の格納先の，領域の中の番地(子が例外で終わった場合だけ書き込む)
 // 戻り値: 0(子を加えた) / 子を加えられなかった理由のエラー
-static int syscall_spawn(int a, int b) {
-    char *line = process_string(a);                  // 1行
-    int *exit_status = (int *)process_buffer(b, 4);  // 終了状態の格納先(子が終わるときには領域の設定が子のものへ変わっているため，メモリの番地へ変換して控える)
-    int length = 0;                                  // 1行の文字数
-    int process;                                     // 加えた子のプロセステーブルでの位置
-    int status;                                      // 子を加えた結果(FAT_OKか，加えられなかった理由)
+static int syscall_spawn(int a, int b, int c) {
+    char *line = process_string(a);                      // 1行
+    int *exit_status = (int *)process_buffer(b, 4);      // 終了状態の格納先(子が終わるときには領域の設定が子のものへ変わっているため，メモリの番地へ変換して控える)
+    int *exception_cause = (int *)process_buffer(c, 4);  // 例外の原因の番号の格納先(終了状態の格納先と同じ理由で，メモリの番地へ変換して控える)
+    int length = 0;                                      // 1行の文字数
+    int process;                                         // 加えた子のプロセステーブルでの位置
+    int status;                                          // 子を加えた結果(FAT_OKか，加えられなかった理由)
 
     // 子を加える前に，引数をすべて確かめる
     // 子を加えた後に引数の誤りを返すと，子の処理だけが残るため
 
-    // 1行か格納先を受け取れなければ起動しない
+    // 1行か2つの格納先を受け取れなければ起動しない
     if (
         // 1行が領域の外にある
         line == nullptr
-        // または，格納先が領域の外にある
+        // または，終了状態の格納先が領域の外にある
         || exit_status == nullptr
-        // または，格納先が4の倍数でない(4バイトの値がワードをまたぎ，正しく書き込めないため)
-        || (b & 3) != 0) {
+        // または，終了状態の格納先が4の倍数でない(4バイトの値がワードをまたぎ，正しく書き込めないため)
+        || (b & 3) != 0
+        // または，例外の原因の番号の格納先が領域の外にある
+        || exception_cause == nullptr
+        // または，例外の原因の番号の格納先が4の倍数でない(終了状態の格納先と同じ理由)
+        || (c & 3) != 0) {
         return SYSCALL_ERR_INVALID;
     }
 
@@ -199,8 +205,9 @@ static int syscall_spawn(int a, int b) {
         return syscall_fat_error(status);
     }
 
-    // 子の終了状態の書き込み先を親の要素に控え，親を子の終了待ちにする
+    // 子の終了状態と例外の原因の番号の書き込み先を親の要素に控え，親を子の終了待ちにする
     process_table[process_current].spawn_exit_status = exit_status;
+    process_table[process_current].spawn_exception_cause = exception_cause;
     process_table[process_current].state = PROCESS_WAITING_CHILD;
     return 0;
 }
@@ -263,7 +270,7 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
             return EXEC_REASON_EXIT;
         // 実行ファイルを子として起動する(起動できた場合，戻り値は子が終わったときに書き込まれる)
         case SYS_SPAWN:
-            result = syscall_spawn(a, b);
+            result = syscall_spawn(a, b, c);
             break;
         // どの番号とも一致しなければ，未定義の番号としてエラーを返す
         default:

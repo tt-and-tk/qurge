@@ -29,9 +29,10 @@ enum ExecReason {
 
 // プロセスの終わり方
 struct ExecResult {
-    int exit_status;            // 終了のシステムコールで伝えた終了状態(例外で終わった場合は不定)
-    int exception_cause;        // 終わらせた例外の原因の番号(例外で終わっていなければ，例外なしを表す番号)
-    unsigned int exception_pc;  // 例外を起こした命令のPC(例外で終わった場合だけ意味を持つ)
+    enum Termination termination;  // 終わり方の種類
+    int exit_status;               // 終了のシステムコールで伝えた終了状態(終了のシステムコールで終わった場合だけ意味を持つ)
+    int exception_cause;           // 終わらせた例外の原因の番号(例外で終わった場合だけ意味を持つ)
+    unsigned int exception_pc;     // 例外を起こした命令のPC(例外で終わった場合だけ意味を持つ)
 };
 
 // 実行中のプロセスの退避用の変数(asm文にはコンパイル時に決まる番地しか書けないため，プロセステーブルの要素との間は，固定の番地のこの変数を経て写す)
@@ -327,40 +328,35 @@ static void exec_print_exception(struct ExecResult *result) {
 
 // 終わったプロセスの終わり方を，起動した側へ伝え，プロセスをプロセステーブルから外す(領域は空きに戻る)
 // process: 終わったプロセスのプロセステーブルでの位置
-// reason: 終わったときにカーネルへ戻った理由(終了のシステムコールか例外)
-static void exec_finish(int process, enum ExecReason reason) {
+// result: 終わり方
+static void exec_finish(int process, struct ExecResult *result) {
     int parent = process_table[process].parent;  // 親のプロセステーブルでの位置(シェルが起動したプロセスは，どのプロセスも指さない位置)
-    struct ExecResult result;                    // 終わり方
-
-    // 終わり方をまとめる(例外で終わっていなければ，例外の原因を例外なしを表す番号にする)
-    result.exit_status = exec_exit_status;
-    result.exception_cause = EXCEPTION_NONE;
-    result.exception_pc = exec_exception_pc;
-    if (reason == EXEC_REASON_EXCEPTION) {
-        result.exception_cause = exec_exception_cause;
-    }
 
     // 終わり方を，親があれば親へ，親が無ければシェルへ伝える
     if (parent != PROCESS_NONE) {
-        // 終了のシステムコールで終わっていれば，子の終了状態を親の領域へ書き込む
-        if (result.exception_cause == EXCEPTION_NONE) {
-            *process_table[parent].spawn_exit_status = result.exit_status;
+        // 終わり方の種類に応じて，親の領域の格納先へ書き込む(killで終わった場合は何も書き込まない)
+        if (result->termination == TERMINATION_EXIT) {
+            // 子の終了状態を書き込む
+            *process_table[parent].spawn_exit_status = result->exit_status;
+        } else if (result->termination == TERMINATION_EXCEPTION) {
+            // 例外の原因の番号を書き込む
+            *process_table[parent].spawn_exception_cause = result->exception_cause;
         }
 
-        // 親のspawnの戻り値として，終了のシステムコールで終わっていれば0を，例外で終わっていれば例外の原因の番号を書き込み，親を動かせる状態に戻す
-        process_wake(parent, result.exception_cause);
+        // 親のspawnの戻り値として終わり方の種類を書き込み，親を動かせる状態に戻す
+        process_wake(parent, result->termination);
     } else {
-        // 例外で終わっていれば，"<コマンド名>: <原因のメッセージ> (pc 0x????????)"の1行を出力する
-        if (result.exception_cause != EXCEPTION_NONE) {
+        // 例外で終わっていれば，"<コマンド名>: <原因のメッセージ> (pc 0x????????)"の1行を出力する(killで終わった場合は何も出力しない)
+        if (result->termination == TERMINATION_EXCEPTION) {
             console_print(process_table[process].name);
             console_print(": ");
-            exec_print_exception(&result);
+            exec_print_exception(result);
         }
 
         // シェルが終わりを待つプロセスであれば，シェルへ渡す終わり方を置き，シェルが終わりを待つプロセスが無い状態にして終わったことを伝える
-        // (シェルが&付きで起動したプロセスの終わり方は，受け取る側が無いため捨てる)
+        // (シェルが終わりを待たないプロセスの終わり方は，受け取る側が無いため捨てる)
         if (process == exec_awaited) {
-            exec_awaited_result = result;
+            exec_awaited_result = *result;
             exec_awaited = PROCESS_NONE;
         }
     }
@@ -375,6 +371,7 @@ static void exec_finish(int process, enum ExecReason reason) {
 void exec_schedule(void) {
     int process = exec_select();  // 動かすプロセスのプロセステーブルでの位置
     enum ExecReason reason;       // カーネルへ戻った理由
+    struct ExecResult result;     // 終わったプロセスの終わり方
 
     // 動かせるプロセスが無ければ何もしない
     if (process == PROCESS_NONE) {
@@ -406,10 +403,50 @@ void exec_schedule(void) {
     // シェルが動く状態に戻す
     process_current = PROCESS_NONE;
 
-    // 終わっていれば，終わり方を伝えてプロセステーブルから外す
-    if (reason == EXEC_REASON_EXIT || reason == EXEC_REASON_EXCEPTION) {
-        exec_finish(process, reason);
+    // 終わっていなければ，ここで終える
+    if (reason != EXEC_REASON_EXIT && reason != EXEC_REASON_EXCEPTION) {
+        return;
     }
+
+    // 終わり方をまとめる(終わり方の種類で意味を持たない値も，控えてある値をそのまま入れる)
+    // 終わり方の種類は，カーネルへ戻った理由から選ぶ
+    result.termination =
+        // 例外で戻った: 例外
+        reason == EXEC_REASON_EXCEPTION ? TERMINATION_EXCEPTION
+        // 終了のシステムコールで戻った: 終了のシステムコール
+        : TERMINATION_EXIT;
+    result.exit_status = exec_exit_status;
+    result.exception_cause = exec_exception_cause;
+    result.exception_pc = exec_exception_pc;
+
+    // 終わり方を伝えてプロセステーブルから外す
+    exec_finish(process, &result);
+}
+
+// プロセステーブルでの位置processのプロセスと，その子孫をすべて終わらせ，プロセステーブルから外す(領域は空きに戻る)
+// processに親があれば，親のspawnへkillで終わったことを返し，親を動かせる状態に戻す
+// 実行中のプロセスが無いとき(シェルが組み込みコマンドを実行する間)に呼ぶ
+void exec_kill(int process) {
+    int descendant = process_find_child(process);  // 外す子孫のプロセステーブルでの位置
+    int next;                                      // 次に外す子孫のプロセステーブルでの位置
+    struct ExecResult result;                      // processの終わり方
+
+    // 子から末端まで，子孫を順に外す
+    // 子孫の終わり方は伝えない(伝える先の親も終わらせるため)
+    while (descendant != PROCESS_NONE) {
+        next = process_find_child(descendant);
+        process_destroy(descendant);
+        descendant = next;
+    }
+
+    // 終わり方をまとめる(終わり方の種類で意味を持たない値には，0か例外で終わっていないことを表す番号を入れる)
+    result.termination = TERMINATION_KILL;
+    result.exit_status = 0;
+    result.exception_cause = EXCEPTION_NONE;
+    result.exception_pc = 0;
+
+    // 起動した側へ伝えてプロセステーブルから外す
+    exec_finish(process, &result);
 }
 
 // /binの実行ファイルをプロセスとして読み込み，引数を領域に置いて，動かせるプロセスとしてプロセステーブルに加える(実行中のプロセスがあれば，その子とする)
@@ -438,6 +475,9 @@ int exec_spawn(char *line, int *process) {
 
     // コマンド名と引数を領域の末尾に置き，プロセスへ入るときのSPを決める
     process_table[*process].sp = exec_place_args(*process, line);
+
+    // 読み込みに成功したプロセスへPIDを割り当てる(読み込みに失敗して外したプロセスにはPIDを使わず，PIDが飛ばないようにするため)
+    process_assign_pid(*process);
 
     return FAT_OK;
 }
@@ -495,11 +535,23 @@ static void exec_deliver_input(void) {
     process_wake(process, length);
 }
 
-// シェルが起動したプロセスの終わりを待ち，終わり方をresultへ書き込む．待つ間は，そのプロセスと子孫がフォアグラウンドのプロセスになる
+// シェルが起動したプロセスの終わりを待ち，終わり方をresultへ書き込む．待つ間は，そのプロセスと子孫がフォアグラウンドのプロセスになり，そのうち一時停止中のプロセスは再開する
 // process: 待つプロセスのプロセステーブルでの位置(シェルが起動し，まだ終わっていないこと)
 void exec_wait(int process, struct ExecResult *result) {
     // 引数で受け取ったプロセスを，シェルが終わりを待つプロセスとして記録する
     exec_awaited = process;
+
+    // フォアグラウンドのプロセスになった一時停止中のプロセスを，入力待ちへ移して1行を受け取らせる
+    // (一時停止中のときに格納先を控えてあるため，状態を移すだけで受け取れる．起動したばかりのプロセスを待つ場合は該当しない)
+    for (int i = 0; i < PROCESS_MAX; i++) {
+        if (
+            // 一時停止中である
+            process_table[i].state == PROCESS_STOPPED
+            // かつ，フォアグラウンドのプロセスになった
+            && exec_is_foreground(i)) {
+            process_table[i].state = PROCESS_WAITING_INPUT;
+        }
+    }
 
     // 届いた文字を入力待ちのプロセスへ渡す処理と，動かせるプロセスを1つ選んで動かす処理を交互に行う
     // 終わったプロセスを外す処理が，シェルが終わりを待つプロセスが無い状態に戻したら終える
