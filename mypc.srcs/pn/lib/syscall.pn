@@ -58,7 +58,7 @@ int console_print(char *text) {
 // line: 半角空白で区切ったコマンド名と引数の1行(63文字以内)．先頭のコマンド名と同じ名前の/binの実行ファイルを起動し，区切ったものをargc・argvとして渡す
 //       シェルの組み込みコマンドは起動できず，組み込みコマンドと同じ名前も/binの実行ファイルを指す
 // exit_status: 子の終了状態の格納先(子が終了のシステムコールで終わった場合だけ書き込む)
-// 戻り値: 0(子が終了のシステムコールで終わった) / 子を終わらせた例外の原因の番号(syscall_number.pnのEXCEPTION_*．1以上) / エラー(Qosmosはエラーメッセージを出力しない)
+// 戻り値: 0(子が終了のシステムコールで終わった) / 子を終わらせた原因の番号(例外の番号かkillの番号．syscall_number.pnのEXCEPTION_*・TERMINATED_BY_KILL．1以上) / エラー(Qosmosはエラーメッセージを出力しない)
 int spawn(char *line, int *exit_status) {
     // 番号SYS_SPAWNのシステムコールを呼び出す
     return syscall(SYS_SPAWN, (int)line, (int)exit_status, 0, 0);
