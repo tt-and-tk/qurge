@@ -29,15 +29,18 @@ module tb_divider #(
     // 符号ありでは0方向へ切り捨て，余りの符号は被除数に従う
     function automatic logic [63:0] divide(input logic [31:0] dividend, input logic [31:0] divisor);
         // 0除算はCPUが除算IPへ送らないため扱わない
-        if (divisor == '0)
+        if (divisor == '0) begin
             return 'x;
+        end
         // 符号ありの最小値を-1で割ると商が32ビットに収まらず，シミュレータの演算結果も保証されない．
         // 仕様上結果は不定のため，ここでは桁あふれした商(最小値)と余り0を返す
-        if (IS_SIGNED && dividend == 32'h8000_0000 && divisor == 32'hffff_ffff)
+        if (IS_SIGNED && dividend == 32'h8000_0000 && divisor == 32'hffff_ffff) begin
             return {32'h8000_0000, 32'h0};
+        end
         // 符号ありの除算．SystemVerilogの/と%は0方向へ切り捨て，余りの符号を被除数に合わせる
-        if (IS_SIGNED)
+        if (IS_SIGNED) begin
             return {32'($signed(dividend) / $signed(divisor)), 32'($signed(dividend) % $signed(divisor))};
+        end
         // 符号なしの除算
         return {dividend / divisor, dividend % divisor};
     endfunction
@@ -62,8 +65,9 @@ module tb_divider #(
 
             // 最後の段に届いた有効な結果だけを出力し，それ以外のサイクルは前回の結果を出し続ける
             m_axis_dout_tvalid <= valid_pipe[LATENCY - 2];
-            if (valid_pipe[LATENCY - 2])
+            if (valid_pipe[LATENCY - 2]) begin
                 m_axis_dout_tdata <= result_pipe[LATENCY - 2];
+            end
         end
     end
 

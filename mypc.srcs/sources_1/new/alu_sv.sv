@@ -209,8 +209,9 @@ module alu_sv (
     for (genvar i = 0; i <= REGISTER_MAX_ADDR; i++) begin : g_register_used_bits_check
         // 前提: 初期値が，使わないビットに1を持たない
         // 1を持つと，初期値と毎サイクルの0の代入が食い違い，そのビットが定数にならない
-        if ((REGISTER_INIT[i] & ~used_bits(i)) != '0)
+        if ((REGISTER_INIT[i] & ~used_bits(i)) != '0) begin
             $error("レジスタの初期値が，使わないビットに1を持っています");
+        end
     end
 
     // 外部ピンからの非同期入力の準安定状態を消す2段のシフトレジスタ(添字1が後段)
@@ -1097,17 +1098,33 @@ module alu_sv (
             // 演算系
             P_TYPE: begin
                 unique case (func)
-                    AND:  one_cycle_result = rs1 & rs2;
-                    OR:   one_cycle_result = rs1 | rs2;
-                    XOR:  one_cycle_result = rs1 ^ rs2;
-                    NOT:  one_cycle_result = ~rs1;
-                    NAND: one_cycle_result = ~(rs1 & rs2);
-                    ADD:  one_cycle_result = rs1 + rs2;
-                    SUB:  one_cycle_result = rs1 - rs2;
+                    AND: begin
+                        one_cycle_result = rs1 & rs2;
+                    end
+                    OR: begin
+                        one_cycle_result = rs1 | rs2;
+                    end
+                    XOR: begin
+                        one_cycle_result = rs1 ^ rs2;
+                    end
+                    NOT: begin
+                        one_cycle_result = ~rs1;
+                    end
+                    NAND: begin
+                        one_cycle_result = ~(rs1 & rs2);
+                    end
+                    ADD: begin
+                        one_cycle_result = rs1 + rs2;
+                    end
+                    SUB: begin
+                        one_cycle_result = rs1 - rs2;
+                    end
                     // 掛け算・割り算は結果の確定に複数サイクルかかるため，順序回路側で求める
-                    MUL, DIV, DIVU: ;
+                    MUL, DIV, DIVU: begin
+                    end
                     // 不正なfunc．確認段で例外として検出し，実行段へ渡さないため来ない
-                    default: ;
+                    default: begin
+                    end
                 endcase
             end
 
@@ -1115,30 +1132,43 @@ module alu_sv (
             S_TYPE: begin
                 unique case (func)
                     // 左シフト・論理右シフトは，シフト量が32以上なら空いたビットを埋める0だけが残る
-                    SLL: one_cycle_result = shift_overflow ? '0 : rs1 << shift_amount;
-                    SRL: one_cycle_result = shift_overflow ? '0 : rs1 >> shift_amount;
-                    SLA: one_cycle_result = shift_overflow ? '0 : rs1 <<< shift_amount;
+                    SLL: begin
+                        one_cycle_result = shift_overflow ? '0 : rs1 << shift_amount;
+                    end
+                    SRL: begin
+                        one_cycle_result = shift_overflow ? '0 : rs1 >> shift_amount;
+                    end
+                    SLA: begin
+                        one_cycle_result = shift_overflow ? '0 : rs1 <<< shift_amount;
+                    end
                     // 算術右シフトは，シフト量が32以上なら空いたビットを埋める符号ビットだけが残る．
                     // シフトは$unsignedで囲んで単独で評価させる(囲まないと，条件演算子のもう一方が符号なしのため
                     // 式全体が符号なしとして評価され，>>>が論理シフトになる)
-                    SRA: one_cycle_result = shift_overflow ? {32{rs1[31]}} : $unsigned($signed(rs1) >>> shift_amount);
+                    SRA: begin
+                        one_cycle_result = shift_overflow ? {32{rs1[31]}} : $unsigned($signed(rs1) >>> shift_amount);
+                    end
                     // 不正なfunc．確認段で例外として検出し，実行段へ渡さないため来ない
-                    default: ;
+                    default: begin
+                    end
                 endcase
             end
 
             // 代入系．マスクは未実装のため参照せず，常にrdの全バイトへ書き込む
             A_TYPE: begin
                 unique case (func)
-                    MOV: one_cycle_result = imm[32] ? imm[31:0] : rs1;
+                    MOV: begin
+                        one_cycle_result = imm[32] ? imm[31:0] : rs1;
+                    end
                     // 不正なfunc．確認段で例外として検出し，実行段へ渡さないため来ない
-                    default: ;
+                    default: begin
+                    end
                 endcase
             end
 
             // 残りの命令タイプは，1サイクルで確定する書き込み値を持たない(応答を待つ命令の
             // 読み出し結果は，下の実行段の完了判定で求める)
-            default: ;
+            default: begin
+            end
         endcase
     endfunction
 
@@ -1183,7 +1213,9 @@ module alu_sv (
         if (ex_occupied) begin
             unique case (command.m_type)
                 // 処理を実行しない
-                N_TYPE: ex_completes = 1'b1;
+                N_TYPE: begin
+                    ex_completes = 1'b1;
+                end
 
                 // 演算系
                 P_TYPE: begin
@@ -1206,7 +1238,8 @@ module alu_sv (
                             late_write_value      = div_result_tdata[63:32];
                             remainder_write_valid = (div_state == RESPONSE) && div_result_tvalid && imm_r[32];
                         end
-                        default: ;
+                        default: begin
+                        end
                     endcase
                 end
 
@@ -1217,13 +1250,17 @@ module alu_sv (
                 end
 
                 // 分岐系は，比較結果を反映した番地へ進む
-                F_TYPE: ex_completes = 1'b1;
+                F_TYPE: begin
+                    ex_completes = 1'b1;
+                end
 
                 // ジャンプ系
                 J_TYPE: begin
                     unique case (func_r)
                         // ジャンプは，指定された飛び先へ進む
-                        JMP:  ex_completes = 1'b1;
+                        JMP: begin
+                            ex_completes = 1'b1;
+                        end
                         // 関数呼び出しは，戻り先をスタックへ書き込み終えたら，スタックポインタを下げて飛び先へ進む
                         CALL: begin
                             // 戻り先の書き込みが終わったら完了する
@@ -1238,12 +1275,19 @@ module alu_sv (
                             late_write_value = register_t'(ram_write_requested_address);
                         end
                         // 関数リターンは，戻り先をスタックから読み出し終えたら戻り先へ進む
-                        RET:  ex_completes = (ram_read_state == EXECUTE) && ram_read.ready;
+                        RET: begin
+                            ex_completes = (ram_read_state == EXECUTE) && ram_read.ready;
+                        end
                         // システムコールは，システムコールハンドラへ進む
-                        SYSCALL: ex_completes = 1'b1;
+                        SYSCALL: begin
+                            ex_completes = 1'b1;
+                        end
                         // カーネルモードからの復帰は，カーネルモードからの戻り先へ進む
-                        SYSRET:  ex_completes = 1'b1;
-                        default: ;
+                        SYSRET: begin
+                            ex_completes = 1'b1;
+                        end
+                        default: begin
+                        end
                     endcase
                 end
 
@@ -1257,12 +1301,16 @@ module alu_sv (
                             late_write_value = ram_read.data;
                         end
                         // メモリ書き込みは，書き込みが完了したら次の命令へ進む
-                        WM, WMR: ex_completes = (ram_write_state == EXECUTE) && ram_write.ready;
-                        default: ;
+                        WM, WMR: begin
+                            ex_completes = (ram_write_state == EXECUTE) && ram_write.ready;
+                        end
+                        default: begin
+                        end
                     endcase
                 end
 
-                default: ;
+                default: begin
+                end
             endcase
         end
     end
@@ -1975,13 +2023,15 @@ module alu_sv (
                 // 関数タイプごとに実行
                 unique case (command.m_type)
                     // 処理を実行しない(N系)．不正な値が入っても全て無視する
-                    N_TYPE: ;
+                    N_TYPE: begin
+                    end
 
                     // 演算系(P系)
                     P_TYPE: begin
                         unique case (func_r)
                             // 1サイクルで完了する演算は，共通の処理で結果を書き込むだけで，ここで行うことはない
-                            AND, OR, XOR, NOT, NAND, ADD, SUB: ;
+                            AND, OR, XOR, NOT, NAND, ADD, SUB: begin
+                            end
 
                             // 掛け算．結果が確定するまで1サイクル待ってから完了する
                             MUL: begin
@@ -1993,10 +2043,14 @@ module alu_sv (
                                     end
 
                                     // 確定した乗算結果を書き込んで完了する
-                                    RESPONSE: mul_state <= IDLE;
+                                    RESPONSE: begin
+                                        mul_state <= IDLE;
+                                    end
 
                                     // その他
-                                    default: is_halted <= 1'b1;
+                                    default: begin
+                                        is_halted <= 1'b1;
+                                    end
                                 endcase
                             end
 
@@ -2048,7 +2102,9 @@ module alu_sv (
                                             div_state <= IDLE;
                                         end
                                     end
-                                    default: is_halted <= 1'b1;
+                                    default: begin
+                                        is_halted <= 1'b1;
+                                    end
                                 endcase
                             end
                             default: begin
@@ -2061,7 +2117,8 @@ module alu_sv (
                     S_TYPE: begin
                         unique case (func_r)
                             // 共通の処理でシフト結果を書き込むだけで，ここで行うことはない
-                            SLL, SRL, SLA, SRA: ;
+                            SLL, SRL, SLA, SRA: begin
+                            end
                             default: begin
                                 is_halted <= 1'b1;
                             end
@@ -2080,7 +2137,8 @@ module alu_sv (
                     F_TYPE: begin
                         unique case (func_r)
                             // 共通の処理で比較結果を反映した番地へ進むだけで，ここで行うことはない
-                            EQ, NE, LT, GT, ELT, EGT, LTU, GTU, ELTU, EGTU: ;
+                            EQ, NE, LT, GT, ELT, EGT, LTU, GTU, ELTU, EGTU: begin
+                            end
                             // 定義されていない比較方法は実行できない
                             default: begin
                                 is_halted <= 1'b1;
@@ -2093,13 +2151,16 @@ module alu_sv (
                         // 命令ごとに処理実行
                         unique case (func_r)
                             // ジャンプ．共通の処理で飛び先へ進むだけで，ここで行うことはない
-                            JMP: ;
+                            JMP: begin
+                            end
 
                             // 関数呼び出し
                             CALL: begin
                                 unique case (ram_write_state)
                                     // 戻り先(呼び出しの次の番地)を，スタックポインタの1ワード下へ書き込む
-                                    IDLE: request_ram_write(4'hf, sequential_pc);
+                                    IDLE: begin
+                                        request_ram_write(4'hf, sequential_pc);
+                                    end
 
                                     // 書き込みが完了したら書き込みを終える(スタックポインタの更新と飛び先へ進むのは共通の処理で行う)
                                     EXECUTE: begin
@@ -2110,7 +2171,9 @@ module alu_sv (
                                     end
 
                                     // その他
-                                    default: is_halted <= 1'b1;
+                                    default: begin
+                                        is_halted <= 1'b1;
+                                    end
                                 endcase
                             end
 
@@ -2118,7 +2181,9 @@ module alu_sv (
                             RET: begin
                                 unique case (ram_read_state)
                                     // スタックポインタが指す番地から戻り先を読み出す
-                                    IDLE: request_ram_read(4'hf);
+                                    IDLE: begin
+                                        request_ram_read(4'hf);
+                                    end
 
                                     // 読み出しが完了したら，下ろした戻り先の分スタックポインタを上げる(戻り先へは共通の処理で進む)
                                     EXECUTE: begin
@@ -2130,7 +2195,9 @@ module alu_sv (
                                     end
 
                                     // その他
-                                    default: is_halted <= 1'b1;
+                                    default: begin
+                                        is_halted <= 1'b1;
+                                    end
                                 endcase
                             end
 
@@ -2140,10 +2207,14 @@ module alu_sv (
                             // システムコールは他の命令と同時実行しない．常に1本目で実行し，そのとき2本目には命令が入らない．
                             // システムコールより前の別の2命令を同時実行していた場合は，その2本目の命令の結果も，システムコールが完了するこのサイクルにレジスタへ書き込まれる．
                             // 書き込み先がこのレジスタと同じ場合に戻り先を残すため，戻り先の代入は，2本目の命令の結果の代入より後に置いている
-                            SYSCALL: enter_kernel_mode(sequential_pc);
+                            SYSCALL: begin
+                                enter_kernel_mode(sequential_pc);
+                            end
 
                             // カーネルモードからの復帰．ユーザーモードへ切り替える(戻り先へ進むのは共通の処理で行う)
-                            SYSRET: kernel_mode <= 1'b0;
+                            SYSRET: begin
+                                kernel_mode <= 1'b0;
+                            end
 
                             // それ以外はオミット
                             default: begin
@@ -2159,7 +2230,9 @@ module alu_sv (
                             RM, RMR: begin
                                 unique case (ram_read_state)
                                     // 待機
-                                    IDLE: request_ram_read(mask_r);
+                                    IDLE: begin
+                                        request_ram_read(mask_r);
+                                    end
 
                                     // メモリ読み込み実行
                                     EXECUTE: begin
@@ -2183,7 +2256,9 @@ module alu_sv (
                             WM, WMR: begin
                                 unique case(ram_write_state)
                                     // 待機
-                                    IDLE: request_ram_write(mask_r, rs2_val);
+                                    IDLE: begin
+                                        request_ram_write(mask_r, rs2_val);
+                                    end
 
                                     // メモリ書き込み実行
                                     EXECUTE: begin
