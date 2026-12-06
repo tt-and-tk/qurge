@@ -334,10 +334,12 @@ static void exec_finish(int process, struct ExecResult *result) {
 
     // 終わり方を，親があれば親へ，親が無ければシェルへ伝える
     if (parent != PROCESS_NONE) {
-        // 終了のシステムコールで終わっていれば子の終了状態を，例外で終わっていれば例外の原因の番号を，親の領域へ書き込む
+        // 終わり方の種類に応じて，親の領域の格納先へ書き込む(killで終わった場合は何も書き込まない)
         if (result->termination == TERMINATION_EXIT) {
+            // 子の終了状態を書き込む
             *process_table[parent].spawn_exit_status = result->exit_status;
         } else if (result->termination == TERMINATION_EXCEPTION) {
+            // 例外の原因の番号を書き込む
             *process_table[parent].spawn_exception_cause = result->exception_cause;
         }
 
@@ -406,11 +408,13 @@ void exec_schedule(void) {
         return;
     }
 
-    // 終わり方をまとめる(使わない値も，控えてある値をそのまま入れる)
-    result.termination = TERMINATION_EXIT;
-    if (reason == EXEC_REASON_EXCEPTION) {
-        result.termination = TERMINATION_EXCEPTION;
-    }
+    // 終わり方をまとめる(終わり方の種類で意味を持たない値も，控えてある値をそのまま入れる)
+    // 終わり方の種類は，カーネルへ戻った理由から選ぶ
+    result.termination =
+        // 例外で戻った: 例外
+        reason == EXEC_REASON_EXCEPTION ? TERMINATION_EXCEPTION
+        // 終了のシステムコールで戻った: 終了のシステムコール
+        : TERMINATION_EXIT;
     result.exit_status = exec_exit_status;
     result.exception_cause = exec_exception_cause;
     result.exception_pc = exec_exception_pc;
@@ -435,11 +439,13 @@ void exec_kill(int process) {
         descendant = next;
     }
 
-    // killで終わったことを終わり方とし，起動した側へ伝えてプロセステーブルから外す(終了状態と例外の値は意味を持たない)
+    // 終わり方をまとめる(終わり方の種類で意味を持たない値には，0か例外で終わっていないことを表す番号を入れる)
     result.termination = TERMINATION_KILL;
     result.exit_status = 0;
     result.exception_cause = EXCEPTION_NONE;
     result.exception_pc = 0;
+
+    // 起動した側へ伝えてプロセステーブルから外す
     exec_finish(process, &result);
 }
 

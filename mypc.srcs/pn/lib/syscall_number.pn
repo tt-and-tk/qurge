@@ -42,8 +42,8 @@ const int TERMINATION_EXIT = 0;       // 終了のシステムコールで終わ
 const int TERMINATION_EXCEPTION = 1;  // 例外で終わった
 const int TERMINATION_KILL = 2;       // シェルのkillコマンドで終わらせた
 
-// 子を起動する機能が書き込む，子を終わらせた例外の原因の番号(EXCEPTION_NONE以外は，CPUが例外ハンドラへ飛ぶときにECAUSEへ書き込む値)
-const int EXCEPTION_NONE = 0;         // 例外で終わっていないことを表す
+// 例外の原因の番号(EXCEPTION_NONE以外は，CPUが例外ハンドラへ飛ぶときにECAUSEへ書き込む値．子を起動する機能は，子が例外で終わったときに格納先へ書き込む)
+const int EXCEPTION_NONE = 0;         // 例外で終わっていないことを表す(子を起動する機能は書き込まない)
 const int EXCEPTION_FETCH = 1;        // 命令を取り出す番地が範囲外である
 const int EXCEPTION_ILLEGAL = 2;      // 不正な命令である
 const int EXCEPTION_PRIVILEGED = 3;   // カーネルモードでだけ許される操作を，ユーザーモードで行おうとした
