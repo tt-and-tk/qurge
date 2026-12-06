@@ -1,6 +1,7 @@
 // プロセスを，領域の中でユーザーモードとして動かす処理．次のものを置く
 // - 実行ファイルを起動する処理(実行中のプロセスがあれば，その子として起動する)と，シェルが起動したプロセスの終わりを待つ処理
 // - 動かせるプロセスを順に選んで動かす処理
+// - フォアグラウンドのプロセス(シェルが終わりを待つプロセスと，その子孫)かを判定する処理と，入力待ちのプロセスへコンソールの1行を渡す処理
 // - 終わったプロセスの終わり方を起動した側へ伝える処理(シェルが起動したプロセスを終わらせた例外の出力を含む)
 // - CPUがカーネルモードへ移って飛ぶ先の関数(以下，ハンドラ)．システムコールハンドラ・割り込みハンドラ・例外ハンドラの3つ
 // - ハンドラの番地と割り込み周期をCPUへ設定し，すべてのプロセスを終わらせる処理
@@ -27,7 +28,7 @@ static const unsigned int EXEC_INTERRUPT_PERIOD = 1000000;
 enum ExecReason {
     EXEC_REASON_INTERRUPT,     // タイマー割り込みで止められた
     EXEC_REASON_SYSCALL_DONE,  // システムコールの処理を終えた(同じプロセスを続けられる)
-    EXEC_REASON_WAIT_CHILD,    // spawnで子を起動し，子の終了を待つ
+    EXEC_REASON_BLOCKED,       // システムコールの処理がプロセスを動かせない状態にした
     EXEC_REASON_EXIT,          // 終了のシステムコールで終わった
     EXEC_REASON_EXCEPTION,     // 例外で終わった
 };
@@ -49,9 +50,9 @@ static int exec_exit_status;            // プロセスが終了のシステム�
 static int exec_exception_cause;        // プロセスを終わらせた例外の原因の番号(例外で終わった場合だけ意味を持つ)
 static unsigned int exec_exception_pc;  // プロセスを終わらせた例外を起こした命令のPC(例外で終わった場合だけ意味を持つ)
 
-static int exec_last_selected = PROCESS_NONE;     // 最後に選んだプロセスのプロセステーブルでの位置(次に動かすプロセスを，この次の要素から探す)
-static int exec_foreground = PROCESS_NONE;        // フォアグラウンドのプロセス(シェルが終わりを待つプロセス)のプロセステーブルでの位置．シェルが入力を待つ間は，どのプロセスも指さない位置
-static struct ExecResult exec_foreground_result;  // フォアグラウンドのプロセスが終わったときの終わり方(シェルが受け取るまで置く)
+static int exec_last_selected = PROCESS_NONE;  // 最後に選んだプロセスのプロセステーブルでの位置(次に動かすプロセスを，この次の要素から探す)
+static int exec_awaited = PROCESS_NONE;        // シェルが終わりを待つプロセスのプロセステーブルでの位置．シェルが入力を待つ間は，どのプロセスも指さない位置
+static struct ExecResult exec_awaited_result;  // シェルが終わりを待つプロセスが終わったときの終わり方(シェルが受け取るまで置く)
 
 // プロセスへ渡すコマンド名と引数(lineを半角空白で区切ったもの)をプロセスの領域の末尾に置き，プロセスへ入るときのSP(領域の中の番地)を返す
 // process: 引数を置くプロセスのプロセステーブルでの位置
@@ -270,10 +271,10 @@ void exec_init(void) {
     // 割り込み周期を書き込み，タイマー割り込みを有効にする(この後は止めない)
     TINTERVAL = EXEC_INTERRUPT_PERIOD;
 
-    // すべてのプロセスをプロセステーブルから外し，フォアグラウンドのプロセスも，最後に選んだプロセスも無い状態にする
+    // すべてのプロセスをプロセステーブルから外し，シェルが終わりを待つプロセスも，最後に選んだプロセスも無い状態にする
     // (rebootのときは，それまで動いていたプロセスと，それを指す値が残っているため)
     process_destroy_all();
-    exec_foreground = PROCESS_NONE;
+    exec_awaited = PROCESS_NONE;
     exec_last_selected = PROCESS_NONE;
 }
 
@@ -347,16 +348,13 @@ static void exec_finish(int process, enum ExecReason reason) {
 
     // 終わり方を，親があれば親へ，親が無ければシェルへ伝える
     if (parent != PROCESS_NONE) {
-        // 親のspawnの戻り値として，終了のシステムコールで終わっていれば0を，例外で終わっていれば例外の原因の番号を，親の領域へ書き込む
-        *process_table[parent].spawn_result = result.exception_cause;
-
         // 終了のシステムコールで終わっていれば，子の終了状態を親の領域へ書き込む
         if (result.exception_cause == EXCEPTION_NONE) {
             *process_table[parent].spawn_exit_status = result.exit_status;
         }
 
-        // 親を動かせる状態に戻す
-        process_table[parent].state = PROCESS_READY;
+        // 親のspawnの戻り値として，終了のシステムコールで終わっていれば0を，例外で終わっていれば例外の原因の番号を書き込み，親を動かせる状態に戻す
+        process_wake(parent, result.exception_cause);
     } else {
         // 例外で終わっていれば，"<コマンド名>: <原因のメッセージ> (pc 0x????????)"の1行を出力する
         if (result.exception_cause != EXCEPTION_NONE) {
@@ -365,11 +363,11 @@ static void exec_finish(int process, enum ExecReason reason) {
             exec_print_exception(&result);
         }
 
-        // フォアグラウンドのプロセスであれば，シェルへ渡す終わり方を置き，フォアグラウンドのプロセスが無い状態にして終わったことを伝える
-        // (バックグラウンドのプロセスの終わり方は，受け取る側が無いため捨てる)
-        if (process == exec_foreground) {
-            exec_foreground_result = result;
-            exec_foreground = PROCESS_NONE;
+        // シェルが終わりを待つプロセスであれば，シェルへ渡す終わり方を置き，シェルが終わりを待つプロセスが無い状態にして終わったことを伝える
+        // (シェルが&付きで起動したプロセスの終わり方は，受け取る側が無いため捨てる)
+        if (process == exec_awaited) {
+            exec_awaited_result = result;
+            exec_awaited = PROCESS_NONE;
         }
     }
 
@@ -450,18 +448,69 @@ int exec_spawn(char *line, int *process) {
     return FAT_OK;
 }
 
-// シェルが起動したプロセスをフォアグラウンドのプロセスとし，終わるまで動かせるプロセスを順に動かして，終わり方をresultへ書き込む
+// プロセステーブルでの位置processのプロセスが，フォアグラウンドのプロセス(シェルが終わりを待つプロセスか，その子孫)かを返す
+// 戻り値: 1(フォアグラウンドのプロセス) / 0(バックグラウンドのプロセス)
+int exec_is_foreground(int process) {
+    // 親を順にたどり，シェルが終わりを待つプロセスに行き着けばフォアグラウンドのプロセスとする
+    // (親は子が終わるまで子の終了待ちのまま要素に残るため，たどる途中の要素は外れていない)
+    while (process != PROCESS_NONE) {
+        if (process == exec_awaited) {
+            return 1;
+        }
+        process = process_table[process].parent;
+    }
+
+    return 0;
+}
+
+// 入力待ちのプロセスがあれば，コンソールに届いている文字を受け取らせる．1行がそろえば，格納した文字数を戻り値として書き込み，動かせる状態に戻す
+// 入力待ちのプロセスは同時に1つまでである(入力待ちになるのはフォアグラウンドのプロセスだけで，フォアグラウンドのプロセスのうち子の終了待ちでないのは，親子の列の末端の1つだけのため)
+static void exec_deliver_input(void) {
+    int process = PROCESS_NONE;  // 入力待ちのプロセスのプロセステーブルでの位置
+    char *buf;                   // 1行の格納先
+    int length = 0;              // 格納した文字数
+
+    // 入力待ちのプロセスを探し，無ければ何もしない
+    for (int i = 0; i < PROCESS_MAX; i++) {
+        if (process_table[i].state == PROCESS_WAITING_INPUT) {
+            process = i;
+            break;
+        }
+    }
+
+    if (process == PROCESS_NONE) {
+        return;
+    }
+
+    // 届いている文字を，エコーと1行の編集をしながら受け取り，1行がそろっていなければ入力待ちのままにする
+    // 受け取る途中で新たな端末がtelnetで接続すれば，受け取り途中の行は捨てられ，次の呼び出しから受け取り直す(新たに接続した相手へQosmosの名前を出すのはシェルだけのため，ここでは何も出力しない)
+    buf = process_table[process].console_read_buffer;
+    if (console_poll_line(buf, process_table[process].console_read_size) != CONSOLE_LINE_DONE) {
+        return;
+    }
+
+    // ヌル終端までの文字数を数える
+    while (buf[length] != '\0') {
+        length++;
+    }
+
+    // 格納した文字数を戻り値として書き込み，動かせる状態に戻す
+    process_wake(process, length);
+}
+
+// シェルが起動したプロセスの終わりを待ち，終わり方をresultへ書き込む．待つ間は，そのプロセスと子孫がフォアグラウンドのプロセスになる
 // process: 待つプロセスのプロセステーブルでの位置(シェルが起動し，まだ終わっていないこと)
 void exec_wait(int process, struct ExecResult *result) {
-    // フォアグラウンドのプロセスにする
-    exec_foreground = process;
+    // シェルが終わりを待つプロセスにする
+    exec_awaited = process;
 
-    // 終わったプロセスを外す処理が，フォアグラウンドのプロセスが無い状態に戻すまで，動かせるプロセスを動かす
+    // 終わったプロセスを外す処理が，シェルが終わりを待つプロセスが無い状態に戻すまで，入力待ちのプロセスへ届いた文字を渡す処理と，動かせるプロセスを1つ選んで動かす処理を交互に行う
     // (プロセステーブルの要素の状態では判定しない．外した要素を，ほかのプロセスが起動した子が使いうるため)
-    while (exec_foreground != PROCESS_NONE) {
+    while (exec_awaited != PROCESS_NONE) {
+        exec_deliver_input();
         exec_schedule();
     }
 
     // 終わったプロセスを外す処理が置いた終わり方を受け取る
-    *result = exec_foreground_result;
+    *result = exec_awaited_result;
 }

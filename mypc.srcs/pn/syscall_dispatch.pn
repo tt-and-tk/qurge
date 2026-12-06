@@ -1,6 +1,6 @@
 // システムコールの処理．プロセスから番号と引数を受け取り，番号に対応するQosmosの機能(各システムコールの処理)へ振り分ける
 // プロセスが渡す番地は領域の中の番地であるため，領域に収まるかを確かめてからメモリの番地へ変換して使う
-// 子を起動する機能は，exec.pnの関数で子をプロセステーブルに加える．exec.pnもこのファイルを取り込むが，#pragma onceにより一方の取り込みは読み飛ばされる(Pynesisは宣言の順序によらず参照できるため，どちらが先でもよい)
+// 子を起動する機能と1行を受け取る機能は，exec.pnの関数を使う．exec.pnもこのファイルを取り込むが，#pragma onceにより一方の取り込みは読み飛ばされる(Pynesisは宣言の順序によらず参照できるため，どちらが先でもよい)
 #pragma once
 #include "args.pn"
 #include "console.pn"
@@ -89,28 +89,33 @@ static int syscall_file_write(int a, int b, int c) {
     return 0;
 }
 
-// コンソールから1行を受け取り，領域の中の番地aからのbバイトの格納先へヌル終端付きで格納し，格納した文字数を返す
+// コンソールから1行を受け取るため，領域の中の番地aからのbバイトの格納先を控え，実行中のプロセスを動かせない状態にする
+// フォアグラウンドのプロセスは入力待ちにする．1行がそろうと，入力待ちのプロセスへ1行を渡す処理が，格納先へヌル終端付きで格納し，格納した文字数を戻り値として書き込む
+// バックグラウンドのプロセスはフォアグラウンド待ちにし，"<コマンド名>: waiting for foreground"の1行を出力する
+// 戻り値: 0(動かせない状態にした) / 受け取れない理由のエラー
 static int syscall_console_read(int a, int b) {
-    char *buf = process_buffer(a, b);  // 格納先
-    int length = 0;                    // 格納した文字数
+    char *buf = process_buffer(a, b);  // 格納先(1行を渡すときには領域の設定が別のプロセスのものへ変わっているため，メモリの番地へ変換して控える)
 
     // 格納先が領域の外にあるか，ヌル終端の1バイトも格納できなければ受け取れない
     if (buf == nullptr || b < 1) {
         return SYSCALL_ERR_INVALID;
     }
-    // コンソールから，エコーと1行の編集をしながら受け取る
-    // 受け取る途中で新たな端末がtelnetで接続すれば，受け取り途中の行を捨てて受け取り直す(新たに接続した相手へQosmosの名前を出すのはシェルだけのため，ここでは何も出力しない)
-    while (console_read_line(buf, b) == CONSOLE_LINE_NEW_CONNECTION) {
+
+    // 格納先を要素に控える(フォアグラウンド待ちでも控えるのは，フォアグラウンドのプロセスになったときに入力待ちへ移すだけで受け取れるようにするため．移す処理は#387で加える)
+    process_table[process_current].console_read_buffer = buf;
+    process_table[process_current].console_read_size = b;
+
+    // フォアグラウンドのプロセスであれば，入力待ちにする
+    if (exec_is_foreground(process_current)) {
+        process_table[process_current].state = PROCESS_WAITING_INPUT;
+        return 0;
     }
-    // 行を確定したときの改行のエコーをtelnetで接続した端末へ送る(送れなければ，この中で接続が閉じる)
-    // TCPの出力バッファの中身は，プロセスが動く間は送られない
-    // ここで送らないと，プロセスが受け取った後に長く計算する間，相手の端末のカーソルが入力した行の末尾に残る
-    console_tcp_flush();
-    // ヌル終端までの文字数を数える
-    while (buf[length] != '\0') {
-        length++;
-    }
-    return length;
+
+    // バックグラウンドのプロセスであれば，フォアグラウンド待ちにし，コンソールの入力を受け取れずに止まったことを出力する
+    process_table[process_current].state = PROCESS_WAITING_FOREGROUND;
+    console_print(process_table[process_current].name);
+    console_print(": waiting for foreground\n");
+    return 0;
 }
 
 // 領域の中の番地aからのbバイトをコンソールへ出力し，0を返す
@@ -130,13 +135,12 @@ static int syscall_console_write(int a, int b) {
     return 0;
 }
 
-// /binの実行ファイルを，実行中のプロセスの子としてプロセステーブルに加え，実行中のプロセスを子の終了を待つ状態にする
-// 子が終わると，終わったプロセスを外す処理が，親の要素に控えた書き込み先へspawnの戻り値と子の終了状態を書き込み，親を動かせる状態に戻す
+// /binの実行ファイルを，実行中のプロセスの子としてプロセステーブルに加え，実行中のプロセスを子の終了待ちにする
+// 子が終わると，終わったプロセスを外す処理が，親の要素に控えた書き込み先へ子の終了状態を書き込み，0か子を終わらせた例外の原因の番号を戻り値として書き込む
 // a: 半角空白で区切ったコマンド名と引数の1行の，領域の中の番地
 // b: 子の終了状態の格納先の，領域の中の番地(子が終了のシステムコールで終わった場合だけ書き込む)
-// result_slot: spawnの戻り値の置き場のメモリの番地(子が終わったときに，0か子を終わらせた例外の原因の番号を書き込む)
 // 戻り値: 0(子を加えた) / 子を加えられなかった理由のエラー
-static int syscall_spawn(int a, int b, int *result_slot) {
+static int syscall_spawn(int a, int b) {
     char *line = process_string(a);                  // 1行
     int *exit_status = (int *)process_buffer(b, 4);  // 終了状態の格納先(子が終わるときには領域の設定が子のものへ変わっているため，メモリの番地へ変換して控える)
     int length = 0;                                  // 1行の文字数
@@ -194,8 +198,7 @@ static int syscall_spawn(int a, int b, int *result_slot) {
         return syscall_fat_error(status);
     }
 
-    // 子の終わり方の書き込み先を親の要素に控え，親を子の終了を待つ状態にする
-    process_table[process_current].spawn_result = result_slot;
+    // 子の終了状態の書き込み先を親の要素に控え，親を子の終了待ちにする
     process_table[process_current].spawn_exit_status = exit_status;
     process_table[process_current].state = PROCESS_WAITING_CHILD;
     return 0;
@@ -204,7 +207,7 @@ static int syscall_spawn(int a, int b, int *result_slot) {
 // プロセスが求めたシステムコールを実行し，プロセスからカーネルへ戻った理由を返す
 // user_sp: プロセスがシステムコールの命令を実行した時点のSP(領域の中の番地)
 // exit_status: 終了状態の書き込み先(プロセスが終了を求めた場合だけ書き込む)
-// 戻り値: EXEC_REASON_EXIT(プロセスが終了を求めた) / EXEC_REASON_WAIT_CHILD(プロセスが子を起動した) / EXEC_REASON_SYSCALL_DONE(それ以外)
+// 戻り値: EXEC_REASON_EXIT(プロセスが終了を求めた) / EXEC_REASON_BLOCKED(機能がプロセスを動かせない状態にした) / EXEC_REASON_SYSCALL_DONE(それ以外)
 enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
     int *args = (int *)process_buffer(user_sp, SYSCALL_ARGS_SIZE);  // SPから並べた値
     int a;                                                          // 1つ目の引数
@@ -220,6 +223,9 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
         || (user_sp & 3) != 0) {
         return EXEC_REASON_SYSCALL_DONE;
     }
+
+    // 戻り値の置き場のメモリの番地を要素に控える(機能がプロセスを動かせない状態にした場合に，動かせる状態へ戻す処理が戻り値を書き込むため)
+    process_table[process_current].syscall_result = &args[SYSCALL_ARG_RESULT];
 
     // 引数を取り出す
     a = args[SYSCALL_ARG_A];
@@ -241,7 +247,7 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
         case SYS_FILE_WRITE:
             result = syscall_file_write(a, b, c);
             break;
-        // コンソールから1行を受け取る
+        // コンソールから1行を受け取る(受け取れる場合，戻り値は1行がそろったときに書き込まれる)
         case SYS_CONSOLE_READ:
             result = syscall_console_read(a, b);
             break;
@@ -255,18 +261,17 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
             return EXEC_REASON_EXIT;
         // 実行ファイルを子として起動する(起動できた場合，戻り値は子が終わったときに書き込まれる)
         case SYS_SPAWN:
-            result = syscall_spawn(a, b, &args[SYSCALL_ARG_RESULT]);
-
-            // 起動できていれば，子の終了を待つ
-            if (result == 0) {
-                return EXEC_REASON_WAIT_CHILD;
-            }
-
+            result = syscall_spawn(a, b);
             break;
         // どの番号とも一致しなければ，未定義の番号としてエラーを返す
         default:
             result = SYSCALL_ERR_UNKNOWN;
             break;
+    }
+
+    // 機能がプロセスを動かせない状態にしていれば，戻り値は動かせる状態へ戻すときに書き込まれるため，書き込まずに戻る
+    if (process_table[process_current].state != PROCESS_READY) {
+        return EXEC_REASON_BLOCKED;
     }
 
     // 戻り値を置き場へ書き込む
