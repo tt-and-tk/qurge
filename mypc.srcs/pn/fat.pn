@@ -143,8 +143,7 @@ const int FAT_NAME_SIZE = FAT_BASE_SIZE + FAT_EXT_SIZE;          // 短い名前
 const int FAT_NAME_TEXT_SIZE = FAT_BASE_SIZE + FAT_EXT_SIZE + 2;  // 表示用の名前に要る配列の要素数(ドットとヌル終端を含む)
 
 // 絶対パスの大きさ
-const int FAT_PATH_SIZE = 256;                       // 絶対パスを収める配列の要素数(ヌル終端を含む)
-static const int FAT_MAX_DEPTH = FAT_PATH_SIZE / 2;  // 絶対パスに収まるディレクトリの深さの上限(1段ごとに区切りと1文字以上の名前を足すため，収まる段数はこれ未満になる)
+const int FAT_PATH_SIZE = 256;  // 絶対パスを収める配列の要素数(ヌル終端を含む)
 
 // 短い名前のエントリ(ファイル・ディレクトリ1つを表すエントリ)1件分の内容
 struct FatEntry {
@@ -1576,12 +1575,9 @@ int fat_get_path(unsigned int dir_cluster, char *text) {
     // 組み立て中のパスを，textの末尾に置いたヌル終端だけから始める
     text[start] = '\0';
     // ルートディレクトリに着くまで，1段ずつ親ディレクトリへ上がりながら，各段の名前を区切りの'/'と共にパスの前へ足す
-    // 段数に上限を設けるのは，`..`のエントリが循環する壊れたカードを，パスの長さではなく記録の破損として伝えるため
+    // (`..`のエントリが循環する壊れたカードでも，1段ごとに2文字以上を足すため，パスが収まらなくなった時点で終わる)
     current = dir_cluster;
-    for (int depth = 0; current != fat_root_cluster; depth++) {
-        if (depth == FAT_MAX_DEPTH) {
-            return FAT_ERR_BROKEN;
-        }
+    while (current != fat_root_cluster) {
         // 親ディレクトリを求める
         status = fat_find_parent(current, &parent);
         if (status != FAT_OK) {
