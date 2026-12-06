@@ -30,20 +30,18 @@ if not errorlevel 1 set "own_window=1"
 rem 出力先のディレクトリが無ければ作る
 if not exist "%out_dir%" mkdir "%out_dir%"
 
-rem 以降の処理は，リポジトリ直下を仮想ドライブに割り当てて行う(Tclのスクリプトは，リポジトリ直下からの相対パスでファイルを扱う)
-
-rem 配置配線を終えた設計から，ハードウェアの情報(PSの設定を含むXSAファイル)を書き出す
+rem リポジトリ直下を仮想ドライブに割り当て，配置配線を終えた設計から，ハードウェアの情報(PSの設定を含むXSAファイル)を書き出す
+rem Tclのスクリプトは，リポジトリ直下からの相対パスでファイルを扱う
 call "%boot_dir%run_on_virtual_drive.bat" "%root_dir%" "vivado -mode batch -nojournal -nolog -source mypc.srcs\boot\export_xsa.tcl"
 if errorlevel 1 goto finish
 
-rem 書き出したハードウェアの情報からFSBLを生成し，ビルドする
+rem リポジトリ直下を仮想ドライブに割り当て，書き出したハードウェアの情報からFSBLを生成し，ビルドする
 call "%boot_dir%run_on_virtual_drive.bat" "%root_dir%" "xsct mypc.srcs\boot\make_fsbl.tcl"
 if errorlevel 1 goto finish
 set "exit_code=0"
 
 :finish
-
 rem このファイルのために開いたウィンドウなら，閉じる前に結果を読めるようキー入力を待つ
 if "%own_window%"=="1" pause
 
-endlocal & exit /b %exit_code%
+endlocal & exit /b %exit_code%

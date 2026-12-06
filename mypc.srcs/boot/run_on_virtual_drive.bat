@@ -26,10 +26,8 @@ if defined mapped_entry set "drive=%mapped_entry:~0,2%"
 
 rem 割り当て済みのドライブが無ければ，Zから順に空いているドライブ文字を探して割り当てる(使用中の文字ではsubstが失敗する)
 if not defined drive for %%d in (Z Y X W V U T S R Q P O N M L K J I H G F E D) do if not defined drive subst %%d: "%target_dir%" >nul 2>&1 && set "drive=%%d:" && set "own_drive=1"
-if not defined drive (
-    echo 仮想ドライブに割り当てられませんでした: %target_dir%
-    goto finish
-)
+rem 割り当てられなければ，コマンドを実行せずに終える
+if not defined drive goto no_drive
 
 rem 仮想ドライブの直下へ移動してコマンドを実行する
 pushd %drive%\
@@ -39,6 +37,11 @@ popd
 
 rem このファイルが割り当てたドライブなら外す
 if "%own_drive%"=="1" subst %drive% /D
+goto finish
+
+:no_drive
+rem 割り当てられなかったことを表示する(かっこのブロックの中に書かないのは，パスに")"を含むとブロックがそこで閉じるため)
+echo 仮想ドライブに割り当てられませんでした: %target_dir%
 
 :finish
 endlocal & exit /b %exit_code%

@@ -35,8 +35,7 @@ if errorlevel 1 goto finish
 set "exit_code=0"
 
 :finish
-
 rem このファイルのために開いたウィンドウなら，閉じる前に結果を読めるようキー入力を待つ
 if "%own_window%"=="1" pause
 
-endlocal & exit /b %exit_code%
+endlocal & exit /b %exit_code%

@@ -32,4 +32,4 @@ set "exit_code=%errorlevel%"
 rem このファイルのために開いたウィンドウなら，閉じる前に結果を読めるようキー入力を待つ
 if "%own_window%"=="1" pause
 
-endlocal & exit /b %exit_code%
+endlocal & exit /b %exit_code%

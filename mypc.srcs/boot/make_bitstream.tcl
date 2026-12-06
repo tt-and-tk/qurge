@@ -24,11 +24,13 @@ generate_target all [get_files top.bd]
 # 変更を検出するupdate_module_referenceを使わないのは，ブロックダイアグラムのip_revisionを毎回書き換えるため
 reset_runs [get_runs -filter {IS_SYNTHESIS}]
 
-# ビットストリームの書き出しまで実行し，終わるのを待つ
-launch_runs impl_1 -to_step write_bitstream -jobs $::env(NUMBER_OF_PROCESSORS)
-wait_on_run impl_1
-
 set impl_run [get_runs impl_1]                     ;# 実装のrun
+
+# 合成から実装のビットストリームの書き出しまでを，プロセッサの数だけ並列に起動する
+launch_runs $impl_run -to_step write_bitstream -jobs $::env(NUMBER_OF_PROCESSORS)
+
+# 起動した処理が終わるのを待つ
+wait_on_run $impl_run
 
 # ビットストリームの書き出しまで終わらなかった場合は，失敗として終える
 if {[get_property PROGRESS $impl_run] ne "100%"} {
@@ -37,16 +39,20 @@ if {[get_property PROGRESS $impl_run] ne "100%"} {
     exit 1
 }
 
-# タイミング違反(セットアップ・ホールド・パルス幅のいずれかの最悪スラックが負)があれば，ビットストリームを残したまま終了コード2で終える
-# ビットストリームを消さないのは，違反の解消を後回しにして動作を確かめる場合があるため
 set setup_slack [get_property STATS.WNS $impl_run]  ;# セットアップの最悪スラック(ns)
 set hold_slack [get_property STATS.WHS $impl_run]   ;# ホールドの最悪スラック(ns)
-set pulse_slack [get_property STATS.TPWS $impl_run] ;# パルス幅の負のスラックの合計(ns)
-if {$setup_slack < 0 || $hold_slack < 0 || $pulse_slack < 0} {
-    puts "ERROR: timing violation (WNS=$setup_slack, WHS=$hold_slack, TPWS=$pulse_slack)"
+set pulse_slack [get_property STATS.TPWS $impl_run] ;# パルス幅の負のスラックの合計(ns．違反が無ければ0)
+
+# タイミング違反があれば，ビットストリームを残したまま終了コード2で終える
+# ビットストリームを消さないのは，違反の解消を後回しにして動作を確かめる場合があるため
+set setup_violated [expr {$setup_slack < 0}]       ;# セットアップの違反がある
+set hold_violated [expr {$hold_slack < 0}]         ;# ホールドの違反がある
+set pulse_violated [expr {$pulse_slack < 0}]       ;# パルス幅の違反がある
+if {$setup_violated || $hold_violated || $pulse_violated} {
+    puts "WARNING: timing violation. Bitstream: mypc.runs/impl_1/top_wrapper.bit (WNS=$setup_slack, WHS=$hold_slack, TPWS=$pulse_slack)"
     close_project
     exit 2
 }
 
-puts "Bitstream: mypc.runs/impl_1/top_wrapper.bit (WNS=$setup_slack, WHS=$hold_slack)"
+puts "Bitstream: mypc.runs/impl_1/top_wrapper.bit (WNS=$setup_slack, WHS=$hold_slack, TPWS=$pulse_slack)"
 close_project
