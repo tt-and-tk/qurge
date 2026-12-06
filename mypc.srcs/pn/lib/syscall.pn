@@ -29,8 +29,7 @@ int file_write(char *name, char *data, int length) {
 // コンソールから改行までの1行を受け取り，sizeバイトの配列bufへヌル終端付きで格納し，格納した文字数を返す(改行は格納しない)
 // 格納する文字数の上限はsize-1と63の小さい方で，超えた分は捨てる
 // 打った文字の表示と1行の編集はQosmosが行う
-// 1行がそろうまで，呼んだプロセスは止まり，ほかのプロセスが動く
-// バックグラウンドのプロセスが呼ぶと，呼んだプロセスは止まり，この関数から戻らない．このとき，Qosmosは"<コマンド名>: waiting for foreground"を出力する
+// バックグラウンドのプロセスから呼ぶと，フォアグラウンドのプロセスにされるまで戻らない
 int console_read(char *buf, int size) {
     // 番号SYS_CONSOLE_READのシステムコールを呼び出す
     return syscall(SYS_CONSOLE_READ, (int)buf, size, 0, 0);

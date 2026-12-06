@@ -19,7 +19,6 @@ const int PROCESS_REGISTER_RSI = 16;    // RSIの位置
 const int PROCESS_REGISTER_RAX = 17;    // RAXの位置
 
 // プロセスの状態
-// 動かせる状態以外のプロセスは，動かせる状態へ戻るまで選ばれない
 enum ProcessState {
     PROCESS_UNUSED,              // 要素を使っていない(どのプロセスも表さない)
     PROCESS_READY,               // 動かせる
