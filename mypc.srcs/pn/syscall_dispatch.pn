@@ -30,7 +30,7 @@ static int syscall_fat_error(int status) {
     return SYSCALL_ERR_IO;
 }
 
-// 領域の中の番地aにある名前のファイルの大きさ(バイト数)を返す
+// 領域の中の番地aにある名前のファイルを実行中のプロセスの現在のディレクトリから探し，その大きさ(バイト数)を返す
 static int syscall_file_size(int a) {
     char *name = process_string(a);  // ファイル名
     struct FatEntry entry;           // 見つかったファイルのエントリ
@@ -41,7 +41,7 @@ static int syscall_file_size(int a) {
         return SYSCALL_ERR_INVALID;
     }
     // 名前からファイルを探す
-    status = fat_find_file(name, &entry);
+    status = fat_find_file(process_table[process_current].cwd_cluster, name, &entry);
     if (status != FAT_OK) {
         return syscall_fat_error(status);
     }
@@ -52,7 +52,7 @@ static int syscall_file_size(int a) {
     return entry.size;
 }
 
-// 領域の中の番地aにある名前のファイルの内容を，領域の中の番地bからcバイトの読み込み先へ丸ごと読み込み，そのバイト数を返す
+// 領域の中の番地aにある名前のファイルを実行中のプロセスの現在のディレクトリから探し，その内容を，領域の中の番地bからcバイトの読み込み先へ丸ごと読み込み，そのバイト数を返す
 static int syscall_file_read(int a, int b, int c) {
     char *name = process_string(a);    // ファイル名
     char *buf = process_buffer(b, c);  // 読み込み先
@@ -64,14 +64,14 @@ static int syscall_file_read(int a, int b, int c) {
         return SYSCALL_ERR_INVALID;
     }
     // 内容を丸ごと読み込む
-    status = fat_read_file(name, buf, c, &length);
+    status = fat_read_file(process_table[process_current].cwd_cluster, name, buf, c, &length);
     if (status != FAT_OK) {
         return syscall_fat_error(status);
     }
     return length;
 }
 
-// 領域の中の番地aにある名前のファイルの内容を，領域の中の番地bからのcバイトで丸ごと置き換え(無ければ作成し)，0を返す
+// 領域の中の番地aにある名前のファイルを実行中のプロセスの現在のディレクトリから探し，その内容を，領域の中の番地bからのcバイトで丸ごと置き換え(無ければ作成し)，0を返す
 static int syscall_file_write(int a, int b, int c) {
     char *name = process_string(a);     // ファイル名
     char *data = process_buffer(b, c);  // 書き込む内容
@@ -82,7 +82,7 @@ static int syscall_file_write(int a, int b, int c) {
         return SYSCALL_ERR_INVALID;
     }
     // 内容を丸ごと置き換える
-    status = fat_write_file(name, data, c);
+    status = fat_write_file(process_table[process_current].cwd_cluster, name, data, c);
     if (status != FAT_OK) {
         return syscall_fat_error(status);
     }
@@ -182,8 +182,8 @@ static int syscall_spawn(int a, int b, int c) {
         return SYSCALL_ERR_BAD_COMMAND;
     }
 
-    // 子をプロセステーブルに加える
-    status = exec_spawn(line, &process);
+    // 実行中のプロセスの現在のディレクトリを引き継ぐ子として，プロセステーブルに加える
+    status = exec_spawn(line, process_table[process_current].cwd_cluster, &process);
 
     // 大きさかヘッダが条件に合わなければ，実行ファイルではないことを返す
     if (status == EXEC_INVALID) {

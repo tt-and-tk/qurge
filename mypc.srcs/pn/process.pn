@@ -8,7 +8,7 @@
 static const unsigned int PROCESS_MEMORY_BASE = 0x8000;  // プロセス用の範囲の先頭のメモリの番地(カーネル用の範囲の直後．カーネルモードのCALL/RETはカーネル用の範囲にだけ戻り先を積むため，カーネルモードのスタックと重ならない)
 static const unsigned int PROCESS_MEMORY_END = 0x20000;  // プロセス用の範囲の末尾の次のメモリの番地(メモリの容量)
 static const unsigned int PROCESS_ARGS_AREA_SIZE = 256;  // 領域の末尾のうち，プロセスへ渡すコマンド名と引数を置くために取る大きさ
-const int PROCESS_MAX = 16;                              // プロセステーブルの要素数(同時にメモリに置けるプロセスの数．同時に動かすプロセスの数として十分で，要素は約120バイトのため16要素でもカーネル用の範囲に収まる数とした)
+const int PROCESS_MAX = 16;                              // プロセステーブルの要素数(同時にメモリに置けるプロセスの数．同時に動かすプロセスの数として十分で，要素は約140バイトのため16要素でもカーネル用の範囲に収まる数とした)
 const int PROCESS_NONE = -1;                             // どのプロセスも指さないことを表す，プロセステーブルでの位置
 const int PROCESS_NAME_SIZE = 9;                         // 要素に控えるコマンド名の配列の要素数(実行ファイルの名前は拡張子の無い8.3形式で8文字以内のため，ヌル終端を足した数)
 const int PID_MAX = 0x7FFFFFFF;                          // PIDが取りうる最大値(intの最大値．PIDは1から割り当て，この値に達した後の割り当ては決めていない)
@@ -41,6 +41,7 @@ struct Process {
     unsigned int base;                               // 領域の先頭のメモリの番地
     unsigned int size;                               // 領域の大きさ(8の倍数)
     char name[PROCESS_NAME_SIZE];                    // コマンド名(起動を求める1行の先頭．psコマンドの表示と，例外で終わったこと・一時停止中になったことを伝える行に使う)
+    unsigned int cwd_cluster;                        // 現在のディレクトリの開始クラスタ(起動した側の現在のディレクトリを引き継ぐ．ファイルを扱うシステムコールが名前を探すディレクトリ)
     // プロセスを止めている間の退避用
     unsigned int sp;                                 // SP(領域の中の番地)
     unsigned int pc;                                 // 再開する命令のPC
@@ -218,6 +219,18 @@ int process_find_child(int process) {
     // 使っている要素から，親がprocessのものを探す(外した要素にも親の位置が残るため，使っている要素に限る)
     for (int i = 0; i < PROCESS_MAX; i++) {
         if (process_table[i].state != PROCESS_UNUSED && process_table[i].parent == process) {
+            return i;
+        }
+    }
+
+    return PROCESS_NONE;
+}
+
+// 現在のディレクトリの開始クラスタがclusterのプロセスのプロセステーブルでの位置を返す．該当するプロセスが無ければ，どのプロセスも指さない位置を返す
+int process_find_cwd(unsigned int cluster) {
+    // 使っている要素から，現在のディレクトリが一致するものを探す
+    for (int i = 0; i < PROCESS_MAX; i++) {
+        if (process_table[i].state != PROCESS_UNUSED && process_table[i].cwd_cluster == cluster) {
             return i;
         }
     }
