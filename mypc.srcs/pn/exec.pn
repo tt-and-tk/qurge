@@ -30,7 +30,7 @@ enum ExecReason {
 // プロセスの終わり方
 struct ExecResult {
     int exit_status;            // 終了のシステムコールで伝えた終了状態(終了のシステムコールで終わった場合だけ意味を持つ)
-    int cause;                  // 終わらせた原因の番号(例外の番号かkillの番号．終了のシステムコールで終わった場合はEXCEPTION_NONE)
+    int cause;                  // 終わらせた原因の番号(例外の番号かkillの番号．終了のシステムコールで終わった場合は，例外で終わっていないことを表す番号)
     unsigned int exception_pc;  // 例外を起こした命令のPC(例外で終わった場合だけ意味を持つ)
 };
 
@@ -342,7 +342,11 @@ static void exec_finish(int process, struct ExecResult *result) {
         process_wake(parent, result->cause);
     } else {
         // 例外で終わっていれば，"<コマンド名>: <原因のメッセージ> (pc 0x????????)"の1行を出力する(killで終わった場合は何も出力しない)
-        if (result->cause != EXCEPTION_NONE && result->cause != TERMINATED_BY_KILL) {
+        if (
+            // 終了のシステムコールで終わっていない
+            result->cause != EXCEPTION_NONE
+            // かつ，killで終わっていない
+            && result->cause != TERMINATED_BY_KILL) {
             console_print(process_table[process].name);
             console_print(": ");
             exec_print_exception(result);
@@ -533,7 +537,11 @@ void exec_wait(int process, struct ExecResult *result) {
     // フォアグラウンドのプロセスになった一時停止中のプロセスを，入力待ちへ移して1行を受け取らせる
     // (一時停止中のときに格納先を控えてあるため，状態を移すだけで受け取れる．起動したばかりのプロセスを待つ場合は該当しない)
     for (int i = 0; i < PROCESS_MAX; i++) {
-        if (process_table[i].state == PROCESS_STOPPED && exec_is_foreground(i)) {
+        if (
+            // 一時停止中である
+            process_table[i].state == PROCESS_STOPPED
+            // かつ，フォアグラウンドのプロセスになった
+            && exec_is_foreground(i)) {
             process_table[i].state = PROCESS_WAITING_INPUT;
         }
     }

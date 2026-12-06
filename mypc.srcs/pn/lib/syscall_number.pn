@@ -37,9 +37,9 @@ const int SYSCALL_ERR_NO_MEMORY = -10;           // 起動を求めた実行フ�
 const int SYSCALL_ERR_TOO_MANY_PROCESSES = -11;  // 同時にメモリに置けるプロセスの数が，上限に達している
 const int SYSCALL_ERR_BAD_COMMAND = -12;         // 起動を求める1行が63文字を超えるか，コマンド名を含まない
 
-// 子を起動する機能が返す，子を終わらせた原因の番号(例外の番号と，killの番号)
-// 例外の番号は，CPUが例外ハンドラへ飛ぶときにECAUSEへ書き込む値である
-const int EXCEPTION_NONE = 0;         // 例外でもkillでもなく，終了のシステムコールで終わったことを表す
+// 子を起動する機能が返す，子を終わらせた原因の番号(例外の原因の番号と，killの番号)
+// 例外の原因の番号は，CPUが例外ハンドラへ飛ぶときにECAUSEへ書き込む値である(killは例外ではないため，名前の形を分ける)
+const int EXCEPTION_NONE = 0;         // 例外で終わっていないことを表す(子を起動する機能では，終了のシステムコールで終わったことを表す)
 const int EXCEPTION_FETCH = 1;        // 命令を取り出す番地が範囲外である
 const int EXCEPTION_ILLEGAL = 2;      // 不正な命令である
 const int EXCEPTION_PRIVILEGED = 3;   // カーネルモードでだけ許される操作を，ユーザーモードで行おうとした

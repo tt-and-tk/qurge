@@ -11,7 +11,7 @@ static const unsigned int PROCESS_ARGS_AREA_SIZE = 256;  // 領域の末尾の�
 const int PROCESS_MAX = 16;                              // プロセステーブルの要素数(同時にメモリに置けるプロセスの数．同時に動かすプロセスの数として十分で，要素は約120バイトのため16要素でもカーネル用の範囲に収まる数とした)
 const int PROCESS_NONE = -1;                             // どのプロセスも指さないことを表す，プロセステーブルでの位置
 const int PROCESS_NAME_SIZE = 9;                         // 要素に控えるコマンド名の配列の要素数(実行ファイルの名前は拡張子の無い8.3形式で8文字以内のため，ヌル終端を足した数)
-const int PID_MAX = 0x7FFFFFFF;                          // PIDが取りうる最大値(intの最大値．PIDは1から割り当て，最大値を超えるまで割り当てることは想定しない)
+const int PID_MAX = 0x7FFFFFFF;                          // PIDが取りうる最大値(intの最大値．PIDは1から割り当て，この値に達した後の割り当ては決めていない)
 
 // SPとPC以外に退避するレジスタの並び
 // r0〜r15はレジスタ番地と同じ位置に，その後ろにRSI・RAXを置く(FLGはどの命令も書き換えず，UBASE・USIZEは領域から戻せるため退避しない)
