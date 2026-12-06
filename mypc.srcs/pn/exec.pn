@@ -29,8 +29,9 @@ enum ExecReason {
 
 // プロセスの終わり方
 struct ExecResult {
+    int termination;            // 終わり方の種類(終了のシステムコール・例外・killのいずれか．syscall_number.pnのTERMINATION_*)
     int exit_status;            // 終了のシステムコールで伝えた終了状態(終了のシステムコールで終わった場合だけ意味を持つ)
-    int cause;                  // 終わらせた原因の番号(例外の番号かkillの番号．終了のシステムコールで終わった場合は，例外で終わっていないことを表す番号)
+    int exception_cause;        // 終わらせた例外の原因の番号(例外で終わった場合だけ意味を持つ)
     unsigned int exception_pc;  // 例外を起こした命令のPC(例外で終わった場合だけ意味を持つ)
 };
 
@@ -298,7 +299,7 @@ static int exec_select(void) {
 // プロセスを終わらせた例外の原因と，例外を起こした命令のPCを，resultから"<原因のメッセージ> (pc 0x????????)"の形式で改行を付けて出力する
 static void exec_print_exception(struct ExecResult *result) {
     // 原因ごとに決めたメッセージを出力する(想定外の番号もメッセージ無しにはしない)
-    switch (result->cause) {
+    switch (result->exception_cause) {
     case EXCEPTION_FETCH:
         console_print("instruction fetch out of range");
         break;
@@ -327,26 +328,24 @@ static void exec_print_exception(struct ExecResult *result) {
 
 // 終わったプロセスの終わり方を，起動した側へ伝え，プロセスをプロセステーブルから外す(領域は空きに戻る)
 // process: 終わったプロセスのプロセステーブルでの位置
-// result: 終わり方(終了のシステムコール・例外・killのいずれか)
+// result: 終わり方
 static void exec_finish(int process, struct ExecResult *result) {
     int parent = process_table[process].parent;  // 親のプロセステーブルでの位置(シェルが起動したプロセスは，どのプロセスも指さない位置)
 
     // 終わり方を，親があれば親へ，親が無ければシェルへ伝える
     if (parent != PROCESS_NONE) {
-        // 終了のシステムコールで終わっていれば，子の終了状態を親の領域へ書き込む
-        if (result->cause == EXCEPTION_NONE) {
+        // 終了のシステムコールで終わっていれば子の終了状態を，例外で終わっていれば例外の原因の番号を，親の領域へ書き込む
+        if (result->termination == TERMINATION_EXIT) {
             *process_table[parent].spawn_exit_status = result->exit_status;
+        } else if (result->termination == TERMINATION_EXCEPTION) {
+            *process_table[parent].spawn_exception_cause = result->exception_cause;
         }
 
-        // 親のspawnの戻り値として，終了のシステムコールで終わっていれば0を，例外かkillで終わっていれば終わらせた原因の番号を書き込み，親を動かせる状態に戻す
-        process_wake(parent, result->cause);
+        // 親のspawnの戻り値として終わり方の種類を書き込み，親を動かせる状態に戻す
+        process_wake(parent, result->termination);
     } else {
         // 例外で終わっていれば，"<コマンド名>: <原因のメッセージ> (pc 0x????????)"の1行を出力する(killで終わった場合は何も出力しない)
-        if (
-            // 終了のシステムコールで終わっていない
-            result->cause != EXCEPTION_NONE
-            // かつ，killで終わっていない
-            && result->cause != TERMINATED_BY_KILL) {
+        if (result->termination == TERMINATION_EXCEPTION) {
             console_print(process_table[process].name);
             console_print(": ");
             exec_print_exception(result);
@@ -407,20 +406,21 @@ void exec_schedule(void) {
         return;
     }
 
-    // 終わり方をまとめる(例外で終わっていなければ，終わらせた原因を例外でもkillでもないことを表す番号にする)
-    result.exit_status = exec_exit_status;
-    result.cause = EXCEPTION_NONE;
-    result.exception_pc = exec_exception_pc;
+    // 終わり方をまとめる(使わない値も，控えてある値をそのまま入れる)
+    result.termination = TERMINATION_EXIT;
     if (reason == EXEC_REASON_EXCEPTION) {
-        result.cause = exec_exception_cause;
+        result.termination = TERMINATION_EXCEPTION;
     }
+    result.exit_status = exec_exit_status;
+    result.exception_cause = exec_exception_cause;
+    result.exception_pc = exec_exception_pc;
 
     // 終わり方を伝えてプロセステーブルから外す
     exec_finish(process, &result);
 }
 
 // プロセステーブルでの位置processのプロセスと，その子孫をすべて終わらせ，プロセステーブルから外す(領域は空きに戻る)
-// processに親があれば，親のspawnへkillの番号を返し，親を動かせる状態に戻す
+// processに親があれば，親のspawnへkillで終わったことを返し，親を動かせる状態に戻す
 // 実行中のプロセスが無いとき(シェルが組み込みコマンドを実行する間)に呼ぶ
 void exec_kill(int process) {
     int descendant = process_find_child(process);  // 外す子孫のプロセステーブルでの位置
@@ -435,9 +435,10 @@ void exec_kill(int process) {
         descendant = next;
     }
 
-    // killで終わったことを終わり方とし，起動した側へ伝えてプロセステーブルから外す(終了状態と例外を起こした命令のPCは意味を持たない)
+    // killで終わったことを終わり方とし，起動した側へ伝えてプロセステーブルから外す(終了状態と例外の値は意味を持たない)
+    result.termination = TERMINATION_KILL;
     result.exit_status = 0;
-    result.cause = TERMINATED_BY_KILL;
+    result.exception_cause = EXCEPTION_NONE;
     result.exception_pc = 0;
     exec_finish(process, &result);
 }

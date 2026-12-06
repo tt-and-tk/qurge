@@ -48,6 +48,7 @@ struct Process {
     // 動かせない状態の間に完了を待つシステムコールの控え(書き込み先と格納先は，このプロセスの領域の中を指すメモリの番地)
     int *syscall_result;                             // 戻り値の書き込み先
     int *spawn_exit_status;                          // spawnで起動した子の終了状態の書き込み先(子の終了待ちの間だけ使う)
+    int *spawn_exception_cause;                      // spawnで起動した子を終わらせた例外の原因の番号の書き込み先(子の終了待ちの間だけ使う)
     char *console_read_buffer;                       // 1行の格納先(入力待ち・一時停止中の間だけ使う)
     int console_read_size;                           // 1行の格納先の要素数(入力待ち・一時停止中の間だけ使う)
 };
