@@ -20,9 +20,11 @@ const int PROCESS_REGISTER_RAX = 17;    // RAXの位置
 
 // プロセスの状態
 enum ProcessState {
-    PROCESS_UNUSED,         // 要素を使っていない(どのプロセスも表さない)
-    PROCESS_READY,          // 動かせる
-    PROCESS_WAITING_CHILD,  // spawnで起動した子の終了を待つ
+    PROCESS_UNUSED,              // 要素を使っていない(どのプロセスも表さない)
+    PROCESS_READY,               // 動かせる
+    PROCESS_WAITING_CHILD,       // 子の終了待ち(spawnで起動した子の終了を待つ)
+    PROCESS_WAITING_INPUT,       // 入力待ち(フォアグラウンドのプロセスが求めた1行がそろうのを待つ)
+    PROCESS_WAITING_FOREGROUND,  // フォアグラウンド待ち(バックグラウンドのプロセスが1行を求め，フォアグラウンドのプロセスになるのを待つ)
 };
 
 // プロセスを加える関数の結果
@@ -41,9 +43,11 @@ struct Process {
     unsigned int sp;                                 // SP(領域の中の番地)
     unsigned int pc;                                 // 再開する命令のPC
     unsigned int registers[PROCESS_REGISTER_COUNT];  // r0〜r15・RSI・RAX
-    // このプロセスがspawnで起動した子の，終わり方の書き込み先(このプロセスの領域の中を指すメモリの番地．子の終了を待つ間だけ使う)
-    int *spawn_result;                               // spawnの戻り値の書き込み先
-    int *spawn_exit_status;                          // 子の終了状態の書き込み先
+    // 動かせない状態の間に完了を待つシステムコールの控え(書き込み先と格納先は，このプロセスの領域の中を指すメモリの番地)
+    int *syscall_result;                             // 戻り値の書き込み先
+    int *spawn_exit_status;                          // spawnで起動した子の終了状態の書き込み先(子の終了待ちの間だけ使う)
+    char *console_read_buffer;                       // 1行の格納先(入力待ち・フォアグラウンド待ちの間だけ使う)
+    int console_read_size;                           // 1行の格納先の要素数(入力待ち・フォアグラウンド待ちの間だけ使う)
 };
 
 // プロセステーブル(親・実行中のプロセスなどをプロセステーブルでの位置で指すため，各要素は動かさない)
@@ -172,6 +176,16 @@ int process_create(unsigned int code_size, unsigned int reserve_size, unsigned i
     // 加えた要素の位置を書き込む
     *process = index;
     return PROCESS_CREATED;
+}
+
+// プロセステーブルでの位置processのプロセスへ，完了を待つシステムコールの戻り値resultを書き込み，動かせる状態に戻す
+// processは，システムコールの完了を待つ，動かせない状態のプロセスであること
+void process_wake(int process, int result) {
+    // 控えた書き込み先へ戻り値を書き込む
+    *process_table[process].syscall_result = result;
+
+    // 動かせる状態に戻す
+    process_table[process].state = PROCESS_READY;
 }
 
 // プロセステーブルでの位置processのプロセスを，プロセステーブルから外す
