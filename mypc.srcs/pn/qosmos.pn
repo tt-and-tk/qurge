@@ -90,7 +90,7 @@ static int print_entry(struct FatEntry *entry) {
     return 0;
 }
 
-// lsコマンド: 現在のディレクトリにあるファイル・ディレクトリの名前を順に出力する
+// lsコマンド: シェルの現在のディレクトリにあるファイル・ディレクトリの名前を順に出力する
 static int handle_ls(int pos) {
     int status;  // 走査の結果
 
@@ -99,7 +99,7 @@ static int handle_ls(int pos) {
         print_error("too many arguments\n");
         return EXIT_FAILURE;
     }
-    // 現在のディレクトリを走査して各エントリの名前を出力し，走査に失敗すればその理由を出力する
+    // シェルの現在のディレクトリを走査して各エントリの名前を出力し，走査に失敗すればその理由を出力する
     status = fat_walk(shell_cwd_cluster, print_entry);
     if (status != FAT_OK) {
         print_fat_error(status);
@@ -310,7 +310,7 @@ static int handle_rmdir(int pos) {
     return EXIT_SUCCESS;
 }
 
-// cdコマンド: 引数の名前のディレクトリへ現在のディレクトリを移す．引数が無ければルートディレクトリへ移す
+// cdコマンド: 引数の名前のディレクトリへシェルの現在のディレクトリを移す．引数が無ければルートディレクトリへ移す
 static int handle_cd(int pos) {
     char name[INPUT_SIZE];  // 先頭の引数(移動先のディレクトリ名)
     unsigned int cluster;   // 移動先のディレクトリの開始クラスタ
@@ -335,7 +335,7 @@ static int handle_cd(int pos) {
     } else {
         status = fat_find_dir(shell_cwd_cluster, name, &cluster);
     }
-    // 求められなければ，その理由を出力して現在のディレクトリを変えない
+    // 求められなければ，その理由を出力してシェルの現在のディレクトリを変えない
     if (status != FAT_OK) {
         print_fat_error(status);
         return EXIT_FAILURE;
@@ -345,9 +345,9 @@ static int handle_cd(int pos) {
     return EXIT_SUCCESS;
 }
 
-// pwdコマンド: 現在のディレクトリの絶対パスを出力する
+// pwdコマンド: シェルの現在のディレクトリの絶対パスを出力する
 static int handle_pwd(int pos) {
-    char path[FAT_PATH_SIZE];  // 現在のディレクトリの絶対パス
+    char path[FAT_PATH_SIZE];  // シェルの現在のディレクトリの絶対パス
     int status;                // パスの取得の結果
 
     // 引数を取らないコマンドのため，引数が指定されていれば何もしない
