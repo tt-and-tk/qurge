@@ -28,7 +28,9 @@ module uart_bridge_tb;
     logic resetn = 1'b0;  // リセット(Lowで有効)
 
     // 10nsごとに1周期のクロックを作る
-    always #5 clk = ~clk;
+    always begin
+        #5 clk = ~clk;
+    end
 
     logic        tx_push = 1'b0;   // 送信するデータを送信バッファへ入れるか
     logic [7:0]  tx_data = '0;     // 送信するデータ
@@ -106,144 +108,174 @@ module uart_bridge_tb;
     logic [7:0]  model_wdata;         // 受け取った書き込みデータの最下位バイト
 
     // 読み出し: 番地を受け取ってから，番地に応じた値を応答とともに返す
-    initial forever begin
-        logic [31:0] addr;  // 受け取った読み出し番地
-        // 読み出し番地が有効になるまで待つ
-        @(negedge clk);
-        if (!arvalid)
-            continue;
-        // 決められたサイクル数だけ空けてから受け取る
-        repeat (model_delay) @(negedge clk);
-        arready = 1'b1;
-        @(posedge clk);
-        // 待つ間にリセットで取り下げられていれば，受け取らずに次の番地を待つ
-        if (!arvalid) begin
+    initial begin
+        forever begin
+            logic [31:0] addr;  // 受け取った読み出し番地
+            // 読み出し番地が有効になるまで待つ
+            @(negedge clk);
+            if (!arvalid) begin
+                continue;
+            end
+            // 決められたサイクル数だけ空けてから受け取る
+            repeat (model_delay) begin
+                @(negedge clk);
+            end
+            arready = 1'b1;
+            @(posedge clk);
+            // 待つ間にリセットで取り下げられていれば，受け取らずに次の番地を待つ
+            if (!arvalid) begin
+                @(negedge clk);
+                arready = 1'b0;
+                continue;
+            end
+            addr = araddr;
+            model_reads++;
             @(negedge clk);
             arready = 1'b0;
-            continue;
+            // 決められたサイクル数だけ空けてから応答する
+            repeat (model_delay) begin
+                @(negedge clk);
+            end
+            // その番地で失敗の応答にする数が残っていれば，値0xe0を添えた失敗の応答にする
+            // 0xe0は，状態としては受信FIFOが空でなく送信FIFOに空きがあることを表すため，橋渡し回路が誤って使えば受信FIFOを読みに行く
+            if (
+                // 状態のレジスタで，失敗の応答にする数が残っている
+                (addr == UART_STATUS_ADDR && model_status_errors > 0)
+                // 受信FIFOで，失敗の応答にする数が残っている
+                || (addr == UART_FIFO_ADDR && model_fifo_errors > 0)
+            ) begin
+                if (addr == UART_STATUS_ADDR) begin
+                    model_status_errors--;
+                end
+                else begin
+                    model_fifo_errors--;
+                end
+                rresp = RESP_SLVERR;
+                rdata = 32'h0000_00e0;
+            end
+            // 状態のレジスタは，受信FIFOが空か(ビット1)と，送信FIFOが満杯か(ビット4)を返す
+            else if (addr == UART_STATUS_ADDR) begin
+                rresp = RESP_OKAY;
+                rdata = {27'b0, model_tx_full, 2'b0, model_rx_fifo.size() == 0, 1'b0};
+            end
+            // 受信FIFOは，先頭のバイトを取り除いて返す
+            else if (addr == UART_FIFO_ADDR && model_rx_fifo.size() > 0) begin
+                rresp = RESP_OKAY;
+                rdata = {24'b0, model_rx_fifo.pop_front()};
+            end
+            // それ以外の番地と空の受信FIFOは0を返す
+            else begin
+                rresp = RESP_OKAY;
+                rdata = 32'h0;
+            end
+            rvalid = 1'b1;
+            // 橋渡し回路は応答を常に受け取るため，1サイクルで取り下げる
+            @(posedge clk);
+            if (!rready) begin
+                fail("読み出しの応答を受け取れない状態になっている");
+            end
+            @(negedge clk);
+            rvalid = 1'b0;
         end
-        addr = araddr;
-        model_reads++;
-        @(negedge clk);
-        arready = 1'b0;
-        // 決められたサイクル数だけ空けてから応答する
-        repeat (model_delay) @(negedge clk);
-        // その番地で失敗の応答にする数が残っていれば，値0xe0を添えた失敗の応答にする
-        // 0xe0は，状態としては受信FIFOが空でなく送信FIFOに空きがあることを表すため，橋渡し回路が誤って使えば受信FIFOを読みに行く
-        if (
-            // 状態のレジスタで，失敗の応答にする数が残っている
-            (addr == UART_STATUS_ADDR && model_status_errors > 0)
-            // 受信FIFOで，失敗の応答にする数が残っている
-            || (addr == UART_FIFO_ADDR && model_fifo_errors > 0)
-        ) begin
-            if (addr == UART_STATUS_ADDR)
-                model_status_errors--;
-            else
-                model_fifo_errors--;
-            rresp = RESP_SLVERR;
-            rdata = 32'h0000_00e0;
-        end
-        // 状態のレジスタは，受信FIFOが空か(ビット1)と，送信FIFOが満杯か(ビット4)を返す
-        else if (addr == UART_STATUS_ADDR) begin
-            rresp = RESP_OKAY;
-            rdata = {27'b0, model_tx_full, 2'b0, model_rx_fifo.size() == 0, 1'b0};
-        end
-        // 受信FIFOは，先頭のバイトを取り除いて返す
-        else if (addr == UART_FIFO_ADDR && model_rx_fifo.size() > 0) begin
-            rresp = RESP_OKAY;
-            rdata = {24'b0, model_rx_fifo.pop_front()};
-        end
-        // それ以外の番地と空の受信FIFOは0を返す
-        else begin
-            rresp = RESP_OKAY;
-            rdata = 32'h0;
-        end
-        rvalid = 1'b1;
-        // 橋渡し回路は応答を常に受け取るため，1サイクルで取り下げる
-        @(posedge clk);
-        if (!rready)
-            fail("読み出しの応答を受け取れない状態になっている");
-        @(negedge clk);
-        rvalid = 1'b0;
     end
 
     // 書き込み番地: 決められたサイクル数だけ空けてから受け取る
-    initial forever begin
-        @(negedge clk);
-        if (!awvalid || aw_received)
-            continue;
-        repeat (model_delay + model_aw_extra) @(negedge clk);
-        awready = 1'b1;
-        @(posedge clk);
-        // 待つ間にリセットで取り下げられていれば，受け取らずに次の番地を待つ
-        if (!awvalid) begin
+    initial begin
+        forever begin
+            @(negedge clk);
+            if (!awvalid || aw_received) begin
+                continue;
+            end
+            repeat (model_delay + model_aw_extra) begin
+                @(negedge clk);
+            end
+            awready = 1'b1;
+            @(posedge clk);
+            // 待つ間にリセットで取り下げられていれば，受け取らずに次の番地を待つ
+            if (!awvalid) begin
+                @(negedge clk);
+                awready = 1'b0;
+                continue;
+            end
+            model_awaddr = awaddr;
+            aw_received = 1;
             @(negedge clk);
             awready = 1'b0;
-            continue;
         end
-        model_awaddr = awaddr;
-        aw_received = 1;
-        @(negedge clk);
-        awready = 1'b0;
     end
 
     // 書き込みデータ: 決められたサイクル数だけ空けてから受け取る
     // 空けるサイクル数を番地と変えて，番地とデータを受け取る順と，同じサイクルに受け取る場合を確かめる(既定はデータを番地より1サイクル後に受け取る)
-    initial forever begin
-        @(negedge clk);
-        if (!wvalid || w_received)
-            continue;
-        repeat (model_delay + model_w_extra) @(negedge clk);
-        wready = 1'b1;
-        @(posedge clk);
-        // 待つ間にリセットで取り下げられていれば，受け取らずに次のデータを待つ
-        if (!wvalid) begin
+    initial begin
+        forever begin
+            @(negedge clk);
+            if (!wvalid || w_received) begin
+                continue;
+            end
+            repeat (model_delay + model_w_extra) begin
+                @(negedge clk);
+            end
+            wready = 1'b1;
+            @(posedge clk);
+            // 待つ間にリセットで取り下げられていれば，受け取らずに次のデータを待つ
+            if (!wvalid) begin
+                @(negedge clk);
+                wready = 1'b0;
+                continue;
+            end
+            model_wdata = wdata[7:0];
+            if (wstrb != 4'b0001) begin
+                fail($sformatf("書き込むバイトの指定: 期待値0001，実際%b", wstrb));
+            end
+            w_received = 1;
             @(negedge clk);
             wready = 1'b0;
-            continue;
         end
-        model_wdata = wdata[7:0];
-        if (wstrb != 4'b0001)
-            fail($sformatf("書き込むバイトの指定: 期待値0001，実際%b", wstrb));
-        w_received = 1;
-        @(negedge clk);
-        wready = 1'b0;
     end
 
     // 書き込みの応答: 番地とデータの両方を受け取ったら，送信FIFOへ記録して応答する
-    initial forever begin
-        @(negedge clk);
-        if (!(aw_received && w_received))
-            continue;
-        repeat (model_delay) @(negedge clk);
-        // 失敗の応答にする数が残っていれば，記録せずに失敗の応答にする
-        if (model_write_errors > 0) begin
-            model_write_errors--;
-            bresp = RESP_SLVERR;
+    initial begin
+        forever begin
+            @(negedge clk);
+            if (!(aw_received && w_received)) begin
+                continue;
+            end
+            repeat (model_delay) begin
+                @(negedge clk);
+            end
+            // 失敗の応答にする数が残っていれば，記録せずに失敗の応答にする
+            if (model_write_errors > 0) begin
+                model_write_errors--;
+                bresp = RESP_SLVERR;
+            end
+            // 送信FIFOの番地へ空きがある状態で書き込まれたら記録する
+            else begin
+                bresp = RESP_OKAY;
+                if (model_awaddr == UART_FIFO_ADDR && !model_tx_full) begin
+                    model_tx_log.push_back(model_wdata);
+                end
+            end
+            aw_received = 0;
+            w_received = 0;
+            bvalid = 1'b1;
+            // 橋渡し回路は応答を常に受け取るため，1サイクルで取り下げる
+            @(posedge clk);
+            if (!bready) begin
+                fail("書き込みの応答を受け取れない状態になっている");
+            end
+            @(negedge clk);
+            bvalid = 1'b0;
         end
-        // 送信FIFOの番地へ空きがある状態で書き込まれたら記録する
-        else begin
-            bresp = RESP_OKAY;
-            if (model_awaddr == UART_FIFO_ADDR && !model_tx_full)
-                model_tx_log.push_back(model_wdata);
-        end
-        aw_received = 0;
-        w_received = 0;
-        bvalid = 1'b1;
-        // 橋渡し回路は応答を常に受け取るため，1サイクルで取り下げる
-        @(posedge clk);
-        if (!bready)
-            fail("書き込みの応答を受け取れない状態になっている");
-        @(negedge clk);
-        bvalid = 1'b0;
     end
 
     // 保護属性は常に非特権・セキュア・データの読み書きを表す値で出す
     always @(posedge clk) begin
-        if (arvalid && arprot != 3'b000)
+        if (arvalid && arprot != 3'b000) begin
             fail($sformatf("読み出しの保護属性: 期待値000，実際%b", arprot));
-        if (awvalid && awprot != 3'b000)
+        end
+        if (awvalid && awprot != 3'b000) begin
             fail($sformatf("書き込みの保護属性: 期待値000，実際%b", awprot));
+        end
     end
 
     // ===== CPU側の操作 =====
@@ -267,7 +299,9 @@ module uart_bridge_tb;
         aw_received = 0;
         w_received = 0;
         received.delete();
-        repeat (2) @(negedge clk);
+        repeat (2) begin
+            @(negedge clk);
+        end
         resetn = 1'b1;
     endtask
 
@@ -297,10 +331,12 @@ module uart_bridge_tb;
                 return;
             end
             // 受信したバイトがあれば取り出し，なければ1サイクル待つ
-            if (rx_not_empty)
+            if (rx_not_empty) begin
                 pop_rx();
-            else
+            end
+            else begin
                 @(negedge clk);
+            end
         end
     endtask
 
@@ -326,13 +362,16 @@ module uart_bridge_tb;
     // 実行中のテストケースを，不一致の有無に応じて合格・不合格の件数に数える
     function automatic void finish_test();
         // 数えていないテストケースがなければ何もしない
-        if (!test_open)
+        if (!test_open) begin
             return;
+        end
         // 不一致がなければ合格，あれば不合格として数える
-        if (test_errors == 0)
+        if (test_errors == 0) begin
             passed++;
-        else
+        end
+        else begin
             failed++;
+        end
         test_open = 1'b0;
     endfunction
 
@@ -356,14 +395,16 @@ module uart_bridge_tb;
 
     // 受信バッファから取り出したバイトの列を確かめる
     function automatic void expect_received(input logic [7:0] values[$]);
-        if (received != values)
+        if (received != values) begin
             fail($sformatf("取り出したバイト: 期待値%p，実際%p", values, received));
+        end
     endfunction
 
     // 送信FIFOへ書き込まれたバイトの列を確かめる
     function automatic void expect_sent(input logic [7:0] values[$]);
-        if (model_tx_log != values)
+        if (model_tx_log != values) begin
             fail($sformatf("送信FIFOへ書き込まれたバイト: 期待値%p，実際%p", values, model_tx_log));
+        end
     endfunction
 
     // ===== テストケース =====
@@ -390,10 +431,13 @@ module uart_bridge_tb;
         `BEGIN_TEST("受信バッファが満杯の間は受信FIFOにバイトを残し，取り出すと続きを受け取る");
         reset_dut();
         model_rx_fifo = '{8'h51, 8'h52, 8'h53, 8'h54, 8'h55, 8'h56};
-        repeat (START_WAIT_CYCLES + 200) @(negedge clk);
+        repeat (START_WAIT_CYCLES + 200) begin
+            @(negedge clk);
+        end
         // 受信バッファに入りきらない分は，受信FIFOに残る
-        if (model_rx_fifo.size() != 6 - BUFFER_DEPTH)
+        if (model_rx_fifo.size() != 6 - BUFFER_DEPTH) begin
             fail($sformatf("受信FIFOに残ったバイト数: 期待値%0d，実際%0d", 6 - BUFFER_DEPTH, model_rx_fifo.size()));
+        end
         // 取り出すと，残りも順に受け取れる
         receive(6);
         expect_received('{8'h51, 8'h52, 8'h53, 8'h54, 8'h55, 8'h56});
@@ -433,7 +477,9 @@ module uart_bridge_tb;
         reset_dut();
         model_tx_full = 1;
         push_tx(8'h63);
-        repeat (START_WAIT_CYCLES + 200) @(negedge clk);
+        repeat (START_WAIT_CYCLES + 200) begin
+            @(negedge clk);
+        end
         // 満杯の間は書き込まれない
         expect_sent('{});
         // 空きができると書き込まれる
@@ -451,13 +497,16 @@ module uart_bridge_tb;
         push_tx(8'h74);
         // 満杯になると空きがないことを示す
         @(negedge clk);
-        if (tx_not_full)
+        if (tx_not_full) begin
             fail("満杯の送信バッファで空きがあることを示している");
+        end
         push_tx(8'h75);
         // 空きができると，満杯になるまでに入れた4バイトだけが書き込まれる
         model_tx_full = 0;
         wait_tx(4);
-        repeat (200) @(negedge clk);
+        repeat (200) begin
+            @(negedge clk);
+        end
         expect_sent('{8'h71, 8'h72, 8'h73, 8'h74});
 
         // 受信と送信を同時に行う
@@ -476,15 +525,18 @@ module uart_bridge_tb;
         `BEGIN_TEST("受信バッファが満杯の間も送信FIFOへ書き込む");
         reset_dut();
         model_rx_fifo = '{8'he1, 8'he2, 8'he3, 8'he4, 8'he5, 8'he6};
-        repeat (START_WAIT_CYCLES + 200) @(negedge clk);
+        repeat (START_WAIT_CYCLES + 200) begin
+            @(negedge clk);
+        end
         push_tx(8'hf1);
         push_tx(8'hf2);
         wait_tx(2);
         // 受信バッファが満杯のまま，送信バッファのバイトが書き込まれる
         expect_sent('{8'hf1, 8'hf2});
         // 受信バッファに入りきらない分は，受信FIFOに残る
-        if (model_rx_fifo.size() != 6 - BUFFER_DEPTH)
+        if (model_rx_fifo.size() != 6 - BUFFER_DEPTH) begin
             fail($sformatf("受信FIFOに残ったバイト数: 期待値%0d，実際%0d", 6 - BUFFER_DEPTH, model_rx_fifo.size()));
+        end
         // 取り出すと，受信FIFOに残したバイトも順に受け取る
         receive(6);
         expect_received('{8'he1, 8'he2, 8'he3, 8'he4, 8'he5, 8'he6});
@@ -494,7 +546,9 @@ module uart_bridge_tb;
         reset_dut();
         model_rx_fifo = '{8'ha1};
         // リセットの直前に始まっていた読み出しをモデルが受け取った場合に数えないよう，数え直してから届ける
-        repeat (5) @(negedge clk);
+        repeat (5) begin
+            @(negedge clk);
+        end
         model_reads = 0;
         // 書き換える前の回路の応答を模して，読み出しの応答と書き込みの応答を1回ずつ届ける
         @(negedge clk);
@@ -507,9 +561,12 @@ module uart_bridge_tb;
         rvalid = 1'b0;
         bvalid = 1'b0;
         // 待つサイクル数の間は読み出しを求めない
-        repeat (START_WAIT_CYCLES - 20) @(negedge clk);
-        if (model_reads != 0)
+        repeat (START_WAIT_CYCLES - 20) begin
+            @(negedge clk);
+        end
+        if (model_reads != 0) begin
             fail($sformatf("待つ間に読み出しを求めた(%0d回)", model_reads));
+        end
         // 待ち終えた後は，届いた応答に惑わされず受信FIFOのバイトを取り出せる
         push_tx(8'hb1);
         receive(1);
@@ -521,12 +578,16 @@ module uart_bridge_tb;
         `BEGIN_TEST("状態の読み出しの失敗の応答で届いた値は使わず，読み出し直す");
         reset_dut();
         model_status_errors = 3;
-        repeat (START_WAIT_CYCLES + 200) @(negedge clk);
+        repeat (START_WAIT_CYCLES + 200) begin
+            @(negedge clk);
+        end
         // 失敗の応答の値に従って受信FIFOを読みに行かず，状態を読み直し続ける
-        if (rx_not_empty)
+        if (rx_not_empty) begin
             fail("失敗の応答の値に従って受信FIFOを読み出している");
-        if (model_status_errors != 0)
+        end
+        if (model_status_errors != 0) begin
             fail($sformatf("状態を読み直していない(残りの失敗の応答%0d回)", model_status_errors));
+        end
         // 読み直した状態に従って，後から届いたバイトを受け取る
         model_rx_fifo = '{8'hc1};
         receive(1);
@@ -538,11 +599,14 @@ module uart_bridge_tb;
         model_fifo_errors = 1;
         model_rx_fifo = '{8'hc2, 8'hc3};
         receive(2);
-        repeat (200) @(negedge clk);
+        repeat (200) begin
+            @(negedge clk);
+        end
         // 失敗の応答に添えた値は入らず，受信FIFOのバイトだけを受け取る
         expect_received('{8'hc2, 8'hc3});
-        if (rx_not_empty)
+        if (rx_not_empty) begin
             fail("失敗の応答に添えた値が受信バッファに入っている");
+        end
 
         // 送信FIFOへの書き込みに失敗の応答を返す
         `BEGIN_TEST("書き込みの失敗の応答でも送信バッファから取り除き，次のバイトへ進む");
@@ -551,7 +615,9 @@ module uart_bridge_tb;
         push_tx(8'hd1);
         push_tx(8'hd2);
         wait_tx(1);
-        repeat (200) @(negedge clk);
+        repeat (200) begin
+            @(negedge clk);
+        end
         // 失敗したバイトは書き直さず，次のバイトだけが書き込まれる
         expect_sent('{8'hd2});
 
@@ -560,8 +626,9 @@ module uart_bridge_tb;
 
         // 合否の件数を表示し，不合格があれば失敗として終える
         $display("==== 合格 %0d件，不合格 %0d件 ====", passed, failed);
-        if (failed > 0)
+        if (failed > 0) begin
             $fatal(1, "不合格のテストケースがあります");
+        end
         $finish;
     end
 

@@ -31,11 +31,13 @@ module tb_rom (
     // 上限を超える範囲へ書き込もうとするとシミュレーションを終える
     function automatic void place(input int addr, input machine_t instructions[$]);
         // 上限を超える範囲は格納できないため，テストケースの誤りとして終える
-        if (addr + instructions.size() > CAPACITY)
+        if (addr + instructions.size() > CAPACITY) begin
             $fatal(1, "tb_rom: 番地%0dから%0d命令を書き込むと上限%0dを超えます", addr, instructions.size(), CAPACITY);
+        end
         // 指定した番地から順に書き込む
-        foreach (instructions[i])
+        foreach (instructions[i]) begin
             machines[addr + i] = instructions[i];
+        end
         // 書き込んだ最後の番地の次までを有効な命令数とする
         size = addr + instructions.size();
     endfunction

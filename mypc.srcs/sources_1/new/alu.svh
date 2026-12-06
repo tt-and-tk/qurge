@@ -44,29 +44,37 @@ package alu_p;
         machine_p::addr_t addr
     );
         // CPU内のレジスタ
-        if (6'h00 <= addr && addr <= 6'h0f)
+        if (6'h00 <= addr && addr <= 6'h0f) begin
             is_readable = util_p::TRUE;
+        end
         // スタックポインタ
-        else if (addr == 6'h10)
+        else if (addr == 6'h10) begin
             is_readable = util_p::TRUE;
+        end
         // システムコールハンドラの番地
-        else if (addr == 6'h11)
+        else if (addr == 6'h11) begin
             is_readable = util_p::TRUE;
+        end
         // カーネルモードからの戻り先
-        else if (addr == 6'h12)
+        else if (addr == 6'h12) begin
             is_readable = util_p::TRUE;
+        end
         // ユーザーモードの領域の先頭の番地
-        else if (addr == 6'h13)
+        else if (addr == 6'h13) begin
             is_readable = util_p::TRUE;
+        end
         // ユーザーモードの領域の大きさ
-        else if (addr == 6'h14)
+        else if (addr == 6'h14) begin
             is_readable = util_p::TRUE;
+        end
         // 例外ハンドラの番地
-        else if (addr == 6'h15)
+        else if (addr == 6'h15) begin
             is_readable = util_p::TRUE;
+        end
         // 例外の原因
-        else if (addr == 6'h16)
+        else if (addr == 6'h16) begin
             is_readable = util_p::TRUE;
+        end
         // 割り込みハンドラの番地
         else if (addr == 6'h17) begin
             is_readable = util_p::TRUE;
@@ -84,96 +92,125 @@ package alu_p;
             is_readable = util_p::FALSE;
         end
         // フラグ
-        else if (addr == 6'h1c)
+        else if (addr == 6'h1c) begin
             is_readable = util_p::TRUE;
+        end
         // 引数が格納されているレジスタの一つ目の番地
-        else if (addr == 6'h1d)
+        else if (addr == 6'h1d) begin
             is_readable = util_p::TRUE;
+        end
         // 演算結果
-        else if (addr == 6'h1e)
+        else if (addr == 6'h1e) begin
             is_readable = util_p::TRUE;
+        end
         // プログラムカウンタ
-        else if (addr == 6'h1f)
+        else if (addr == 6'h1f) begin
             is_readable = util_p::TRUE;
+        end
         // タクトスイッチ
-        else if (addr == 6'h20)
+        else if (addr == 6'h20) begin
             is_readable = util_p::TRUE;
+        end
         // DIPスイッチ
-        else if (addr == 6'h21)
+        else if (addr == 6'h21) begin
             is_readable = util_p::TRUE;
+        end
         // LED
-        else if (addr == 6'h22)
+        else if (addr == 6'h22) begin
             is_readable = util_p::FALSE;
+        end
         // RGB LED
-        else if (addr == 6'h23)
+        else if (addr == 6'h23) begin
             is_readable = util_p::FALSE;
+        end
         // Pmod A
-        else if (addr == 6'h24)
+        else if (addr == 6'h24) begin
             is_readable = util_p::FALSE;
+        end
         // Pmod B
-        else if (addr == 6'h25)
+        else if (addr == 6'h25) begin
             is_readable = util_p::FALSE;
+        end
         // AR8〜AR13
-        else if (addr == 6'h26)
+        else if (addr == 6'h26) begin
             is_readable = util_p::TRUE;
+        end
         // AR0〜AR7
-        else if (addr == 6'h28)
+        else if (addr == 6'h28) begin
             is_readable = util_p::FALSE;
+        end
         // I2C
-        else if (addr == 6'h27)
+        else if (addr == 6'h27) begin
             is_readable = util_p::FALSE;
+        end
         // 空き
-        else if (addr == 6'h29)
+        else if (addr == 6'h29) begin
             is_readable = util_p::FALSE;
+        end
         // SPI
-        else if (addr == 6'h2a)
+        else if (addr == 6'h2a) begin
             is_readable = util_p::TRUE;
+        end
         // アナログピン
-        else if (addr == 6'h2b)
+        else if (addr == 6'h2b) begin
             is_readable = util_p::FALSE;    // オミット
+        end
         // XADC
-        else if (addr == 6'h2c)
+        else if (addr == 6'h2c) begin
             is_readable = util_p::FALSE;    // オミット
+        end
         // GPIO
-        else if (6'h2d <= addr && addr <= 6'h30)
+        else if (6'h2d <= addr && addr <= 6'h30) begin
             is_readable = util_p::FALSE;
+        end
         // UART
-        else if (addr == 6'h31)
+        else if (addr == 6'h31) begin
             is_readable = util_p::TRUE;
+        end
         // 空き
-        else if (6'h32 <= addr && addr <= 6'h34)
+        else if (6'h32 <= addr && addr <= 6'h34) begin
             is_readable = util_p::FALSE;
+        end
         // 定義されていない
-        else
+        else begin
             is_readable = util_p::FALSE;
+        end
     endfunction
     function util_p::bool_t is_writable(  // そのアドレスのレジスタが，カーネルモードで書き込み可能か
         machine_p::addr_t addr
     );
         // CPU内のレジスタ
-        if (6'h00 <= addr && addr <= 6'h0f)
+        if (6'h00 <= addr && addr <= 6'h0f) begin
             is_writable = util_p::TRUE;
+        end
         // スタックポインタ
-        else if (addr == 6'h10)
+        else if (addr == 6'h10) begin
             is_writable = util_p::TRUE;
+        end
         // システムコールハンドラの番地
-        else if (addr == 6'h11)
+        else if (addr == 6'h11) begin
             is_writable = util_p::TRUE;
+        end
         // カーネルモードからの戻り先
-        else if (addr == 6'h12)
+        else if (addr == 6'h12) begin
             is_writable = util_p::TRUE;
+        end
         // ユーザーモードの領域の先頭の番地
-        else if (addr == 6'h13)
+        else if (addr == 6'h13) begin
             is_writable = util_p::TRUE;
+        end
         // ユーザーモードの領域の大きさ
-        else if (addr == 6'h14)
+        else if (addr == 6'h14) begin
             is_writable = util_p::TRUE;
+        end
         // 例外ハンドラの番地
-        else if (addr == 6'h15)
+        else if (addr == 6'h15) begin
             is_writable = util_p::TRUE;
+        end
         // 例外の原因．例外ハンドラへ飛ぶときにだけ書き換わる
-        else if (addr == 6'h16)
+        else if (addr == 6'h16) begin
             is_writable = util_p::FALSE;
+        end
         // 割り込みハンドラの番地
         else if (addr == 6'h17) begin
             is_writable = util_p::TRUE;
@@ -191,98 +228,127 @@ package alu_p;
             is_writable = util_p::FALSE;
         end
         // フラグ
-        else if (addr == 6'h1c)
+        else if (addr == 6'h1c) begin
             is_writable = util_p::FALSE;
+        end
         // 引数が格納されているレジスタの一つ目の番地
-        else if (addr == 6'h1d)
+        else if (addr == 6'h1d) begin
             is_writable = util_p::TRUE;
+        end
         // 演算結果
-        else if (addr == 6'h1e)
+        else if (addr == 6'h1e) begin
             is_writable = util_p::TRUE;
+        end
         // プログラムカウンタ
-        else if (addr == 6'h1f)
+        else if (addr == 6'h1f) begin
             is_writable = util_p::FALSE;
+        end
         // タクトスイッチ
-        else if (addr == 6'h20)
+        else if (addr == 6'h20) begin
             is_writable = util_p::FALSE;
+        end
         // DIPスイッチ
-        else if (addr == 6'h21)
+        else if (addr == 6'h21) begin
             is_writable = util_p::FALSE;
+        end
         // LED
-        else if (addr == 6'h22)
+        else if (addr == 6'h22) begin
             is_writable = util_p::TRUE;
+        end
         // RGB LED
-        else if (addr == 6'h23)
+        else if (addr == 6'h23) begin
             is_writable = util_p::TRUE;
+        end
         // Pmod A
-        else if (addr == 6'h24)
+        else if (addr == 6'h24) begin
             is_writable = util_p::TRUE;
+        end
         // Pmod B
-        else if (addr == 6'h25)
+        else if (addr == 6'h25) begin
             is_writable = util_p::TRUE;
+        end
         // AR8〜AR13
-        else if (addr == 6'h26)
+        else if (addr == 6'h26) begin
             is_writable = util_p::TRUE;
+        end
         // AR0〜AR7
-        else if (addr == 6'h28)
+        else if (addr == 6'h28) begin
             is_writable = util_p::TRUE;
+        end
         // I2C
-        else if (addr == 6'h27)
+        else if (addr == 6'h27) begin
             is_writable = util_p::TRUE;
+        end
         // 空き
-        else if (addr == 6'h29)
+        else if (addr == 6'h29) begin
             is_writable = util_p::FALSE;
+        end
         // SPI
-        else if (addr == 6'h2a)
+        else if (addr == 6'h2a) begin
             is_writable = util_p::TRUE;
+        end
         // アナログピン
-        else if (addr == 6'h2b)
+        else if (addr == 6'h2b) begin
             is_writable = util_p::FALSE;    // オミット
+        end
         // XADC
-        else if (addr == 6'h2c)
+        else if (addr == 6'h2c) begin
             is_writable = util_p::FALSE;    // オミット
+        end
         // GPIO
-        else if (6'h2d <= addr && addr <= 6'h30)
+        else if (6'h2d <= addr && addr <= 6'h30) begin
             is_writable = util_p::TRUE;
+        end
         // UART
-        else if (addr == 6'h31)
+        else if (addr == 6'h31) begin
             is_writable = util_p::TRUE;
+        end
         // 空き
-        else if (6'h32 <= addr && addr <= 6'h34)
+        else if (6'h32 <= addr && addr <= 6'h34) begin
             is_writable = util_p::FALSE;
+        end
         // 定義されていない
-        else
+        else begin
             is_writable = util_p::FALSE;
+        end
     endfunction
     function register_t used_bits(  // そのアドレスのレジスタで使うビットを1で表した値．使わないビットは常に0になる
         machine_p::addr_t addr
     );
         // CPU内のレジスタ
-        if (6'h00 <= addr && addr <= 6'h0f)
+        if (6'h00 <= addr && addr <= 6'h0f) begin
             used_bits = '1;
+        end
         // スタックポインタ
-        else if (addr == 6'h10)
+        else if (addr == 6'h10) begin
             used_bits = '1;
+        end
         // システムコールハンドラの番地
-        else if (addr == 6'h11)
+        else if (addr == 6'h11) begin
             used_bits = '1;
+        end
         // カーネルモードからの戻り先
-        else if (addr == 6'h12)
+        else if (addr == 6'h12) begin
             used_bits = '1;
+        end
         // ユーザーモードの領域の先頭の番地．メモリの番地を表せるビットのうち，下位3ビットを除いたもの．
         // 8の倍数に揃えるのは，領域の先頭から8の倍数だけ離れた位置に置く命令(8バイト)を，メインメモリでも8の倍数の番地に置くため
-        else if (addr == 6'h13)
+        else if (addr == 6'h13) begin
             used_bits = register_t'(ram_p::RAM_SIZE - 1) & ~register_t'(7);
+        end
         // ユーザーモードの領域の大きさ．メモリの容量(メモリ全体を領域にする場合の大きさ)までを表せるビットのうち，下位3ビットを除いたもの．
         // 8の倍数に揃えるのは，領域の末尾に命令の一部だけが入る形にしないため
-        else if (addr == 6'h14)
+        else if (addr == 6'h14) begin
             used_bits = register_t'(ram_p::RAM_SIZE * 2 - 1) & ~register_t'(7);
+        end
         // 例外ハンドラの番地
-        else if (addr == 6'h15)
+        else if (addr == 6'h15) begin
             used_bits = '1;
+        end
         // 例外の原因．原因の番号を表せるビット
-        else if (addr == 6'h16)
+        else if (addr == 6'h16) begin
             used_bits = register_t'(2 ** $bits(exception_cause_enum) - 1);
+        end
         // 割り込みハンドラの番地
         else if (addr == 6'h17) begin
             used_bits = '1;
@@ -300,78 +366,102 @@ package alu_p;
             used_bits = '0;
         end
         // フラグ．値を格納する命令がない
-        else if (addr == 6'h1c)
+        else if (addr == 6'h1c) begin
             used_bits = '0;
+        end
         // 引数が格納されているレジスタの一つ目の番地
-        else if (addr == 6'h1d)
+        else if (addr == 6'h1d) begin
             used_bits = '1;
+        end
         // 演算結果
-        else if (addr == 6'h1e)
+        else if (addr == 6'h1e) begin
             used_bits = '1;
+        end
         // プログラムカウンタ．値はレジスタ配列ではなく命令の番地として別に持つ
-        else if (addr == 6'h1f)
+        else if (addr == 6'h1f) begin
             used_bits = '0;
+        end
         // タクトスイッチ
-        else if (addr == 6'h20)
+        else if (addr == 6'h20) begin
             used_bits = 32'hf;
+        end
         // DIPスイッチ
-        else if (addr == 6'h21)
+        else if (addr == 6'h21) begin
             used_bits = 32'h3;
+        end
         // LED
-        else if (addr == 6'h22)
+        else if (addr == 6'h22) begin
             used_bits = 32'hf;
+        end
         // RGB LED
-        else if (addr == 6'h23)
+        else if (addr == 6'h23) begin
             used_bits = 32'h3f;
+        end
         // Pmod A
-        else if (addr == 6'h24)
+        else if (addr == 6'h24) begin
             used_bits = 32'hff;
+        end
         // Pmod B
-        else if (addr == 6'h25)
+        else if (addr == 6'h25) begin
             used_bits = 32'hff;
+        end
         // AR8〜AR13
-        else if (addr == 6'h26)
+        else if (addr == 6'h26) begin
             used_bits = 32'h3f;
+        end
         // I2C
-        else if (addr == 6'h27)
+        else if (addr == 6'h27) begin
             used_bits = 32'h7;
+        end
         // AR0〜AR7
-        else if (addr == 6'h28)
+        else if (addr == 6'h28) begin
             used_bits = 32'hff;
+        end
         // 空き
-        else if (addr == 6'h29)
+        else if (addr == 6'h29) begin
             used_bits = '0;
+        end
         // SPI
-        else if (addr == 6'h2a)
+        else if (addr == 6'h2a) begin
             used_bits = 32'hf;
+        end
         // アナログピン
-        else if (addr == 6'h2b)
+        else if (addr == 6'h2b) begin
             used_bits = '0;    // オミット
+        end
         // XADC
-        else if (addr == 6'h2c)
+        else if (addr == 6'h2c) begin
             used_bits = '0;    // オミット
+        end
         // GPIO0〜GPIO7．どのピンにも出力しない
-        else if (addr == 6'h2d)
+        else if (addr == 6'h2d) begin
             used_bits = '0;
+        end
         // GPIO8〜GPIO15
-        else if (addr == 6'h2e)
+        else if (addr == 6'h2e) begin
             used_bits = 32'hff;
+        end
         // GPIO16〜GPIO23
-        else if (addr == 6'h2f)
+        else if (addr == 6'h2f) begin
             used_bits = 32'hff;
+        end
         // GPIO24〜GPIO26
-        else if (addr == 6'h30)
+        else if (addr == 6'h30) begin
             used_bits = 32'h7;
+        end
         // UART．使うビットは，値を保持する，橋渡し回路の状態を写すビット(16〜25ビット目)である
         // 書き込む値のビット(0〜9ビット目)は，指示や通知として橋渡し回路へ伝わり，値を保持せず常に0として読む
-        else if (addr == 6'h31)
+        else if (addr == 6'h31) begin
             used_bits = 32'h03ff_0000;
+        end
         // 空き
-        else if (6'h32 <= addr && addr <= 6'h34)
+        else if (6'h32 <= addr && addr <= 6'h34) begin
             used_bits = '0;
+        end
         // 定義されていない
-        else
+        else begin
             used_bits = '0;
+        end
     endfunction
     function util_p::bool_t is_partially_reflected(  // そのアドレスのレジスタが，読み書きの両方ができ，書き込んだ値の一部のビットだけが反映されるレジスタか
         machine_p::addr_t addr
@@ -449,7 +539,9 @@ package alu_p;
         end else begin
             unique case (m_type)
                 // 処理を実行しないだけなので，funcがNOPであれば常に有効
-                N_TYPE: is_instruction_executable = (func == NOP);
+                N_TYPE: begin
+                    is_instruction_executable = (func == NOP);
+                end
                 P_TYPE: begin
                     unique case (func)
                         // 単項演算: 読み出し元1つと書き込み先が有効か
@@ -536,7 +628,9 @@ package alu_p;
                     endcase
                 end
                 // 定義されていない命令タイプは無効扱い
-                default: is_instruction_executable = util_p::FALSE;
+                default: begin
+                    is_instruction_executable = util_p::FALSE;
+                end
             endcase
         end
     endfunction

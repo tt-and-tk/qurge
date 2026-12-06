@@ -45,7 +45,9 @@ module cpu_tb;
     logic resetn = 1'b0;  // リセット(Lowで有効)
 
     // 10nsごとに1周期のクロックを作る
-    always #5 clk = ~clk;
+    always begin
+        #5 clk = ~clk;
+    end
 
     rom_read_if  rom_read1();  // CPUとROMの接続(1つ目の読み出しポート)
     rom_read_if  rom_read2();  // CPUとROMの接続(2つ目の読み出しポート)
@@ -177,8 +179,9 @@ module cpu_tb;
     // 受信バッファ．読み終えた通知を受けたら先頭のバイトを取り除く
     always @(posedge clk) begin
         // 読み終えた通知を受け，バイトがあれば先頭を取り除く(リセットでは消さない．テストケースが実行前に入れた列を残すため)
-        if (resetn && uart_rx_pop && uart_rx_queue.size() > 0)
+        if (resetn && uart_rx_pop && uart_rx_queue.size() > 0) begin
             void'(uart_rx_queue.pop_front());
+        end
         // 取り除いた後の状態を出す
         uart_rx_not_empty <= uart_rx_queue.size() > 0;
         uart_rx_head      <= (uart_rx_queue.size() > 0) ? uart_rx_queue[0] : 8'h00;
@@ -187,8 +190,9 @@ module cpu_tb;
     // 送信バッファ．送信の指示を受け，空きがあれば送信するデータを記録する
     always @(posedge clk) begin
         // 空きがあれば記録する
-        if (resetn && uart_tx_push && uart_tx_log.size() < UART_TX_DEPTH)
+        if (resetn && uart_tx_push && uart_tx_log.size() < UART_TX_DEPTH) begin
             uart_tx_log.push_back(uart_tx_data);
+        end
         // 記録した後の状態を出す
         uart_tx_not_full <= uart_tx_log.size() < UART_TX_DEPTH;
     end
@@ -248,8 +252,9 @@ module cpu_tb;
 
     // CPUの現在のレジスタの値と動作状態を，実行を終えた時点の値として写し取る
     function automatic void take_snapshot();
-        for (int i = 0; i <= REGISTER_MAX_ADDR; i++)
+        for (int i = 0; i <= REGISTER_MAX_ADDR; i++) begin
             regs[i] = dut.alu_sv_0.register[i];
+        end
         // PCはレジスタ配列ではなく，実行段の命令の番地を保持するex_pcから写し取る(実行段で停止した場合は停止した番地になる)
         regs[PC_ADDR] = dut.alu_sv_0.ex_pc;
         // 動作状態はレジスタ配列ではなく，CPUの中の状態から写し取る
@@ -270,19 +275,29 @@ module cpu_tb;
     function automatic void set_ram_byte(input int addr, input logic [7:0] value);
         // メインメモリは番地を4で割った余りごとに別の配列(レーン)へ分けて持っている
         case (addr % 4)
-            0: ram.memory_lane_0[addr / 4] = value;
-            1: ram.memory_lane_1[addr / 4] = value;
-            2: ram.memory_lane_2[addr / 4] = value;
-            default: ram.memory_lane_3[addr / 4] = value;
+            0: begin
+                ram.memory_lane_0[addr / 4] = value;
+            end
+            1: begin
+                ram.memory_lane_1[addr / 4] = value;
+            end
+            2: begin
+                ram.memory_lane_2[addr / 4] = value;
+            end
+            default: begin
+                ram.memory_lane_3[addr / 4] = value;
+            end
         endcase
     endfunction
 
     // 命令列をメインメモリの指定した番地から直接書き込む．各命令の下位のバイトほど小さい番地に置く
     function automatic void put_instructions(input int addr, input machine_queue_t instructions);
         // 1命令ずつ，8バイトを下位のバイトから順に書き込む
-        foreach (instructions[i])
-            for (int b = 0; b < 8; b++)
+        foreach (instructions[i]) begin
+            for (int b = 0; b < 8; b++) begin
                 set_ram_byte(addr + i * 8 + b, instructions[i][b * 8 +: 8]);
+            end
+        end
     endfunction
 
     // 命令列をROMの先頭へ，ROMの末尾へ置く命令列をROMの末尾へ書き込む．
@@ -302,29 +317,35 @@ module cpu_tb;
 
         // 命令列の直後の番地を正常終了を表す命令の番地とし，そこに自分自身へジャンプする命令を置く
         end_pc = body.size();
-        if (append_end)
+        if (append_end) begin
             instructions.push_back(jmp(6'h00, im(end_pc)));
+        end
 
         // リセットを入れる
         @(negedge clk);
         resetn = 1'b0;
         // リセット中に，メインメモリを消す(残す指定がなければ)
-        if (!keep_ram)
+        if (!keep_ram) begin
             clear_ram();
+        end
         // リセット中に，囮の命令列を書き込む(メモリを消した後に書くため，消す処理より後に置く)
         put_instructions(DECOY_CODE_BASE, decoy_code);
         // リセット中に，領域の先頭へ置く命令列を，ユーザーモードの正常終了を表す命令を付けて書き込む(同じくメモリを消した後に書く)
-        if (user_code.size() > 0)
+        if (user_code.size() > 0) begin
             put_instructions(user_base, {user_code, jmp(6'h00, im(user_code.size()))});
+        end
         // リセット中に，命令列をROMへ書き込む
         rom.load(instructions);
         // リセット中に，ROMの末尾へ置く命令列を書き込む(有効な命令数がROMの命令数の上限まで広がる)
-        if (rom_tail.size() > 0)
+        if (rom_tail.size() > 0) begin
             rom.place(rom_p::MAX_LINE_NUM - rom_tail.size(), rom_tail);
+        end
         // リセット中に，前の実行で送信バッファへ入ったバイトを消す
         uart_tx_log.delete();
         // リセットを2サイクル保ってから解除する
-        repeat (2) @(negedge clk);
+        repeat (2) begin
+            @(negedge clk);
+        end
         resetn = 1'b1;
 
         // 実行段が取得し直すサイクルに先行取得する即値のジャンプが届いたかを，まだ届いていない状態から数え始める
@@ -351,8 +372,9 @@ module cpu_tb;
                 handler_pc = dut.alu_sv_0.register[jumped_by_interrupt ? IENTRY_ADDR : EENTRY_ADDR];
             end
             // 実行段が取得し直すと決まったサイクルに，先行取得する即値のジャンプが届いたかを控える
-            if (dut.alu_sv_0.ex_redirects && dut.alu_sv_0.push_early_jump)
+            if (dut.alu_sv_0.ex_redirects && dut.alu_sv_0.push_early_jump) begin
                 redirect_met_early_jump = 1'b1;
+            end
             // クロックの立ち上がりで更新された値が確定するのを待つ
             @(posedge clk);
             #1;
@@ -406,11 +428,13 @@ module cpu_tb;
         // 実行を終えた時点のレジスタの値を写し取る
         take_snapshot();
         // 命令を置けない番地へ進んで停止した場合は，控えておいたその番地を停止した番地とする
-        if (outcome == HALTED && unreachable_halt)
+        if (outcome == HALTED && unreachable_halt) begin
             regs[PC_ADDR] = unreachable_pc;
+        end
         // ハンドラへ飛んで終わった場合は，控えておいた戻り先として書き込むPCとする
-        if (outcome == JUMPED_TO_HANDLER)
+        if (outcome == JUMPED_TO_HANDLER) begin
             regs[PC_ADDR] = jump_pc;
+        end
     endtask
 
     // ===== 合否の判定 =====
@@ -424,13 +448,16 @@ module cpu_tb;
     // 実行中のテストケースを，不一致の有無に応じて合格・不合格の件数へ数える
     function automatic void finish_test();
         // 数えていないテストケースがなければ何もしない
-        if (!test_open)
+        if (!test_open) begin
             return;
+        end
         // 不一致がなければ合格，あれば不合格として数える
-        if (test_errors == 0)
+        if (test_errors == 0) begin
             passed++;
-        else
+        end
+        else begin
             failed++;
+        end
         test_open = 1'b0;
     endfunction
 
@@ -466,34 +493,40 @@ module cpu_tb;
 
     // 直前の実行が正常終了したことを確かめる
     function automatic void expect_end();
-        if (outcome != ENDED)
+        if (outcome != ENDED) begin
             fail($sformatf("正常終了していない(%s，PC=%0d)", outcome.name(), regs[PC_ADDR]));
+        end
     endfunction
 
     // 直前の実行が，指定した番地の命令で停止したことを確かめる
     function automatic void expect_halt(input int pc);
         // 停止していない
-        if (outcome != HALTED)
+        if (outcome != HALTED) begin
             fail($sformatf("停止していない(%s，PC=%0d)", outcome.name(), regs[PC_ADDR]));
+        end
         // 停止したが，番地が違う
-        else if (regs[PC_ADDR] != pc)
+        else if (regs[PC_ADDR] != pc) begin
             fail($sformatf("停止した番地: 期待値%0d，実際%0d", pc, regs[PC_ADDR]));
+        end
     endfunction
 
     // 直前の実行を終えた時点のレジスタの値を確かめる
     function automatic void expect_reg(input addr_t addr, input logic [31:0] value);
-        if (regs[addr] !== value)
+        if (regs[addr] !== value) begin
             fail($sformatf("レジスタ0x%02h: 期待値0x%08h，実際0x%08h", addr, value, regs[addr]));
+        end
     endfunction
 
     // 直前の実行を終えた時点の動作状態を確かめる
     function automatic void expect_kernel_mode(input bit value);
         // 期待値ごとに，日本語の文字列を書式へ直接書く(xsimは日本語の文字列リテラルを値として渡すと文字化けさせるため)
         if (kernel_mode !== value) begin
-            if (value)
+            if (value) begin
                 fail($sformatf("動作状態: 期待値カーネルモード，実際ユーザーモード"));
-            else
+            end
+            else begin
                 fail($sformatf("動作状態: 期待値ユーザーモード，実際カーネルモード"));
+            end
         end
     endfunction
 
@@ -511,8 +544,9 @@ module cpu_tb;
             return;
         end
         // 例外を起こした命令のPCが違う
-        if (regs[PC_ADDR] != pc)
+        if (regs[PC_ADDR] != pc) begin
             fail($sformatf("例外を起こした命令のPC: 期待値%0d，実際%0d", pc, regs[PC_ADDR]));
+        end
         // 戻り先に，例外を起こした命令のPCが入る
         expect_reg(KRET_ADDR, pc);
         // 原因のレジスタに，原因の番号が入る
@@ -520,8 +554,9 @@ module cpu_tb;
         // カーネルモードに切り替わる
         expect_kernel_mode(1'b1);
         // 例外ハンドラの番地から取得し直す
-        if (!handler_redirected)
+        if (!handler_redirected) begin
             fail($sformatf("例外ハンドラの番地(%0d)から取得し直していない", handler_pc));
+        end
     endfunction
 
     // 直前の実行が，指定したPCの命令を取得する前に割り込みハンドラへ飛んで終わったことを確かめる
@@ -568,21 +603,24 @@ module cpu_tb;
 
     // メインメモリの指定した番地の1バイトを確かめる
     function automatic void expect_mem(input int addr, input logic [7:0] value);
-        if (ram_byte(addr) !== value)
+        if (ram_byte(addr) !== value) begin
             fail($sformatf("メモリ0x%04h番地: 期待値0x%02h，実際0x%02h", addr, value, ram_byte(addr)));
+        end
     endfunction
 
     // メインメモリの指定した番地から4バイトを，下位バイトを小さい番地に置いた32ビット値として確かめる
     function automatic void expect_mem32(input int addr, input logic [31:0] value);
         // 1バイトずつ，下位のバイトから順に確かめる
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < 4; i++) begin
             expect_mem(addr + i, value[i * 8 +: 8]);
+        end
     endfunction
 
     // 直前の実行の所要サイクル数を確かめる
     function automatic void expect_cycles(input int value);
-        if (cycles != value)
+        if (cycles != value) begin
             fail($sformatf("所要サイクル数: 期待値%0d，実際%0d", value, cycles));
+        end
     endfunction
 
     // ===== テストケース =====
@@ -907,10 +945,12 @@ module cpu_tb;
 
         foreach (cases[i]) begin
             // 分岐するかどうかを名前に含めてテストケースを始める
-            if (cases[i].taken)
+            if (cases[i].taken) begin
                 begin_test($sformatf("%s(0x%08h, 0x%08h)は分岐する", cases[i].name, cases[i].rs1, cases[i].rs2));
-            else
+            end
+            else begin
                 begin_test($sformatf("%s(0x%08h, 0x%08h)は分岐しない", cases[i].name, cases[i].rs1, cases[i].rs2));
+            end
             // r1・r2を比較し，成立すれば2つ先の番地へ分岐し，不成立ならr3へ1を代入する命令を通る
             run('{movi(1, cases[i].rs1), movi(2, cases[i].rs2),
                   raw(3'h4, cases[i].func, 1, 2, 0, im(2)), movi(3, 32'd1)});
@@ -1294,10 +1334,12 @@ module cpu_tb;
             write_cause = spec_writable(addr) ? EXCEPTION_PRIVILEGED : EXCEPTION_ILLEGAL;
 
             // 読み出せるかどうかを名前に含めてテストケースを始める
-            if (spec_readable(addr))
+            if (spec_readable(addr)) begin
                 begin_test($sformatf("レジスタ0x%02hはカーネルモードで読み出せる", addr));
-            else
+            end
+            else begin
                 begin_test($sformatf("レジスタ0x%02hをカーネルモードで読み出すと停止する", addr));
+            end
             // その番地のレジスタをMOVでr2へ読み出す
             run('{movi(1, 32'h77), movr(2, addr)});
             // 読み出せるなら正常終了し，読み出せないならMOVの番地で停止してr2は書き換わらない
@@ -1310,23 +1352,29 @@ module cpu_tb;
             end
 
             // 書き込めるかどうかを名前に含めてテストケースを始める
-            if (spec_writable(addr))
+            if (spec_writable(addr)) begin
                 begin_test($sformatf("レジスタ0x%02hへカーネルモードで書き込める", addr));
-            else
+            end
+            else begin
                 begin_test($sformatf("レジスタ0x%02hへカーネルモードで書き込むと停止する", addr));
+            end
             // その番地のレジスタへMOVで0を書き込む
             run('{nop(), movi(addr, 32'h0)});
             // 書き込めるなら正常終了し，書き込めないならMOVの番地で停止する
-            if (spec_writable(addr))
+            if (spec_writable(addr)) begin
                 expect_end();
-            else
+            end
+            else begin
                 expect_halt(1);
+            end
 
             // ユーザーモードで読み出せるかどうかを名前に含めてテストケースを始める
-            if (user_readable)
+            if (user_readable) begin
                 begin_test($sformatf("レジスタ0x%02hはユーザーモードで読み出せる", addr));
-            else
+            end
+            else begin
                 begin_test($sformatf("レジスタ0x%02hをユーザーモードで読み出すと例外を起こす", addr));
+            end
             // ユーザーモードへ移ってから，その番地のレジスタをMOVでr2へ読み出す
             user_code = '{movi(1, 32'h77), movr(2, addr)};
             run(enter_user_mode());
@@ -1341,10 +1389,12 @@ module cpu_tb;
             end
 
             // ユーザーモードで書き込めるかどうかを名前に含めてテストケースを始める
-            if (user_writable)
+            if (user_writable) begin
                 begin_test($sformatf("レジスタ0x%02hへユーザーモードで書き込める", addr));
-            else
+            end
+            else begin
                 begin_test($sformatf("レジスタ0x%02hへユーザーモードで書き込むと例外を起こす", addr));
+            end
             // ユーザーモードへ移ってから，その番地のレジスタへMOVで0を書き込む
             user_code = '{nop(), movi(addr, 32'h0)};
             run(enter_user_mode());
@@ -1397,10 +1447,12 @@ module cpu_tb;
             // 割り算の除数に使うr2へ1を入れてから，確かめる命令を実行する
             run('{movi(2, 32'd1), cases[i].instruction});
             // カーネルモードで実行するため，例外を起こすなら確かめる命令の番地で停止し，起こさないなら正常終了する
-            if (cases[i].raises)
+            if (cases[i].raises) begin
                 expect_halt(1);
-            else
+            end
+            else begin
                 expect_end();
+            end
         end
 
         // immを扱わないADDで，imm[32](即値使用フラグの位置)を1にして3+4を計算する
@@ -2535,26 +2587,34 @@ module cpu_tb;
         // 正常終了する
         expect_end();
         // LED・RGB LED・Pmodへ書いた値がそのままピンに出る
-        if (led !== 4'h5)
+        if (led !== 4'h5) begin
             fail($sformatf("LED: 期待値0x5，実際0x%h", led));
-        if (rgb_led !== 6'h2a)
+        end
+        if (rgb_led !== 6'h2a) begin
             fail($sformatf("RGB LED: 期待値0x2a，実際0x%h", rgb_led));
-        if (ja !== 8'ha5 || jb !== 8'h5a)
+        end
+        if (ja !== 8'ha5 || jb !== 8'h5a) begin
             fail($sformatf("Pmod A・B: 期待値0xa5・0x5a，実際0x%h・0x%h", ja, jb));
+        end
         // AR0〜AR7へ書いた値がそのまま出る
-        if (ar !== 8'h81)
+        if (ar !== 8'h81) begin
             fail($sformatf("AR0〜AR7: 期待値0x81，実際0x%h", ar));
+        end
         // AR8〜AR13へ書いた値が，ビットごとに対応するEthernetモジュールのピンに出る
-        if ({eth_sck, eth_mosi, eth_csn, eth_rstn} !== 4'b1101)
+        if ({eth_sck, eth_mosi, eth_csn, eth_rstn} !== 4'b1101) begin
             fail($sformatf("Ethernetモジュール(SCK,MOSI,CSn,RSTn): 期待値1101，実際%b", {eth_sck, eth_mosi, eth_csn, eth_rstn}));
+        end
         // Arduinoの単体ピン・I2C・SPIへ書いた値が，ビットごとに対応するピンに出る
-        if ({a, ar_sda, ar_scl} !== 3'b101)
+        if ({a, ar_sda, ar_scl} !== 3'b101) begin
             fail($sformatf("A・AR_SDA・AR_SCL: 期待値101，実際%b", {a, ar_sda, ar_scl}));
-        if ({ck_sck, ck_mosi, ck_ss} !== 3'b110)
+        end
+        if ({ck_sck, ck_mosi, ck_ss} !== 3'b110) begin
             fail($sformatf("SPI(SCK,MOSI,SS): 期待値110，実際%b", {ck_sck, ck_mosi, ck_ss}));
+        end
         // GPIOの3つのレジスタへ書いた値が，GPIO番号の順に並んで出る
-        if (gpio !== 19'h54281)
+        if (gpio !== 19'h54281) begin
             fail($sformatf("GPIO8〜GPIO26: 期待値0x54281，実際0x%h", gpio));
+        end
 
         // 出力用の各レジスタとGPIO0へ，全ビットが1の値を書き込む
         `BEGIN_TEST("出力用のレジスタは使うビットだけが書き込んだ値になり，使わないビットは0になる");
@@ -2747,8 +2807,9 @@ module cpu_tb;
         expect_reg(SP_ADDR, 32'h8000);
         expect_reg(PC_ADDR, 32'd0);
         // リセットを入れていないので，停止したまま
-        if (dut.alu_sv_0.is_halted !== 1'b1)
+        if (dut.alu_sv_0.is_halted !== 1'b1) begin
             fail($sformatf("リセットを入れる前に停止が解除された"));
+        end
 
         // メモリの値を1増やしてから停止する命令列を実行する
         `BEGIN_TEST("停止後のリセットでメモリを保持したまま先頭から実行し直す");
@@ -2835,7 +2896,9 @@ module cpu_tb;
         run('{movi(1, 32'd1)});
         base = cycles;
         body = '{movi(1, 32'd1)};
-        repeat (10) body.push_back(add(1, 1, 1));
+        repeat (10) begin
+            body.push_back(add(1, 1, 1));
+        end
         run(body);
         // 1を10回2倍した値になり，並べた10命令ぶんのサイクル数だけ多くかかる
         expect_end();
@@ -3092,8 +3155,9 @@ module cpu_tb;
         expect_reg(1, 32'd1);
         expect_reg(2, 32'd1);
         // 命令の配置が意図どおり，分岐の実行と同じサイクルにJMPを届かせている(命令キューの深さなどが変わると届く時機がずれるため確かめる)
-        if (!redirect_met_early_jump)
+        if (!redirect_met_early_jump) begin
             fail("分岐で取得し直すサイクルに即値のJMPが届いていません");
+        end
 
         // 即値のJMPの直後に，WM・MOVを置き，JMPでそれを飛び越える
         `BEGIN_TEST("即値のJMPで飛び越えたWM・MOVは実行されない");
@@ -3425,8 +3489,9 @@ module cpu_tb;
 
     // 直前の実行で送信バッファへ入ったバイトの列を確かめる
     function automatic void expect_uart_tx(input logic [7:0] values[$]);
-        if (uart_tx_log != values)
+        if (uart_tx_log != values) begin
             fail($sformatf("送信バッファへ入ったバイト: 期待値%p，実際%p", values, uart_tx_log));
+        end
     endfunction
 
     // UARTのレジスタ．送信の指示は書き込んだ次のサイクルにモデルへ届くため，送信を確かめる命令列は末尾にNOPを置いてから正常終了させる
@@ -3539,8 +3604,9 @@ module cpu_tb;
 
         // 合否の件数を表示し，不合格があれば失敗として終える
         $display("==== 合格 %0d件，不合格 %0d件 ====", passed, failed);
-        if (failed > 0)
+        if (failed > 0) begin
             $fatal(1, "不合格のテストケースがあります");
+        end
         $finish;
     end
 

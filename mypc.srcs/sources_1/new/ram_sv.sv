@@ -83,10 +83,18 @@ module ram_sv import ram_p::*, util_p::*; (
     always_comb begin
         // 無効なバイトを0にするための既定値(全ビットを代入しないとラッチとして推論されるため，条件分岐の前に置く)
         ram_read.data = 32'b0;
-        if (lane_valid_0) ram_read.data[read_pos_0*8 +: 8] = lane_data_0;
-        if (lane_valid_1) ram_read.data[read_pos_1*8 +: 8] = lane_data_1;
-        if (lane_valid_2) ram_read.data[read_pos_2*8 +: 8] = lane_data_2;
-        if (lane_valid_3) ram_read.data[read_pos_3*8 +: 8] = lane_data_3;
+        if (lane_valid_0) begin
+            ram_read.data[read_pos_0*8 +: 8] = lane_data_0;
+        end
+        if (lane_valid_1) begin
+            ram_read.data[read_pos_1*8 +: 8] = lane_data_1;
+        end
+        if (lane_valid_2) begin
+            ram_read.data[read_pos_2*8 +: 8] = lane_data_2;
+        end
+        if (lane_valid_3) begin
+            ram_read.data[read_pos_3*8 +: 8] = lane_data_3;
+        end
     end
 
     // メモリ読み出し・書き込み状態
@@ -166,18 +174,22 @@ module ram_sv import ram_p::*, util_p::*; (
                 EXECUTE: begin
                     if (ram_write.valid) begin
                         ram_write.ready <= 1'b1;
-                       // 対応するマスクビットが立っているぶんだけ書き込む(立っていない・実容量を超える番地は元の値を保持する)
-                       if (ram_write.mask[write_pos_0] && (write_word_addr < WORDS))
-                           memory_lane_0[write_word_addr] <= ram_write.data[write_pos_0*8 +: 8];
+                        // 対応するマスクビットが立っているぶんだけ書き込む(立っていない・実容量を超える番地は元の値を保持する)
+                        if (ram_write.mask[write_pos_0] && (write_word_addr < WORDS)) begin
+                            memory_lane_0[write_word_addr] <= ram_write.data[write_pos_0*8 +: 8];
+                        end
 
-                       if (ram_write.mask[write_pos_1] && (write_word_addr < WORDS))
-                           memory_lane_1[write_word_addr] <= ram_write.data[write_pos_1*8 +: 8];
+                        if (ram_write.mask[write_pos_1] && (write_word_addr < WORDS)) begin
+                            memory_lane_1[write_word_addr] <= ram_write.data[write_pos_1*8 +: 8];
+                        end
 
-                       if (ram_write.mask[write_pos_2] && (write_word_addr < WORDS))
-                           memory_lane_2[write_word_addr] <= ram_write.data[write_pos_2*8 +: 8];
+                        if (ram_write.mask[write_pos_2] && (write_word_addr < WORDS)) begin
+                            memory_lane_2[write_word_addr] <= ram_write.data[write_pos_2*8 +: 8];
+                        end
 
-                       if (ram_write.mask[write_pos_3] && (write_word_addr < WORDS))
-                           memory_lane_3[write_word_addr] <= ram_write.data[write_pos_3*8 +: 8];
+                        if (ram_write.mask[write_pos_3] && (write_word_addr < WORDS)) begin
+                            memory_lane_3[write_word_addr] <= ram_write.data[write_pos_3*8 +: 8];
+                        end
                         // 書き込みラスト？
                         if (ram_write.last) begin
                             ram_write_state <= RESPONSE;
