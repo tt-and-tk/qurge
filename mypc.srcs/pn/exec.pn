@@ -29,10 +29,10 @@ enum ExecReason {
 
 // プロセスの終わり方
 struct ExecResult {
-    int termination;            // 終わり方の種類(終了のシステムコール・例外・killのいずれか．syscall_number.pnのTERMINATION_*)
-    int exit_status;            // 終了のシステムコールで伝えた終了状態(終了のシステムコールで終わった場合だけ意味を持つ)
-    int exception_cause;        // 終わらせた例外の原因の番号(例外で終わった場合だけ意味を持つ)
-    unsigned int exception_pc;  // 例外を起こした命令のPC(例外で終わった場合だけ意味を持つ)
+    enum Termination termination;  // 終わり方の種類
+    int exit_status;               // 終了のシステムコールで伝えた終了状態(終了のシステムコールで終わった場合だけ意味を持つ)
+    int exception_cause;           // 終わらせた例外の原因の番号(例外で終わった場合だけ意味を持つ)
+    unsigned int exception_pc;     // 例外を起こした命令のPC(例外で終わった場合だけ意味を持つ)
 };
 
 // 実行中のプロセスの退避用の変数(asm文にはコンパイル時に決まる番地しか書けないため，プロセステーブルの要素との間は，固定の番地のこの変数を経て写す)
