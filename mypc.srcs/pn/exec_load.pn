@@ -125,14 +125,14 @@ int exec_load(char *name, int *process) {
         }
     }
 
-    // 現在のディレクトリによらず，ルートディレクトリ直下の既定のディレクトリから探す
-    status = fat_find_in(fat_get_root_cluster(), "bin", &dir);
+    // 起動した側の現在のディレクトリによらず，ルートディレクトリ直下の既定のディレクトリから探す
+    status = fat_find(fat_get_root_cluster(), "bin", &dir);
     // 既定の名前がディレクトリでなければ，既定のディレクトリが無いものとして扱う
     if (status == FAT_OK && (dir.attr & ATTR_DIRECTORY) == 0) {
         status = FAT_ERR_NOT_FOUND;
     }
     if (status == FAT_OK) {
-        status = fat_find_in(dir.cluster, name, &entry);
+        status = fat_find(dir.cluster, name, &entry);
     }
     if (status != FAT_OK) {
         return status;
