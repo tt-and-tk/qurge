@@ -369,6 +369,7 @@ module cpu_tb;
             // 停止する前のこのサイクルのうちに，停止するかとその番地(取得用のプログラムカウンタ)を控える
             unreachable_halt = dut.alu_sv_0.pipeline_drained && !dut.alu_sv_0.fetch_pc_in_region;
             unreachable_pc   = dut.alu_sv_0.fetch_pc;
+
             // ハンドラへ飛ぶ場合は，割り込みハンドラと例外ハンドラのどちらへ飛ぶかと，戻り先として書き込むPCと，そのときの飛び先のハンドラの番地を控える
             // (ハンドラへ飛んだ後は，ハンドラの命令がPCやハンドラの番地を書き換えうるため)
             handler_jumped =
@@ -379,19 +380,24 @@ module cpu_tb;
             if (handler_jumped) begin
                 // 割り込みハンドラへ飛ぶかを控える(割り込みと例外は同じサイクルに起きない)
                 jumped_by_interrupt = dut.alu_sv_0.interrupt_jump;
+
                 // 割り込みなら取得しようとした命令のPCと割り込みハンドラの番地，例外なら例外を起こした命令のPCと例外ハンドラの番地
                 jump_pc    = jumped_by_interrupt ? dut.alu_sv_0.fetch_pc : dut.alu_sv_0.exception_pc;
                 handler_pc = dut.alu_sv_0.register[jumped_by_interrupt ? IENTRY_ADDR : EENTRY_ADDR];
             end
+
             // 実行段が取得し直すと決まったサイクルに，先行取得する即値のジャンプが届いたかを控える
             if (dut.alu_sv_0.ex_redirects && dut.alu_sv_0.push_early_jump) begin
                 redirect_met_early_jump = 1'b1;
             end
+
             // クロックの立ち上がりで更新された値が確定するのを待つ
             @(posedge clk);
             #1;
+
             // ここまでに経たサイクル数を，所要サイクル数として控える
             cycles = cycle + 1;
+
             // 停止した．仕様上は停止と同時にレジスタが初期値へ戻るが，CPUは停止を検出した次のクロックで
             // 戻すため，このサイクルのうちに採取すれば停止した番地と書き換えの有無を確かめられる．
             // 停止と同じクロックで初期値へ戻す実装に変えた場合は，この採取方法を見直す必要がある
@@ -399,6 +405,7 @@ module cpu_tb;
                 outcome = HALTED;
                 break;
             end
+
             // ハンドラへ飛んだ．ハンドラから実行を続けない場合は，ここで終わる
             if (
                 // ハンドラへ飛んだ
@@ -408,9 +415,11 @@ module cpu_tb;
             ) begin
                 // ハンドラの番地から取得し直すと決まったかを控える
                 handler_redirected = dut.alu_sv_0.redirect_pending && dut.alu_sv_0.redirect_pc == handler_pc;
+
                 outcome = JUMPED_TO_HANDLER;
                 break;
             end
+
             // 正常終了を表す命令の実行に入った．ROMの命令はカーネルモードで，領域の命令はユーザーモードで実行する
             if (dut.alu_sv_0.ex_occupied
                 && (dut.alu_sv_0.kernel_mode
@@ -421,6 +430,7 @@ module cpu_tb;
                 outcome = ENDED;
                 break;
             end
+
             // いずれにも至らないまま上限のサイクル数に達した
             if (cycle >= MAX_CYCLES) begin
                 outcome = TIMED_OUT;
@@ -1015,9 +1025,11 @@ module cpu_tb;
             else begin
                 begin_test($sformatf("%s(0x%08h, 0x%08h)は分岐しない", cases[i].name, cases[i].rs1, cases[i].rs2));
             end
+
             // r1・r2を比較し，成立すれば2つ先の番地へ分岐し，不成立ならr3へ1を代入する命令を通る
             run('{movi(1, cases[i].rs1), movi(2, cases[i].rs2),
                   raw(3'h4, cases[i].func, 1, 2, 0, im(2)), movi(3, 32'd1)});
+
             // 分岐した場合だけr3が0のまま残る
             expect_end();
             expect_reg(3, cases[i].taken ? 32'd0 : 32'd1);
@@ -1431,8 +1443,11 @@ module cpu_tb;
             bit                  user_writable;  // ユーザーモードで書き込めるか
             exception_cause_enum read_cause;     // ユーザーモードで読み出せない場合の例外の原因
             exception_cause_enum write_cause;    // ユーザーモードで書き込めない場合の例外の原因
+
+            // カーネルモードで読み書きでき，かつユーザーモードから触れられるレジスタを，ユーザーモードで読み書きできるとする
             user_readable = spec_readable(addr) && spec_user_accessible(addr);
             user_writable = spec_writable(addr) && spec_user_accessible(addr);
+
             // カーネルモードなら読み書きできるレジスタはカーネルモードでだけ実行できる命令，それ以外は実行できない命令が原因になる
             read_cause  = spec_readable(addr) ? EXCEPTION_PRIVILEGED : EXCEPTION_ILLEGAL;
             write_cause = spec_writable(addr) ? EXCEPTION_PRIVILEGED : EXCEPTION_ILLEGAL;
@@ -1444,8 +1459,10 @@ module cpu_tb;
             else begin
                 begin_test($sformatf("レジスタ0x%02hをカーネルモードで読み出すと停止する", addr));
             end
+
             // その番地のレジスタをMOVでr2へ読み出す
             run('{movi(1, 32'h77), movr(2, addr)});
+
             // 読み出せるなら正常終了し，読み出せないならMOVの番地で停止してr2は書き換わらない
             if (spec_readable(addr)) begin
                 expect_end();
@@ -1462,8 +1479,10 @@ module cpu_tb;
             else begin
                 begin_test($sformatf("レジスタ0x%02hへカーネルモードで書き込むと停止する", addr));
             end
+
             // その番地のレジスタへMOVで0を書き込む
             run('{nop(), movi(addr, 32'h0)});
+
             // 書き込めるなら正常終了し，書き込めないならMOVの番地で停止する
             if (spec_writable(addr)) begin
                 expect_end();
@@ -1479,9 +1498,11 @@ module cpu_tb;
             else begin
                 begin_test($sformatf("レジスタ0x%02hをユーザーモードで読み出すと例外を起こす", addr));
             end
+
             // ユーザーモードへ移ってから，その番地のレジスタをMOVでr2へ読み出す
             user_code = '{movi(1, 32'h77), movr(2, addr)};
             run(enter_user_mode());
+
             // 読み出せるならユーザーモードのまま正常終了し，読み出せないならMOVのPCで例外を起こしてr2は書き換わらない
             if (user_readable) begin
                 expect_end();
@@ -1499,9 +1520,11 @@ module cpu_tb;
             else begin
                 begin_test($sformatf("レジスタ0x%02hへユーザーモードで書き込むと例外を起こす", addr));
             end
+
             // ユーザーモードへ移ってから，その番地のレジスタへMOVで0を書き込む
             user_code = '{nop(), movi(addr, 32'h0)};
             run(enter_user_mode());
+
             // 書き込めるならユーザーモードのまま正常終了し，書き込めないならMOVのPCで例外を起こす
             if (user_writable) begin
                 expect_end();
@@ -1548,8 +1571,10 @@ module cpu_tb;
         foreach (cases[i]) begin
             // 命令ごとの名前でテストケースを始める
             begin_test(cases[i].name);
+
             // 割り算の除数に使うr2へ1を入れてから，確かめる命令を実行する
             run('{movi(2, 32'd1), cases[i].instruction});
+
             // カーネルモードで実行するため，例外を起こすなら確かめる命令の番地で停止し，起こさないなら正常終了する
             if (cases[i].raises) begin
                 expect_halt(1);
@@ -1735,9 +1760,11 @@ module cpu_tb;
         foreach (cases[i]) begin
             // 命令ごとの名前でテストケースを始める
             begin_test(cases[i].name);
+
             // ユーザーモードへ移り，r2へ1を入れてから，確かめる命令を実行する
             user_code = '{movi(2, 32'd1), cases[i].instruction};
             run(enter_user_mode());
+
             // 例外を起こすなら確かめる命令のPCで，カーネルモードでだけ実行できる命令の例外を起こし，起こさないなら正常終了する
             if (cases[i].raises) begin
                 expect_exception_jump(1, EXCEPTION_PRIVILEGED);
@@ -2466,6 +2493,7 @@ module cpu_tb;
             // SPを領域の末尾にし，メモリへ書いて読み戻し，PC 8の関数をCALLで呼んでRETで戻ってから，PC 10の正常終了へジャンプする命令列
             user_code = '{movi(SP_ADDR, USER_SIZE_DEFAULT), movi(1, 32'h55), wm(4'hf, 6'h00, 1, im(32'h100)), rm(4'hf, 6'h00, 2, im(32'h100)),
                           call(6'h00, im(32'd8)), movi(4, 32'd4), jmp(6'h00, im(32'd10)), nop(), movi(3, 32'd3), ret()};
+
             // 割り込みハンドラの番地と割り込み周期を設定し，RAXに足す1をRSIへ入れてからユーザーモードへ移る
             run({movi(IENTRY_ADDR, 32'd7), movi(TINTERVAL_ADDR, interval), movi(RSI_ADDR, 32'd1), enter_user_mode(),
                  add(RAX_ADDR, RSI_ADDR, RAX_ADDR), sysret()}, 1'b1, 1'b0, 1'b0);
@@ -2507,20 +2535,25 @@ module cpu_tb;
 
         // 割り込み周期を2サイクルずつ長くしながら実行する
         for (int interval = 10; interval <= 150; interval += 2) begin
+            // PC 2で割り算をする命令列を，割り込みハンドラの番地と割り込み周期を設定してからユーザーモードで実行する
             user_code = '{movi(1, 32'd100), movi(2, 32'd7), div(1, 2, 3, NO_IMM), movi(4, 32'd4), movi(5, 32'd5)};
             run({movi(IENTRY_ADDR, 32'd6), movi(TINTERVAL_ADDR, interval), enter_user_mode()});
+
             // 止めた命令のPCを求める(正常終了した場合は，命令列を終えた位置とする)
             stop_pc = (outcome == ENDED) ? user_code.size() : regs[KRET_ADDR];
+
             // 正常終了した場合を除き，割り込みハンドラへ飛んでいる
             if (outcome != ENDED) begin
                 expect_interrupt_jump(stop_pc);
             end
+
             // どの割り込み周期でも，止めた命令より前の命令の結果だけが残る(割り算は商を書き込んで完了している)
             expect_reg(1, (stop_pc > 0) ? 32'd100 : 32'd0);
             expect_reg(2, (stop_pc > 1) ? 32'd7 : 32'd0);
             expect_reg(3, (stop_pc > 2) ? 32'd14 : 32'd0);
             expect_reg(4, (stop_pc > 3) ? 32'd4 : 32'd0);
             expect_reg(5, (stop_pc > 4) ? 32'd5 : 32'd0);
+
             // 割り算の次の命令で止めたら，割り込まれた回数に数える
             if (stop_pc == 3) begin
                 interrupted_after_div++;
@@ -2539,24 +2572,31 @@ module cpu_tb;
 
         // 割り込み周期を1サイクルずつ長くしながら実行する
         for (int interval = 10; interval <= 60; interval++) begin
+            // PC 1でPC 3へジャンプする命令列を，割り込みハンドラの番地と割り込み周期を設定してからユーザーモードで実行する
             user_code = '{movi(1, 32'd1), jmp(6'h00, im(32'd3)), movi(2, 32'd2), movi(3, 32'd3), movi(4, 32'd4)};
             run({movi(IENTRY_ADDR, 32'd6), movi(TINTERVAL_ADDR, interval), enter_user_mode()});
+
             // 止めた命令のPCを求める(正常終了した場合は，命令列を終えた位置とする)
             stop_pc = (outcome == ENDED) ? user_code.size() : regs[KRET_ADDR];
+
             // 正常終了した場合を除き，割り込みハンドラへ飛んでいる
             if (outcome != ENDED) begin
                 expect_interrupt_jump(stop_pc);
             end
+
             // 戻り先は飛び越えた命令以外の命令である
             if (stop_pc == 2) begin
                 fail($sformatf("ジャンプで飛び越えた命令が戻り先になった(割り込み周期%0d)", interval));
             end
+
             // 飛び越えた命令の代入の値は残らない
             expect_reg(2, 32'd0);
+
             // 止めた命令より前の命令の結果だけが残る
             expect_reg(1, (stop_pc > 0) ? 32'd1 : 32'd0);
             expect_reg(3, (stop_pc > 3) ? 32'd3 : 32'd0);
             expect_reg(4, (stop_pc > 4) ? 32'd4 : 32'd0);
+
             // ジャンプの飛び先の命令で止めたら，割り込まれた回数に数える
             if (stop_pc == 3) begin
                 interrupted_after_jump++;
