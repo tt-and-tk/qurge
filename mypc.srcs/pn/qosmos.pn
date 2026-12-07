@@ -106,6 +106,7 @@ static int handle_ls(int pos) {
         print_fat_error(status);
         return EXIT_FAILURE;
     }
+
     return EXIT_SUCCESS;
 }
 
@@ -141,6 +142,7 @@ static int handle_cat(int pos) {
         if (status == FAT_END) {
             break;
         }
+
         // 読み出しに失敗すれば，その理由を出力して終える
         if (status != FAT_OK) {
             // 途中まで出力した内容とエラーメッセージが同じ行に並ばないよう改行を挟む
@@ -150,15 +152,19 @@ static int handle_cat(int pos) {
             print_fat_error(status);
             return EXIT_FAILURE;
         }
+
         // 末尾に改行を補うかどうか判断できるよう，内容の最後の文字を控える
         last = data[length - 1];
+
         // 読み込んだセクタのうち，内容にあたる部分を出力する
         console_write((char *)data, length);
     }
+
     // 内容が改行で終わっていなければ，次のプロンプトが同じ行に並ばないよう改行を補う
     if (last != '\n') {
         console_print("\n");
     }
+
     return EXIT_SUCCESS;
 }
 
@@ -172,12 +178,14 @@ static int handle_touch(int pos) {
     if (extract_only_arg(pos, name) == 0) {
         return EXIT_FAILURE;
     }
+
     // ファイルを作成し，失敗すればその理由を出力する(同名のファイルが既にある場合も失敗になる)
     status = fat_create(shell_cwd_cluster, name, &entry);
     if (status != FAT_OK) {
         print_fat_error(status);
         return EXIT_FAILURE;
     }
+
     return EXIT_SUCCESS;
 }
 
@@ -190,11 +198,13 @@ static int handle_write(int pos) {
 
     // コマンド名(write)の直後の引数をファイル名として取り出す
     pos = extract_arg(input, pos, name, INPUT_SIZE);
+
     // ファイル名が指定されていなければ何もしない
     if (name[0] == '\0') {
         print_error("missing argument\n");
         return EXIT_FAILURE;
     }
+
     // ファイル名以降の引数部分を丸ごと書き込む内容として取り出し，その長さを数える
     extract_text_arg(input, pos, content, INPUT_SIZE);
     while (content[length] != '\0') {
@@ -207,6 +217,7 @@ static int handle_write(int pos) {
         print_fat_error(status);
         return EXIT_FAILURE;
     }
+
     return EXIT_SUCCESS;
 }
 
@@ -220,6 +231,7 @@ static int handle_rm(int pos) {
     if (extract_only_arg(pos, name) == 0) {
         return EXIT_FAILURE;
     }
+
     // ファイル名から対象のエントリを探して削除し，失敗すればその理由を出力する
     status = fat_find(shell_cwd_cluster, name, &entry);
     if (status == FAT_OK) {
@@ -229,6 +241,7 @@ static int handle_rm(int pos) {
         print_fat_error(status);
         return EXIT_FAILURE;
     }
+
     return EXIT_SUCCESS;
 }
 
@@ -242,16 +255,19 @@ static int handle_mv(int pos) {
     // コマンド名(mv)の直後の2つの引数を，旧ファイル名・新ファイル名として順に取り出す
     pos = extract_arg(input, pos, old_name, INPUT_SIZE);
     pos = extract_arg(input, pos, new_name, INPUT_SIZE);
+
     // 新ファイル名が無ければ引数が足りないため何もしない(旧ファイル名だけを指定した場合と，引数を1つも指定しない場合の両方が当てはまる)
     if (new_name[0] == '\0') {
         print_error("missing argument\n");
         return EXIT_FAILURE;
     }
+
     // 新ファイル名の後に余分な引数があれば何もしない
     if (has_extra_args(input, pos)) {
         print_error("too many arguments\n");
         return EXIT_FAILURE;
     }
+
     // 旧ファイル名から対象のエントリを探して名前を変更し，失敗すればその理由を出力する
     status = fat_find(shell_cwd_cluster, old_name, &entry);
     if (status == FAT_OK) {
@@ -261,6 +277,7 @@ static int handle_mv(int pos) {
         print_fat_error(status);
         return EXIT_FAILURE;
     }
+
     return EXIT_SUCCESS;
 }
 
@@ -273,12 +290,14 @@ static int handle_mkdir(int pos) {
     if (extract_only_arg(pos, name) == 0) {
         return EXIT_FAILURE;
     }
+
     // ディレクトリを作成し，失敗すればその理由を出力する(同名のファイル・ディレクトリが既にある場合も失敗になる)
     status = fat_mkdir(shell_cwd_cluster, name);
     if (status != FAT_OK) {
         print_fat_error(status);
         return EXIT_FAILURE;
     }
+
     return EXIT_SUCCESS;
 }
 
@@ -311,6 +330,7 @@ static int handle_rmdir(int pos) {
         print_fat_error(status);
         return EXIT_FAILURE;
     }
+
     return EXIT_SUCCESS;
 }
 
@@ -538,10 +558,12 @@ static int init_storage(void) {
 
     // 初期化に失敗したときに前のカードのファイルシステムを使い続けないよう，先に外しておく
     fat_unmount();
+
     // ハードウェアの初期化として，SDカードを初期化する(各段階の行はドライバが出力する)
     if (sd_init() == 0) {
         return 0;
     }
+
     // 初期化できたカードのファイルシステムをマウントし，その成否を出力する
     // コマンド名を前置するエラーの出力を使わないのは，起動時はコマンド名が入っていないため
     status = fat_mount();
@@ -551,6 +573,7 @@ static int init_storage(void) {
         return 0;
     }
     console_print("[ OK ] FAT32: mount\n");
+
     // シェルの現在のディレクトリをルートディレクトリにする(rebootでやり直したときも，ルートディレクトリから始めるため)
     shell_cwd_cluster = fat_get_root_cluster();
     return 1;
