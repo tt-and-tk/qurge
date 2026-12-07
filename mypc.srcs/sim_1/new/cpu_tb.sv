@@ -2536,8 +2536,10 @@ module cpu_tb;
 
         // 割り込み周期を2サイクルずつ長くしながら実行する
         for (int interval = 10; interval <= 150; interval += 2) begin
-            // PC 2で割り算をする命令列を，割り込みハンドラの番地と割り込み周期を設定してからユーザーモードで実行する
+            // PC 2で割り算をする命令列
             user_code = '{movi(1, 32'd100), movi(2, 32'd7), div(1, 2, 3, NO_IMM), movi(4, 32'd4), movi(5, 32'd5)};
+
+            // 割り込みハンドラの番地と割り込み周期を設定してからユーザーモードへ移る
             run({movi(IENTRY_ADDR, 32'd6), movi(TINTERVAL_ADDR, interval), enter_user_mode()});
 
             // 止めた命令のPCを求める(正常終了した場合は，命令列を終えた位置とする)
@@ -2573,8 +2575,10 @@ module cpu_tb;
 
         // 割り込み周期を1サイクルずつ長くしながら実行する
         for (int interval = 10; interval <= 60; interval++) begin
-            // PC 1でPC 3へジャンプする命令列を，割り込みハンドラの番地と割り込み周期を設定してからユーザーモードで実行する
+            // PC 1でPC 3へジャンプする命令列
             user_code = '{movi(1, 32'd1), jmp(6'h00, im(32'd3)), movi(2, 32'd2), movi(3, 32'd3), movi(4, 32'd4)};
+
+            // 割り込みハンドラの番地と割り込み周期を設定してからユーザーモードへ移る
             run({movi(IENTRY_ADDR, 32'd6), movi(TINTERVAL_ADDR, interval), enter_user_mode()});
 
             // 止めた命令のPCを求める(正常終了した場合は，命令列を終えた位置とする)
