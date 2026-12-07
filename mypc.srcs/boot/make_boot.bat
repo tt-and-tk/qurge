@@ -1,6 +1,6 @@
 @echo off
 rem FSBLとビットストリームをまとめて，SDカードから起動するためのBOOT.BINを作る．
-rem 実行前に，VivadoでGenerate Bitstreamまで済ませ，make_fsbl.batでFSBLを作っておく．
+rem 実行前に，make_bitstream.batでビットストリームを，make_fsbl.batでFSBLを作っておく．
 rem ビットストリームを作り直すたびに，このファイルだけを実行し直せばよい(FSBLは作り直さなくてよい)．
 rem Vivadoのbinディレクトリ(bootgen)にPATHが通っている必要がある．
 rem 作ったBOOT.BINは，リポジトリ直下のmypc.boot\BOOT.BIN(Git管理外)に出力される．
@@ -28,18 +28,13 @@ if not errorlevel 1 set "own_window=1"
 rem 出力先のディレクトリが無ければ作る
 if not exist "%out_dir%" mkdir "%out_dir%"
 
-rem リポジトリ直下へ移動する(BOOT.BINの構成のファイルは，リポジトリ直下からの相対パスでFSBLとビットストリームを指す)
-pushd "%root_dir%"
-
-rem FSBLとビットストリームをまとめてBOOT.BINを作る(既にあれば上書きする)
-call bootgen -arch zynq -image "%boot_dir%boot.bif" -o mypc.boot\BOOT.BIN -w on
+rem リポジトリ直下を仮想ドライブに割り当て，FSBLとビットストリームをまとめてBOOT.BINを作る(既にあれば上書きする)
+rem BOOT.BINの構成のファイルは，リポジトリ直下からの相対パスでFSBLとビットストリームを指す
+call "%boot_dir%run_on_virtual_drive.bat" "%root_dir%" "bootgen -arch zynq -image mypc.srcs\boot\boot.bif -o mypc.boot\BOOT.BIN -w on"
 if errorlevel 1 goto finish
 set "exit_code=0"
 
 :finish
-rem 元のディレクトリへ戻す
-popd
-
 rem このファイルのために開いたウィンドウなら，閉じる前に結果を読めるようキー入力を待つ
 if "%own_window%"=="1" pause
 

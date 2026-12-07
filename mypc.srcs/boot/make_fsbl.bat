@@ -3,7 +3,7 @@ rem BOOT.BINに入れるFSBLを作る．
 rem FSBL(First Stage Boot Loader)は，電源を入れたときにPS(ARM)が最初に実行するプログラムで，PSを初期化してからビットストリームをPLへ書き込む．
 rem 最初の1回と，ブロックダイアグラムでPS(processing_system7_0)の設定を変えたときに実行する．
 rem FSBLはPSの設定だけに依存するため，自作HDLやROMの内容を変えただけなら作り直さなくてよい．
-rem 実行前に，VivadoでGenerate Bitstreamまで済ませておく(配置配線を終えた設計からハードウェアの情報を書き出すため)．
+rem 実行前に，make_bitstream.batでビットストリームを作っておく(配置配線を終えた設計からハードウェアの情報を書き出すため)．
 rem VivadoとVitisのbinディレクトリ(vivado・xsct)にPATHが通っている必要がある．
 rem 作ったFSBLは，リポジトリ直下のmypc.boot\fsbl\executable.elf(Git管理外)に出力される．
 rem ダブルクリックで実行した場合は，結果を読めるよう，ウィンドウが閉じる前にキー入力を待つ．
@@ -30,22 +30,17 @@ if not errorlevel 1 set "own_window=1"
 rem 出力先のディレクトリが無ければ作る
 if not exist "%out_dir%" mkdir "%out_dir%"
 
-rem リポジトリ直下へ移動する(Tclのスクリプトは，リポジトリ直下からの相対パスでファイルを扱う)
-pushd "%root_dir%"
-
-rem 配置配線を終えた設計から，ハードウェアの情報(PSの設定を含むXSAファイル)を書き出す
-call vivado -mode batch -nojournal -nolog -source "%boot_dir%export_xsa.tcl"
+rem リポジトリ直下を仮想ドライブに割り当て，配置配線を終えた設計から，ハードウェアの情報(PSの設定を含むXSAファイル)を書き出す
+rem Tclのスクリプトは，リポジトリ直下からの相対パスでファイルを扱う
+call "%boot_dir%run_on_virtual_drive.bat" "%root_dir%" "vivado -mode batch -nojournal -nolog -source mypc.srcs\boot\export_xsa.tcl"
 if errorlevel 1 goto finish
 
-rem 書き出したハードウェアの情報からFSBLを生成し，ビルドする
-call xsct "%boot_dir%make_fsbl.tcl"
+rem リポジトリ直下を仮想ドライブに割り当て，書き出したハードウェアの情報からFSBLを生成し，ビルドする
+call "%boot_dir%run_on_virtual_drive.bat" "%root_dir%" "xsct mypc.srcs\boot\make_fsbl.tcl"
 if errorlevel 1 goto finish
 set "exit_code=0"
 
 :finish
-rem 元のディレクトリへ戻す
-popd
-
 rem このファイルのために開いたウィンドウなら，閉じる前に結果を読めるようキー入力を待つ
 if "%own_window%"=="1" pause
 

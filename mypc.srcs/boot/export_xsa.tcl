@@ -1,5 +1,5 @@
 # FSBLの生成に使うハードウェアの情報(PSの設定を含むXSAファイル)を書き出す
-# 前提: VivadoでGenerate Bitstreamまで済ませ，配置配線を終えた設計(impl_1の結果)があること
+# 前提: make_bitstream.batでビットストリームを作り，配置配線を終えた設計(impl_1の結果)があること
 # 実行の仕方: Vivadoのバッチモードで，リポジトリ直下をカレントディレクトリとして実行する(make_fsbl.batから呼ばれる)
 # 作成するもの: mypc.boot/top_wrapper.xsa
 
