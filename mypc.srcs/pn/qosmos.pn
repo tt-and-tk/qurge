@@ -99,6 +99,7 @@ static int handle_ls(int pos) {
         print_error("too many arguments\n");
         return EXIT_FAILURE;
     }
+
     // シェルの現在のディレクトリを走査して各エントリの名前を出力し，走査に失敗すればその理由を出力する
     status = fat_walk(shell_cwd_cluster, print_entry);
     if (status != FAT_OK) {
@@ -291,14 +292,17 @@ static int handle_rmdir(int pos) {
     if (extract_only_arg(pos, name) == 0) {
         return EXIT_FAILURE;
     }
+
     // ディレクトリ名から対象のエントリを探す
     status = fat_find(shell_cwd_cluster, name, &entry);
+
     // いずれかのプロセスの現在のディレクトリであれば削除しない
     // (削除するとその開始クラスタが空きに戻り，別のファイルに確保された後にプロセスが書き込むと，そのファイルを壊すため)
     if (status == FAT_OK && process_find_cwd(entry.cluster) != PROCESS_NONE) {
         print_error("directory in use\n");
         return EXIT_FAILURE;
     }
+
     // 見つかったディレクトリを削除し，失敗すればその理由を出力する(中身が残っている場合も失敗になる)
     if (status == FAT_OK) {
         status = fat_rmdir(&entry);
@@ -318,11 +322,13 @@ static int handle_cd(int pos) {
 
     // コマンド名(cd)の直後の引数をディレクトリ名として取り出す
     pos = extract_arg(input, pos, name, INPUT_SIZE);
+
     // 移動先の後に余分な引数があれば何もしない
     if (has_extra_args(input, pos)) {
         print_error("too many arguments\n");
         return EXIT_FAILURE;
     }
+
     // 移動先の開始クラスタを，引数が無ければルートディレクトリとし，あればその名前から求める
     if (name[0] == '\0') {
         // マウントしていなければ，ルートディレクトリの位置が分からない
@@ -335,11 +341,13 @@ static int handle_cd(int pos) {
     } else {
         status = fat_find_dir(shell_cwd_cluster, name, &cluster);
     }
+
     // 求められなければ，その理由を出力してシェルの現在のディレクトリを変えない
     if (status != FAT_OK) {
         print_fat_error(status);
         return EXIT_FAILURE;
     }
+
     // 求めたディレクトリへ移る
     shell_cwd_cluster = cluster;
     return EXIT_SUCCESS;
@@ -355,6 +363,7 @@ static int handle_pwd(int pos) {
         print_error("too many arguments\n");
         return EXIT_FAILURE;
     }
+
     // パスを組み立てて1行で出力し，失敗すればその理由を出力する
     status = fat_get_path(shell_cwd_cluster, path);
     if (status != FAT_OK) {
