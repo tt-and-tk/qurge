@@ -732,8 +732,10 @@ static int fat_match_dir_cluster(struct FatEntry *entry) {
     if ((entry->attr & ATTR_DIRECTORY) == 0 || entry->cluster != fat_find_cluster) {
         return 0;
     }
+
     // 一致したエントリを呼び出し元の書き込み先へ写す
     *fat_find_result = *entry;
+
     // 見つかったため走査を打ち切る
     return 1;
 }
@@ -1475,7 +1477,7 @@ int fat_rmdir(struct FatEntry *entry) {
 }
 
 // 開始クラスタがdir_clusterのディレクトリの親ディレクトリの開始クラスタを，カード上の`..`のエントリから求めてparentへ書き込む
-// ルートディレクトリは親を持たず`..`のエントリも無いため，UNIXと同じく，ルートディレクトリ自身を親とする
+// ルートディレクトリには親と`..`のエントリが無いため，UNIXと同じく，ルートディレクトリ自身を親とする
 static int fat_find_parent(unsigned int dir_cluster, unsigned int *parent) {
     struct FatEntry entry;  // `..`のエントリ
     unsigned int cluster;   // `..`のエントリが持つ開始クラスタ
@@ -1485,36 +1487,44 @@ static int fat_find_parent(unsigned int dir_cluster, unsigned int *parent) {
         *parent = fat_root_cluster;
         return FAT_OK;
     }
+
     // 開始クラスタがデータ領域の外を指していれば，記録が壊れているためエラーにする(そのまま読むと無関係なセクタを読む)
     if (fat_is_valid_cluster(dir_cluster) == 0) {
         return FAT_ERR_BROKEN;
     }
+
     // ディレクトリの先頭セクタを読み，2番目のエントリを`..`のエントリとして写し取る
     if (sd_read_block(fat_cluster_sector(dir_cluster), fat_sector) == 0) {
         return FAT_ERR_READ;
     }
     fat_load_entry(DIR_ENTRY_SIZE, &entry);
+
     // 名前が".."の後ろを空白で埋めたものでなければ，`..`のエントリが無く，記録が壊れている
     for (int i = 0; i < FAT_NAME_SIZE; i++) {
         if (entry.name[i] != (i < 2 ? '.' : ' ')) {
             return FAT_ERR_BROKEN;
         }
     }
+
     // ディレクトリを指すエントリでなければ，記録が壊れている
     if ((entry.attr & ATTR_DIRECTORY) == 0) {
         return FAT_ERR_BROKEN;
     }
+
     // 親ディレクトリの開始クラスタを決める
     cluster = entry.cluster;
+
     // 0は親がルートディレクトリであることを表す決まりである．ルートディレクトリの開始クラスタを書くカードもあるため，どちらもルートディレクトリとする
     if (cluster == 0 || cluster == fat_root_cluster) {
         *parent = fat_root_cluster;
         return FAT_OK;
     }
+
     // それ以外でデータ領域の外を指していれば，記録が壊れている
     if (fat_is_valid_cluster(cluster) == 0) {
         return FAT_ERR_BROKEN;
     }
+
     *parent = cluster;
     return FAT_OK;
 }
@@ -1530,15 +1540,18 @@ int fat_find_dir(unsigned int dir_cluster, char *text, unsigned int *cluster) {
     if (fat_mounted == 0) {
         return FAT_ERR_NOT_MOUNTED;
     }
+
     // "."はディレクトリ自身を表す
     if (text[0] == '.' && text[1] == '\0') {
         *cluster = dir_cluster;
         return FAT_OK;
     }
+
     // ".."は，カード上の`..`のエントリから親ディレクトリを求める
     if (text[0] == '.' && text[1] == '.' && text[2] == '\0') {
         return fat_find_parent(dir_cluster, cluster);
     }
+
     // 名前からエントリを探し，ディレクトリであることを確かめる
     status = fat_find(dir_cluster, text, &entry);
     if (status != FAT_OK) {
@@ -1547,11 +1560,13 @@ int fat_find_dir(unsigned int dir_cluster, char *text, unsigned int *cluster) {
     if ((entry.attr & ATTR_DIRECTORY) == 0) {
         return FAT_ERR_NOT_DIR;
     }
+
     // 開始クラスタがデータ領域の外かルートディレクトリのものであれば，記録が壊れているためエラーにする
     // (そのまま使うと，データ領域の外では無関係なセクタを読み，ルートディレクトリでは`..`のエントリを持たない子として扱ってしまう)
     if (fat_is_valid_cluster(entry.cluster) == 0 || entry.cluster == fat_root_cluster) {
         return FAT_ERR_BROKEN;
     }
+
     *cluster = entry.cluster;
     return FAT_OK;
 }
@@ -1572,8 +1587,10 @@ int fat_get_path(unsigned int dir_cluster, char *text) {
     if (fat_mounted == 0) {
         return FAT_ERR_NOT_MOUNTED;
     }
+
     // 組み立て中のパスを，textの末尾に置いたヌル終端だけから始める
     text[start] = '\0';
+
     // ルートディレクトリに着くまで，1段ずつ親ディレクトリへ上がりながら，各段の名前を区切りの'/'と共にパスの前へ足す
     // (`..`のエントリが循環する壊れたカードでも，1段ごとに2文字以上を足すため，パスが収まらなくなった時点で終わる)
     current = dir_cluster;
@@ -1583,10 +1600,12 @@ int fat_get_path(unsigned int dir_cluster, char *text) {
         if (status != FAT_OK) {
             return status;
         }
+
         // 親ディレクトリの中から，開始クラスタがその段のディレクトリを指すエントリを探す
         fat_find_cluster = current;
         fat_find_result = &entry;
         status = fat_walk(parent, fat_match_dir_cluster);
+
         // 最後まで走査して見つからなければ，親ディレクトリと`..`のエントリが食い違っており，記録が壊れている
         if (status == FAT_OK) {
             return FAT_ERR_BROKEN;
@@ -1594,35 +1613,42 @@ int fat_get_path(unsigned int dir_cluster, char *text) {
         if (status != FAT_STOPPED) {
             return status;
         }
+
         // 見つかったエントリの名前を，lsと同じ表示用の名前に整えて文字数を数える
         fat_format_name(&entry, name);
         name_length = 0;
         while (name[name_length] != '\0') {
             name_length++;
         }
+
         // 区切りの'/'と名前が，textの先頭より前にはみ出すなら収まらない
         if (start < name_length + 1) {
             return FAT_ERR_PATH_TOO_LONG;
         }
+
         // 区切りの'/'と名前を，組み立て中のパスの前に書く
         start -= name_length + 1;
         text[start] = '/';
         for (int i = 0; i < name_length; i++) {
             text[start + 1 + i] = name[i];
         }
+
         // 1段上の親ディレクトリへ進む
         current = parent;
     }
+
     // ルートディレクトリであれば，パスは"/"とする
     if (start == FAT_PATH_SIZE - 1) {
         text[0] = '/';
         text[1] = '\0';
         return FAT_OK;
     }
+
     // 組み立てたパスを，ヌル終端まで含めてtextの先頭へ詰める
     for (int i = 0; start + i < FAT_PATH_SIZE; i++) {
         text[i] = text[start + i];
     }
+
     return FAT_OK;
 }
 
