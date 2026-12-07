@@ -1477,7 +1477,7 @@ int fat_rmdir(struct FatEntry *entry) {
 }
 
 // 開始クラスタがdir_clusterのディレクトリの親ディレクトリの開始クラスタを，カード上の`..`のエントリから求めてparentへ書き込む
-// ルートディレクトリには親と`..`のエントリが無いため，ルートディレクトリ自身を親とする
+// ルートディレクトリには，親ディレクトリも`..`のエントリも無いため，ルートディレクトリ自身を親とする
 static int fat_find_parent(unsigned int dir_cluster, unsigned int *parent) {
     struct FatEntry entry;  // `..`のエントリ
     unsigned int cluster;   // `..`のエントリが持つ開始クラスタ
