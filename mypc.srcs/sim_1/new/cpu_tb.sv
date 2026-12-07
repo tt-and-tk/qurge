@@ -416,6 +416,7 @@ module cpu_tb;
                 // ハンドラの番地から取得し直すと決まったかを控える
                 handler_redirected = dut.alu_sv_0.redirect_pending && dut.alu_sv_0.redirect_pc == handler_pc;
 
+                // ハンドラへ飛んだところで終わる
                 outcome = JUMPED_TO_HANDLER;
                 break;
             end
