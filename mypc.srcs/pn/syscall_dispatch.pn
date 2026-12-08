@@ -214,7 +214,8 @@ static int syscall_spawn(int a, int b, int c) {
     return 0;
 }
 
-// 実行中のプロセスの現在のディレクトリを，領域の中の番地aにある名前のディレクトリへ変更し，0を返す
+// 実行中のプロセスの現在のディレクトリを，領域の中の番地aにある名前のディレクトリへ変更する
+// 戻り値: 0(変更した) / 変更できなかった理由のエラー
 static int syscall_chdir(int a) {
     char *name = process_string(a);  // 変更先のディレクトリの名前
     unsigned int cluster;            // 変更先のディレクトリの開始クラスタ
