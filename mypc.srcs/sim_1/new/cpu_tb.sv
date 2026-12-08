@@ -1,9 +1,14 @@
 `timescale 1ns / 1ps
 //////////////////////////////////////////////////////////////////////////////////
 // CPUの命令の動作を検証するテストベンチ．
-// CPU本体(cpu_sv)とメインメモリ(ram_sv)は実物を使い，ROMと除算IPをテストベンチ用のモデルに差し替える．
+// CPU本体(cpu_sv)とメインメモリ(ram_sv)は実物を使い，ROM・除算IP・UARTの橋渡し回路をテストベンチ用のモデルに差し替える．
 // テストケースごとにmachine.svhの関数で組んだ命令列をROMへ書き込んで実行し，実行後のレジスタ・メモリ・
-// 停止・ハンドラへ飛んだことの有無と番地を期待値と比較する．最後に合否の件数を表示し，失敗があれば$fatalで終了する．
+// 停止・ハンドラへ飛んだことの有無と番地を期待値と比較する．
+// カーネルモードでメインメモリから命令を取得しないことは，すべてのテストケースで確かめる．
+// 最後に合否の件数を表示し，失敗があれば$fatalで終了する．
+//
+// 日本語の文字列リテラルは，すべて$sformatfの書式として渡す．
+// xsimは，日本語の文字列リテラルをstring型の値として渡すと文字化けさせ，$sformatfの書式として渡した場合は正しく扱うためである．
 //
 // このファイルで使う用語
 // - テストケース: 1つの命令列を実行し，その結果を期待値と比較する単位．合否はテストケースごとに数える
@@ -16,7 +21,6 @@
 // - ハンドラへ飛ぶ: 例外ハンドラへ飛ぶことと，割り込みハンドラへ飛ぶことの総称
 // - 先読み: CPUが命令を実行している間に，次の命令をROMから取得しておくこと
 // - カーネル用の範囲: メインメモリの0番地から始まり，カーネルモードのプログラムが変数とスタックを置く範囲．カーネルモードのCALL/RETは，この範囲にだけ戻り先を積み下ろしする
-// - 囮の命令列: 実行されないことを確かめるために，カーネル用の範囲の直後(0x8000番地)に置く命令列
 // - 領域: ユーザーモードのプログラムが使うメインメモリの範囲．先頭の番地と大きさをカーネルモードでUBASE・USIZEへ書き込んで決める．
 //   ユーザーモードの番地(領域の中の番地)は領域の先頭を0とするバイト単位の番地である．ユーザーモードのPCも領域の先頭の命令を0として数え，
 //   PCがpの命令は領域の中の番地p × 8に置く
@@ -227,8 +231,6 @@ module cpu_tb;
 
     typedef machine_t machine_queue_t[$];  // 命令列
 
-    localparam int DECOY_CODE_BASE = 32'h8000;  // 囮の命令列を置くメインメモリの番地(カーネル用の範囲の直後)
-
     // ===== 実行と結果の採取 =====
 
     typedef enum {ENDED, HALTED, JUMPED_TO_HANDLER, TIMED_OUT} outcome_enum;  // 実行の終わり方(正常終了・停止・ハンドラへ飛ぶ・打ち切り)
@@ -243,14 +245,13 @@ module cpu_tb;
     register_t      handler_pc;                       // 直前の実行でハンドラへ飛んだときの，飛び先のハンドラの番地のレジスタの値(同上)
     bit             handler_redirected;               // 直前の実行でハンドラへ飛んだ次のサイクルに，ハンドラの番地から取得し直すと決まっていたか(同上)
     int             end_pc;                           // 正常終了を表す命令の番地
-    machine_queue_t decoy_code;                       // 実行前に囮の命令列の番地へ直接置く囮の命令列
     machine_queue_t rom_tail;                         // 実行前にROMの末尾(最後の命令をROMの命令数の上限の直前の番地に揃える位置)へ置く命令列
     machine_queue_t user_code;                        // 実行前に領域の先頭へ直接置く，ユーザーモードの命令列(空なら置かない)
     int             user_base;                        // 領域の先頭の番地(領域を設定する命令列がUBASEへ書き込む値)
     int             user_size;                        // 領域の大きさ(領域を設定する命令列がUSIZEへ書き込む値)
 
-    localparam int USER_BASE_DEFAULT = 32'h9000;      // テストケースの始めのuser_base(囮の命令列と区別できるよう，囮の命令列の番地と異なる番地にする)
-    localparam int USER_SIZE_DEFAULT = 32'h1000;      // テストケースの始めのuser_size
+    localparam int USER_BASE_DEFAULT = 32'h9000;      // テストケースの始めの領域の先頭の番地
+    localparam int USER_SIZE_DEFAULT = 32'h1000;      // テストケースの始めの領域の大きさ
 
     // CPUの現在のレジスタの値と動作状態を，実行を終えた時点の値として写し取る
     function automatic void take_snapshot();
@@ -277,6 +278,11 @@ module cpu_tb;
 
     // メインメモリの指定した番地へ1バイトを書き込む
     function automatic void set_ram_byte(input int addr, input logic [7:0] value);
+        // メインメモリの範囲外の番地は，テストケースの誤りとして実行を止める
+        if (addr < 0 || addr >= ram_p::RAM_SIZE) begin
+            $fatal(1, "メインメモリの範囲外の番地%0dへ書き込もうとした", addr);
+        end
+
         // メインメモリは番地を4で割った余りごとに別の配列(レーン)へ分けて持っている
         case (addr % 4)
             0: begin
@@ -304,22 +310,23 @@ module cpu_tb;
         end
     endfunction
 
-    // 命令列をROMの先頭へ，ROMの末尾へ置く命令列をROMの末尾へ書き込む．
-    // 囮の命令列を囮の命令列の番地へ，領域の先頭へ置く命令列を領域の先頭へ書き込む．
+    // 命令列をROMの先頭へ，ROMの末尾へ置く命令列をROMの末尾へ，領域の先頭へ置く命令列を領域の先頭へ書き込む．
     // その後リセットしてから，正常終了・停止・ハンドラへ飛ぶ・打ち切りのいずれかに至るまで実行する．
-    // 領域の先頭へ置く命令列の末尾には，領域の中で自分自身へジャンプし続ける，ユーザーモードの正常終了を表す命令を付ける．
+    // ROMの先頭へ置く命令列と領域の先頭へ置く命令列の末尾には，それぞれの中で自分自身へジャンプし続ける，正常終了を表す命令を付ける．
     // 実行の終わり方と，終えた時点のレジスタの値を残す．停止した場合のレジスタの値は，停止を検出した
     // 時点のもの(初期値へ戻る前)になる．ハンドラへ飛んで終わった場合のレジスタの値は，ハンドラへ飛んだ直後(ハンドラの命令を実行する前)のものになる．
-    // 末尾に正常終了を表す命令を付けない場合(ROMの範囲外へ進む場合の検証)は2番目の引数を0に，
+    // 実行中にカーネルモードでメインメモリから命令を取得した場合は，不一致として表示する．
+    // 末尾に正常終了を表す命令を付けない場合(命令を置けない番地へ進む場合の検証)は2番目の引数を0に，
     // 前の実行でメモリへ書いた値を残す場合は3番目の引数を1に，
     // ハンドラへ飛んだところで終わらせずに，ハンドラから実行を続ける場合は4番目の引数を0にする
     task automatic run(input machine_t body[$], input bit append_end = 1'b1, input bit keep_ram = 1'b0, input bit stop_at_handler_jump = 1'b1);
-        machine_t  instructions[$] = body;  // ROMへ書き込む命令列
-        bit        unreachable_halt;        // このサイクルに，命令を置けない番地へ進んだことで停止するか
-        int        unreachable_pc;          // その停止で停止する番地
-        bit        handler_jumped;          // このサイクルに，例外ハンドラか割り込みハンドラへ飛ぶか
+        machine_t  instructions[$] = body;                   // ROMへ書き込む命令列
+        bit        unreachable_halt;                         // このサイクルに，命令を置けない番地へ進んだことで停止するか
+        int        unreachable_pc;                           // その停止で停止する番地
+        bit        handler_jumped;                           // このサイクルに，例外ハンドラか割り込みハンドラへ飛ぶか
+        bit        fetched_from_ram_in_kernel_mode = 1'b0;   // 実行中に，カーネルモードでメインメモリから命令を取得したか
 
-        // 命令列の直後の番地を正常終了を表す命令の番地とし，そこに自分自身へジャンプする命令を置く
+        // ROMの命令列の直後の番地を正常終了を表す命令の番地とし，そこに自分自身へジャンプする命令を置く
         end_pc = body.size();
         if (append_end) begin
             instructions.push_back(jmp(6'h00, im(end_pc)));
@@ -334,12 +341,12 @@ module cpu_tb;
             clear_ram();
         end
 
-        // リセット中に，囮の命令列を書き込む(メモリを消した後に書くため，消す処理より後に置く)
-        put_instructions(DECOY_CODE_BASE, decoy_code);
+        // リセット中に，領域の先頭へ置く命令列を書き込む(メモリを消した後に書くため，消す処理より後に置く)
+        put_instructions(user_base, user_code);
 
-        // リセット中に，領域の先頭へ置く命令列を，ユーザーモードの正常終了を表す命令を付けて書き込む(同じくメモリを消した後に書く)
-        if (user_code.size() > 0) begin
-            put_instructions(user_base, {user_code, jmp(6'h00, im(user_code.size()))});
+        // リセット中に，領域の先頭へ置く命令列の直後へ，正常終了を表す命令を書き込む(付ける場合)
+        if (append_end && user_code.size() > 0) begin
+            put_instructions(user_base + user_code.size() * 8, '{jmp(6'h00, im(user_code.size()))});
         end
 
         // リセット中に，命令列をROMへ書き込む
@@ -398,6 +405,12 @@ module cpu_tb;
             // ここまでに経たサイクル数を，所要サイクル数として控える
             cycles = cycle + 1;
 
+            // カーネルモードでメインメモリから命令を取得しているかを控える
+            // (取得を始めたサイクルに停止などでループを抜けても見逃さないよう，抜けるかを判定する前に控える)
+            if (dut.alu_sv_0.fetching_from_ram && dut.alu_sv_0.kernel_mode) begin
+                fetched_from_ram_in_kernel_mode = 1'b1;
+            end
+
             // 停止した．仕様上は停止と同時にレジスタが初期値へ戻るが，CPUは停止を検出した次のクロックで
             // 戻すため，このサイクルのうちに採取すれば停止した番地と書き換えの有無を確かめられる．
             // 停止と同じクロックで初期値へ戻す実装に変えた場合は，この採取方法を見直す必要がある
@@ -427,7 +440,7 @@ module cpu_tb;
                     // カーネルモードなら，ROMの命令列の直後に置いた正常終了を表す命令か
                     ? (append_end && dut.alu_sv_0.ex_pc == end_pc)
                     // ユーザーモードなら，領域の命令列の直後に置いた正常終了を表す命令か
-                    : (user_code.size() > 0 && dut.alu_sv_0.ex_pc == user_code.size()))) begin
+                    : (append_end && user_code.size() > 0 && dut.alu_sv_0.ex_pc == user_code.size()))) begin
                 outcome = ENDED;
                 break;
             end
@@ -447,6 +460,11 @@ module cpu_tb;
         if (outcome == ENDED) begin
             @(posedge clk);
             #1;
+        end
+
+        // カーネルモードでメインメモリから命令を取得していれば，不一致として表示する(カーネルモードの命令はROMからだけ取得する)
+        if (fetched_from_ram_in_kernel_mode) begin
+            fail($sformatf("カーネルモードでメインメモリから命令を取得した"));
         end
 
         // 実行を終えた時点のレジスタの値を写し取る
@@ -490,7 +508,7 @@ module cpu_tb;
     endfunction
 
     // 前のテストケースを合否の件数へ数え，新しいテストケースを始める．
-    // UARTの受信バッファ，囮の命令列，ROMの末尾・領域の先頭へ置く命令列は空に戻し，領域の先頭の番地と大きさは始めの値に戻す
+    // UARTの受信バッファ，ROMの末尾・領域の先頭へ置く命令列は空に戻し，領域の先頭の番地と大きさは始めの値に戻す
     function automatic void begin_test(input string name);
         // 前のテストケースを数える
         finish_test();
@@ -503,8 +521,7 @@ module cpu_tb;
         // UARTの受信バッファを空にする
         uart_rx_queue.delete();
 
-        // 囮の命令列と，ROMの末尾・領域の先頭へ置く命令列を空にする
-        decoy_code.delete();
+        // ROMの末尾・領域の先頭へ置く命令列を空にする
         rom_tail.delete();
         user_code.delete();
 
@@ -513,8 +530,7 @@ module cpu_tb;
         user_size = USER_SIZE_DEFAULT;
     endfunction
 
-    // テストケースの名前を文字列リテラルで指定してbegin_testを呼ぶ．xsimは日本語の文字列リテラルを
-    // string型の値として渡すと文字化けさせ，$sformatfの書式として渡した場合は正しく扱うため，書式を経由させる
+    // テストケースの名前を文字列リテラルで指定してbegin_testを呼ぶ(名前は$sformatfの書式として渡す)
     `define BEGIN_TEST(name) begin_test($sformatf(name))
 
     // 不一致を，実行中のテストケースの名前を添えてエラーとして表示し，不一致の数に加える
@@ -551,7 +567,7 @@ module cpu_tb;
 
     // 直前の実行を終えた時点の動作状態を確かめる
     function automatic void expect_kernel_mode(input bit value);
-        // 期待値ごとに，日本語の文字列を書式へ直接書く(xsimは日本語の文字列リテラルを値として渡すと文字化けさせるため)
+        // 期待値ごとに，日本語の文字列を書式へ直接書く
         if (kernel_mode !== value) begin
             if (value) begin
                 fail($sformatf("動作状態: 期待値カーネルモード，実際ユーザーモード"));
@@ -1798,7 +1814,7 @@ module cpu_tb;
         expect_reg(2, 32'h0);
 
         // ROMの先頭は領域を設定する命令で，領域の先頭にはr1への代入を置き，ユーザーモードの番地0から実行する
-        `BEGIN_TEST("ユーザーモードの命令は，同じPCのROMの命令ではなく領域の命令を実行する");
+        `BEGIN_TEST("ユーザーモードの命令は，同じPCのROMの命令ではなく，領域の先頭の番地を足した番地の命令を実行する");
         user_code = '{movi(1, 32'd1)};
         run(enter_user_mode());
 
@@ -1807,17 +1823,6 @@ module cpu_tb;
         expect_reg(1, 32'd1);
         expect_reg(UBASE_ADDR, USER_BASE_DEFAULT);
         expect_kernel_mode(1'b0);
-
-        // 囮の命令列としてr1への代入を，領域の先頭にr2への代入を置く
-        `BEGIN_TEST("ユーザーモードの命令は，領域の先頭の番地を足した番地から取得する");
-        decoy_code = '{movi(1, 32'd1)};
-        user_code = '{movi(2, 32'd2)};
-        run(enter_user_mode());
-
-        // 領域の先頭の番地にある代入だけが実行される
-        expect_end();
-        expect_reg(1, 32'd0);
-        expect_reg(2, 32'd2);
 
         // PC 1・3の命令でPCを読む．PC 2は複数サイクルかかるRMにする
         `BEGIN_TEST("ユーザーモードでPCを読むと，領域の先頭の命令を0として数えたPCが読める");
@@ -2011,28 +2016,24 @@ module cpu_tb;
         expect_reg(SP_ADDR, 32'd0);
 
         // 領域の大きさ・戻り先を設定した後，領域の先頭の番地を1本目のパイプラインで書き換えてすぐにSYSRETを実行する．
-        // 書き換える前の番地(囮の命令列の番地)にはr1への代入を，書き換えた後の番地にはr2への代入を置く
+        // 書き換える前の番地は命令を置かない0番地とし，書き換えた後の番地にはr2への代入を置く
         `BEGIN_TEST("直前に1本目で書き込んだ領域の先頭の番地でユーザーモードの命令を取得する");
-        decoy_code = '{movi(1, 32'd1)};
         user_code = '{movi(2, 32'd2)};
-        run('{movi(USIZE_ADDR, USER_SIZE_DEFAULT), movi(KRET_ADDR, 32'd0), movi(UBASE_ADDR, DECOY_CODE_BASE),
+        run('{movi(USIZE_ADDR, USER_SIZE_DEFAULT), movi(KRET_ADDR, 32'd0), movi(UBASE_ADDR, 32'd0),
               movi(UBASE_ADDR, USER_BASE_DEFAULT), sysret()});
 
-        // 書き換えた後の番地の命令だけが実行される
+        // 書き換えた後の番地の代入が実行される
         expect_end();
-        expect_reg(1, 32'd0);
         expect_reg(2, 32'd2);
 
-        // 領域の先頭の番地を囮の命令列の番地にした後，NOPを先頭とする同時実行の2番目で書き換えてすぐにSYSRETを実行する
+        // 領域の先頭の番地を命令を置かない0番地にした後，NOPを先頭とする同時実行の2番目で書き換えてすぐにSYSRETを実行する
         `BEGIN_TEST("直前に2本目で書き込んだ領域の先頭の番地でユーザーモードの命令を取得する");
-        decoy_code = '{movi(1, 32'd1)};
         user_code = '{movi(2, 32'd2)};
-        run('{movi(USIZE_ADDR, USER_SIZE_DEFAULT), movi(KRET_ADDR, 32'd0), movi(UBASE_ADDR, DECOY_CODE_BASE),
+        run('{movi(USIZE_ADDR, USER_SIZE_DEFAULT), movi(KRET_ADDR, 32'd0), movi(UBASE_ADDR, 32'd0),
               nop(), movi(UBASE_ADDR, USER_BASE_DEFAULT), sysret()});
 
-        // 書き換えた後の番地の命令だけが実行される
+        // 書き換えた後の番地の代入が実行される
         expect_end();
-        expect_reg(1, 32'd0);
         expect_reg(2, 32'd2);
 
         // 領域の大きさを0にした後，NOPを先頭とする同時実行の2番目で書き換えてすぐにSYSRETを実行する
@@ -2090,12 +2091,13 @@ module cpu_tb;
         expect_reg(2, 32'h1234);
         expect_reg(USIZE_ADDR, ram_p::RAM_SIZE);
 
-        // 領域の先頭を設定できる最大の番地(メモリの末尾の8バイト)にし，大きさを1命令ぶんにする
+        // 領域の先頭を設定できる最大の番地(メモリの末尾の8バイト)にし，大きさを1命令ぶんにする．
+        // 正常終了を表す命令はメモリの末尾を越えるため付けない
         `BEGIN_TEST("領域の先頭をメモリの末尾の8バイトにすると，その1命令を実行できる");
         user_base = ram_p::RAM_SIZE - 8;
         user_size = 8;
         user_code = '{movi(1, 32'd1)};
-        run(enter_user_mode());
+        run(enter_user_mode(), 1'b0);
 
         // PC 0の命令は実行され，その次のPCで例外を起こす
         expect_exception_jump(1, EXCEPTION_FETCH);
@@ -2103,13 +2105,11 @@ module cpu_tb;
 
         // システムコールハンドラを，命令を置けない番地(ROMへ渡せる幅に収まらない番地)にして，ユーザーモードでSYSCALLを実行する
         `BEGIN_TEST("システムコールハンドラの番地が命令を置けない番地なら，SYSCALLの後にカーネルモードで停止する");
-        decoy_code = '{movi(1, 32'd1)};
         user_code = '{syscall()};
         run({movi(KENTRY_ADDR, rom_p::MAX_LINE_NUM), enter_user_mode()});
 
-        // システムコールハンドラの番地で停止し，囮の命令列は実行されない
+        // システムコールハンドラの番地で停止する
         expect_halt(rom_p::MAX_LINE_NUM);
-        expect_reg(1, 32'd0);
 
         // ユーザーモードからSYSCALLで入ったカーネルモードで，即値の番地へ読み書きする
         `BEGIN_TEST("ユーザーモードからSYSCALLで入ったカーネルモードでは，番地を変換しない");
@@ -2307,13 +2307,11 @@ module cpu_tb;
 
         // 例外ハンドラを，命令を置けない番地(ROMへ渡せる幅に収まらない番地)にして，ユーザーモードで例外を起こす
         `BEGIN_TEST("例外ハンドラの番地がROMへ渡せる幅に収まらない番地なら，例外の後にカーネルモードで停止する");
-        decoy_code = '{movi(1, 32'd1)};
         user_code = '{raw(3'h7, 6'h00, 0, 0, 0, NO_IMM)};
         run({movi(EENTRY_ADDR, rom_p::MAX_LINE_NUM), enter_user_mode()}, 1'b1, 1'b0, 1'b0);
 
-        // 例外ハンドラの番地で停止し，囮の命令列は実行されない
+        // 例外ハンドラの番地で停止する
         expect_halt(rom_p::MAX_LINE_NUM);
-        expect_reg(1, 32'd0);
 
         // 例外ハンドラの番地を設定してから，カーネルモードでr0(0)で割る
         `BEGIN_TEST("カーネルモードで起きた例外は，例外ハンドラの番地を設定しても例外ハンドラへ飛ばず停止する");
@@ -2798,7 +2796,7 @@ module cpu_tb;
                     // または，書き込んでから数命令の間に数えるサイクル数を大きく超えている
                     || regs[1] >= 600
                 ) begin
-                    fail($sformatf("書き込んだ値から数えていない(%s，NOP%0d個で%0d)", from_memory ? "メモリからの読み込み" : "即値の代入", nops, regs[1]));
+                    fail($sformatf("書き込んだ値から数えていない(%s，NOP%0d個で%0d)", from_memory ? $sformatf("メモリからの読み込み") : $sformatf("即値の代入"), nops, regs[1]));
                 end
             end
         end
@@ -3133,34 +3131,28 @@ module cpu_tb;
 
     // カーネルモードでの，ROMの範囲の外への命令の取得
     task automatic test_rom_boundary();
-        // 囮の命令列としてr1への代入を置き，ROMへ渡せる幅に収まらない最初のPCへジャンプする
+        // ROMへ渡せる幅に収まらない最初のPCへジャンプする
         `BEGIN_TEST("カーネルモードではメインメモリの命令を実行せず，ROMへ渡せる幅に収まらないPCで停止する");
-        decoy_code = '{movi(1, 32'd1)};
         run('{jmp(6'h00, im(rom_p::MAX_LINE_NUM))});
 
-        // ジャンプ先のPCで停止し，囮の命令列は実行されない
+        // ジャンプ先のPCで停止する
         expect_halt(rom_p::MAX_LINE_NUM);
-        expect_reg(1, 32'd0);
 
-        // 囮の命令列としてr1への代入を置き，ROMへ渡せる幅に収まらない最初のPCをCALLで呼ぶ
+        // ROMへ渡せる幅に収まらない最初のPCをCALLで呼ぶ
         `BEGIN_TEST("カーネルモードでROMへ渡せる幅に収まらないPCをCALLで呼ぶと停止する");
-        decoy_code = '{movi(1, 32'd1)};
         run('{call(6'h00, im(rom_p::MAX_LINE_NUM))});
 
-        // 呼び出し先のPCで停止し，囮の命令列は実行されない
+        // 呼び出し先のPCで停止する
         expect_halt(rom_p::MAX_LINE_NUM);
-        expect_reg(1, 32'd0);
 
         // ROMの最後の番地に1サイクルで終わる命令を置き，そこへジャンプする
         `BEGIN_TEST("ROMの命令数の上限まで格納したROMの最後の命令の次へ進むと停止する");
-        decoy_code = '{movi(2, 32'd2)};
         rom_tail = '{movi(1, 32'd1)};
         run('{jmp(6'h00, im(rom_p::MAX_LINE_NUM - 1))});
 
-        // ROMの最後の命令は実行され，その次のPCで停止する．囮の命令列は実行されない
+        // ROMの最後の命令は実行され，その次のPCで停止する
         expect_halt(rom_p::MAX_LINE_NUM);
         expect_reg(1, 32'd1);
-        expect_reg(2, 32'd0);
 
         // ROMの最後の番地に複数サイクルかかるRMを置き，そこへジャンプする．RMの実行中に次の番地を先読みしない経路を通る
         `BEGIN_TEST("ROMの命令数の上限まで格納したROMの，複数サイクルかかる最後の命令の次へ進むと停止する");
@@ -3494,7 +3486,7 @@ module cpu_tb;
 
         // 命令の配置が意図どおり，分岐の実行と同じサイクルにJMPを届かせている(命令キューの深さなどが変わると届く時機がずれるため確かめる)
         if (!redirect_met_early_jump) begin
-            fail("分岐で取得し直すサイクルに即値のJMPが届いていません");
+            fail($sformatf("分岐で取得し直すサイクルに即値のJMPが届いていない"));
         end
 
         // 即値のJMPの直後に，WM・MOVを置き，JMPでそれを飛び越える
@@ -3553,11 +3545,16 @@ module cpu_tb;
         // 同時実行できる場合より1サイクル多くかかる
         expect_end();
         expect_cycles(pair + 1);
+
+        // 同時実行の先頭にならない成立しない分岐の後と，代入の後に，複数サイクルかかるMULをそれぞれ置く
+        run('{movi(1, 32'd3), movi(2, 32'd4), ne(0, 0, im(3)), mul(1, 2, 3)});
+        base = cycles;
         run('{movi(1, 32'd3), movi(2, 32'd4), movi(5, 32'd1), mul(1, 2, 3)});
 
-        // 複数サイクルかかるMULは単純な演算でないため同時実行されず，積が書き込まれる
+        // MULは単純な演算でないため代入の後でも同時実行されず，積が書き込まれ，分岐の後に置く場合と同じサイクル数で終わる
         expect_end();
         expect_reg(3, 32'd12);
+        expect_cycles(base);
 
         // 成立しない分岐の後に代入を置く
         `BEGIN_TEST("先頭が分岐なら同時実行されない");
@@ -3584,17 +3581,24 @@ module cpu_tb;
         expect_end();
         expect_reg(2, 32'd1);
         expect_cycles(pair + 1);
+
+        // 代入の後に，代入先を第2オペランドとして読むADDを置く
         run('{movi(1, 32'd1), add(0, 1, 2)});
 
         // 第2オペランドで読む場合も同じ
         expect_end();
         expect_reg(2, 32'd1);
         expect_cycles(pair + 1);
+
+        // メモリから読み込むRMの後に，その書き込み先を読まないADDと読むADDをそれぞれ置く
+        run('{movi(1, 32'h55), wm(4'hf, 6'h00, 1, im(32'h100)), rm(4'hf, 6'h00, 3, im(32'h100)), add(0, 0, 4)});
+        base = cycles;
         run('{movi(1, 32'h55), wm(4'hf, 6'h00, 1, im(32'h100)), rm(4'hf, 6'h00, 3, im(32'h100)), add(3, 0, 4)});
 
-        // 先頭がメモリから読み込むRMで，2番目がその書き込み先を読む場合は，同時実行されずにRMが読み込んだ値を受け取る
+        // 書き込み先を読むADDは，同時実行されずにRMが読み込んだ値を受け取り，読まないADDより1サイクル多くかかる
         expect_end();
         expect_reg(4, 32'h55);
+        expect_cycles(base + 1);
 
         // 代入の後に，代入先の番地をオペランドのフィールドに持つが，その値を使わない命令をそれぞれ置く
         `BEGIN_TEST("2番目が実際には使わないオペランドが先頭の書き込み先と同じでも同時実行される");
@@ -3604,6 +3608,8 @@ module cpu_tb;
         expect_end();
         expect_reg(2, 32'd5);
         expect_cycles(pair);
+
+        // 代入の後に，シフト量をイミディエイトデータで指定し，代入先を第2オペランドのフィールドに持つSLLを置く
         run('{movi(1, 32'd1), sll(0, 1, 2, im(1))});
 
         // シフト量をイミディエイトデータで指定したシフトの第2オペランドも使わないため同じ
@@ -3630,18 +3636,24 @@ module cpu_tb;
         expect_end();
         expect_reg(5, 32'd2);
         expect_cycles(base + 1);
+
+        // DIVの後に，余りの書き込み先を読むADDを置く
         run('{movi(1, 32'd9), movi(2, 32'd4), div(1, 2, 3, im(4)), add(4, 0, 5)});
 
         // 余りを読む場合も同じ
         expect_end();
         expect_reg(5, 32'd1);
         expect_cycles(base + 1);
+
+        // DIVの後に，商の書き込み先へ書き込む代入を置く
         run('{movi(1, 32'd9), movi(2, 32'd4), div(1, 2, 3, im(4)), movi(3, 32'd7)});
 
         // 商の書き込み先へ書き込む場合は，後の代入の値が残り，関係しない演算より1サイクル多くかかる
         expect_end();
         expect_reg(3, 32'd7);
         expect_cycles(base + 1);
+
+        // DIVの後に，余りの書き込み先へ書き込む代入を置く
         run('{movi(1, 32'd9), movi(2, 32'd4), div(1, 2, 3, im(4)), movi(4, 32'd7)});
 
         // 余りの書き込み先へ書き込む場合は，後の代入の値が残り，関係しない演算より1サイクル多くかかる
