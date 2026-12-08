@@ -41,7 +41,7 @@ struct Process {
     unsigned int base;                               // 領域の先頭のメモリの番地
     unsigned int size;                               // 領域の大きさ(8の倍数)
     char name[PROCESS_NAME_SIZE];                    // コマンド名(起動を求める1行の先頭．psコマンドの表示と，例外で終わったこと・一時停止中になったことを伝える行に使う)
-    unsigned int cwd_cluster;                        // 現在のディレクトリの開始クラスタ(起動した側の値を引き継ぐ．名前を受け取るシステムコールが名前を探すディレクトリ)
+    unsigned int cwd_cluster;                        // 現在のディレクトリの開始クラスタ(起動するときに起動した側の現在のディレクトリを引き継ぎ，現在のディレクトリを変更するシステムコールが更新する)
     // プロセスを止めている間の退避用
     unsigned int sp;                                 // SP(領域の中の番地)
     unsigned int pc;                                 // 再開する命令のPC
