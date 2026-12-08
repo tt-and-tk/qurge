@@ -21,6 +21,8 @@ static int syscall_fat_error(int status) {
             return SYSCALL_ERR_NOT_FOUND;
         case FAT_ERR_IS_DIR:
             return SYSCALL_ERR_IS_DIR;
+        case FAT_ERR_NOT_DIR:
+            return SYSCALL_ERR_NOT_DIR;
         case FAT_ERR_BAD_NAME:
             return SYSCALL_ERR_BAD_NAME;
         case FAT_ERR_FULL:
@@ -212,6 +214,41 @@ static int syscall_spawn(int a, int b, int c) {
     return 0;
 }
 
+// 実行中のプロセスの現在のディレクトリを，領域の中の番地aにある名前のディレクトリへ変更する
+// 戻り値: 0(変更した) / 変更できなかった理由のエラー
+static int syscall_chdir(int a) {
+    char *name = process_string(a);  // 変更先のディレクトリの名前
+    unsigned int cluster;            // 変更先のディレクトリの開始クラスタ
+    int status;                      // 変更先を求めた結果
+
+    // 名前がヌル終端まで領域に収まらず，メモリの番地へ変換できなければ探せない
+    if (name == nullptr) {
+        return SYSCALL_ERR_INVALID;
+    }
+
+    // 変更先の開始クラスタを，名前が"/"であればルートディレクトリとし，それ以外("."・".."を含む)であれば実行中のプロセスの現在のディレクトリから探して求める
+    if (name[0] == '/' && name[1] == '\0') {
+        // マウントしていなければ，ルートディレクトリの位置が分からない
+        if (fat_is_mounted() == 0) {
+            status = FAT_ERR_NOT_MOUNTED;
+        } else {
+            cluster = fat_get_root_cluster();
+            status = FAT_OK;
+        }
+    } else {
+        status = fat_find_dir(process_table[process_current].cwd_cluster, name, &cluster);
+    }
+
+    // 求められなければ，現在のディレクトリを変えずに失敗を返す
+    if (status != FAT_OK) {
+        return syscall_fat_error(status);
+    }
+
+    // 求めたディレクトリへ変更する(書き換えるのは実行中のプロセスの要素だけのため，シェルとほかのプロセスの現在のディレクトリは変わらない)
+    process_table[process_current].cwd_cluster = cluster;
+    return 0;
+}
+
 // プロセスが求めたシステムコールを実行し，プロセスからカーネルへ戻った理由を返す
 // user_sp: プロセスがシステムコールの命令を実行した時点のSP(領域の中の番地)
 // exit_status: 終了状態の書き込み先(プロセスが終了を求めた場合だけ書き込む)
@@ -271,6 +308,10 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
         // 実行ファイルを子として起動する(起動できた場合，戻り値は子が終わったときに書き込まれる)
         case SYS_SPAWN:
             result = syscall_spawn(a, b, c);
+            break;
+        // 実行中のプロセスの現在のディレクトリを変更する
+        case SYS_CHDIR:
+            result = syscall_chdir(a);
             break;
         // どの番号とも一致しなければ，未定義の番号としてエラーを返す
         default:
