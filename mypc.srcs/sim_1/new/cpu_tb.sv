@@ -2902,7 +2902,7 @@ module cpu_tb;
         localparam int AR8_13_FIRST  = 35;  // AR8〜AR13(6ビット．ビット0・4はINTn・MISOの入力で，ピンには出ない)
         localparam int AR_MISC_FIRST = 41;  // Arduinoの単体ピン・I2C(3ビット．ビット0からSCL・SDA・A)
         localparam int SPI_FIRST     = 44;  // Arduino SPI(3ビット．ビット0からSS・MOSI・SCK)
-        localparam int GPIO_FIRST    = 47;  // GPIO8〜GPIO26(19ビット．GPIO1〜GPIO3のレジスタを番号の順につなげる)
+        localparam int GPIO_FIRST    = 47;  // GPIO8〜GPIO26(19ビット．GPIO1〜GPIO3のレジスタをGPIO番号の順につなげる)
         localparam int NUMBER_WIDTH  = 7;   // 通し番号を表すビット数
 
         // 通し番号のビットごとに，出力用の各レジスタの各ビットへ通し番号のそのビットを書き込み，各ピンの値を確かめる．
