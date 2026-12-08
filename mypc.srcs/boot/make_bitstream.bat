@@ -5,6 +5,7 @@ rem I—¹ƒR[ƒh‚ÍCƒrƒbƒgƒXƒgƒŠ[ƒ€‚ğì‚ê‚½‚ç0Cì‚ê‚È‚©‚Á‚½‚ç1Cì‚ê‚½‚ªƒ^ƒCƒ~ƒ“
 rem “¯‚¶ƒvƒƒWƒFƒNƒg‚ğVivado‚ÌGUI‚ÅŠJ‚¢‚Ä‚¢‚éŠÔ‚ÍÀs‚µ‚È‚¢(Vivado‚Í“¯‚ÉŠJ‚©‚ê‚Ä‚¢‚é‚±‚Æ‚ğŒŸo‚¹‚¸C—¼•û‚ª“¯‚¶ƒtƒ@ƒCƒ‹‚ğ‘‚«Š·‚¦‚¤‚é‚½‚ß)D
 rem Vivado‚ÌbinƒfƒBƒŒƒNƒgƒŠ(vivado)‚ÉPATH‚ª’Ê‚Á‚Ä‚¢‚é•K—v‚ª‚ ‚éD
 rem ì‚Á‚½ƒrƒbƒgƒXƒgƒŠ[ƒ€‚ÍCƒŠƒ|ƒWƒgƒŠ’¼‰º‚Ìmypc.runs\impl_1\top_wrapper.bit(GitŠÇ—ŠO)‚Éo—Í‚³‚ê‚éD
+rem ì‚èn‚ß‚é‘O‚É‘O‰ñ‚ÌƒrƒbƒgƒXƒgƒŠ[ƒ€‚ğÁ‚·(ì‚ê‚È‚©‚Á‚½‚Æ‚«‚ÉC‘O‰ñ‚ÌƒrƒbƒgƒXƒgƒŠ[ƒ€‚ÅBOOT.BIN‚ğì‚ç‚È‚¢‚½‚ß)D
 rem ƒ_ƒuƒ‹ƒNƒŠƒbƒN‚ÅÀs‚µ‚½ê‡‚ÍCŒ‹‰Ê‚ğ“Ç‚ß‚é‚æ‚¤CƒEƒBƒ“ƒhƒE‚ª•Â‚¶‚é‘O‚ÉƒL[“ü—Í‚ğ‘Ò‚ÂD
 rem
 rem ‚±‚Ìƒtƒ@ƒCƒ‹‚ÍShift_JISE‰üsCRLF‚Å•Û‘¶‚·‚éD
@@ -13,10 +14,11 @@ rem UTF-8‚Å•Û‘¶‚µ‚½‚è‰üs‚ğLF‚¾‚¯‚É‚µ‚½‚è‚·‚é‚ÆC“ú–{Œê‚ğŠÜ‚Şs‚Ì‹æØ‚è‚ğŒë‚Á‚Ä“
 rem ‚»‚ÌŒ‹‰ÊCƒRƒƒ“ƒg‚Ì“r’†‚ğƒRƒ}ƒ“ƒh‚Æ‚µ‚ÄÀs‚µ‚Ä‚µ‚Ü‚¤D
 setlocal
 
-set "boot_dir=%~dp0"                   & rem ‚±‚Ìƒtƒ@ƒCƒ‹‚Ì‚ ‚éƒfƒBƒŒƒNƒgƒŠ(––”ö‚É\‚ª•t‚­)
-set "root_dir=%boot_dir%..\.."         & rem ƒŠƒ|ƒWƒgƒŠ’¼‰º
-set "exit_code=1"                      & rem ‚±‚Ìƒtƒ@ƒCƒ‹‚ÌI—¹ƒR[ƒhDƒrƒbƒgƒXƒgƒŠ[ƒ€‚ğì‚èI‚¦‚é‚Ü‚Å‚Í¸”s‚Æ‚µ‚Ä‚¨‚­
-set "own_window=0"                     & rem ‚±‚Ìƒtƒ@ƒCƒ‹‚ğÀs‚·‚é‚½‚ß‚¾‚¯‚ÉŠJ‚¢‚½ƒEƒBƒ“ƒhƒE‚©(1‚È‚çI—¹‘O‚ÉƒL[“ü—Í‚ğ‘Ò‚Â)
+set "boot_dir=%~dp0"                                             & rem ‚±‚Ìƒtƒ@ƒCƒ‹‚Ì‚ ‚éƒfƒBƒŒƒNƒgƒŠ(––”ö‚É\‚ª•t‚­)
+set "root_dir=%boot_dir%..\.."                                   & rem ƒŠƒ|ƒWƒgƒŠ’¼‰º
+set "bitstream_file=%root_dir%\mypc.runs\impl_1\top_wrapper.bit" & rem ì‚éƒrƒbƒgƒXƒgƒŠ[ƒ€(GitŠÇ—ŠO)
+set "exit_code=1"                                                & rem ‚±‚Ìƒtƒ@ƒCƒ‹‚ÌI—¹ƒR[ƒhDƒrƒbƒgƒXƒgƒŠ[ƒ€‚ğì‚èI‚¦‚é‚Ü‚Å‚Í¸”s‚Æ‚µ‚Ä‚¨‚­
+set "own_window=0"                                               & rem ‚±‚Ìƒtƒ@ƒCƒ‹‚ğÀs‚·‚é‚½‚ß‚¾‚¯‚ÉŠJ‚¢‚½ƒEƒBƒ“ƒhƒE‚©(1‚È‚çI—¹‘O‚ÉƒL[“ü—Í‚ğ‘Ò‚Â)
 
 rem ƒRƒ}ƒ“ƒhƒvƒƒ“ƒvƒg‚Ì‹N“®‚ÌƒRƒ}ƒ“ƒhƒ‰ƒCƒ“‚É‚±‚Ìƒtƒ@ƒCƒ‹‚ÌƒpƒX‚ªŠÜ‚Ü‚ê‚é‚©‚ğ’²‚×CŠÜ‚Ü‚ê‚ê‚Îƒ_ƒuƒ‹ƒNƒŠƒbƒN‚ÅÀs‚µ‚½‚Æ‚İ‚È‚·D
 rem ƒ_ƒuƒ‹ƒNƒŠƒbƒN‚ÅÀs‚·‚é‚ÆC‚±‚Ìƒtƒ@ƒCƒ‹‚ÌƒpƒX‚ğŠÜ‚ŞƒRƒ}ƒ“ƒhƒ‰ƒCƒ“‚ÅƒRƒ}ƒ“ƒhƒvƒƒ“ƒvƒg‚ª‹N“®‚³‚ê‚éD
@@ -25,10 +27,20 @@ rem find‚ğƒtƒ‹ƒpƒX‚ÅŒÄ‚Ô‚Ì‚ÍCPATH‚Ì•À‚Ñ‚É‚æ‚Á‚Ä‚Í“¯–¼‚Ì•Ê‚ÌƒRƒ}ƒ“ƒh‚ªŒÄ‚Î‚ê‚é‚½
 echo %cmdcmdline% | "%SystemRoot%\System32\find.exe" /i "%~0" >nul
 if not errorlevel 1 set "own_window=1"
 
+rem ‘O‰ñ‚ÌƒrƒbƒgƒXƒgƒŠ[ƒ€‚ª‚ ‚ê‚ÎÁ‚µCÁ‚¹‚È‚¯‚ê‚Î¸”s‚Æ‚µ‚ÄI‚¦‚é
+if exist "%bitstream_file%" del /f /q "%bitstream_file%"
+if exist "%bitstream_file%" goto not_removed
+
 rem ƒŠƒ|ƒWƒgƒŠ’¼‰º‚ğ‰¼‘zƒhƒ‰ƒCƒu‚ÉŠ„‚è“–‚ÄCƒrƒbƒgƒXƒgƒŠ[ƒ€‚ğì‚é(Tcl‚ÌƒXƒNƒŠƒvƒg‚ÍCƒŠƒ|ƒWƒgƒŠ’¼‰º‚©‚ç‚Ì‘Š‘ÎƒpƒX‚Åƒtƒ@ƒCƒ‹‚ğˆµ‚¤)
 call "%boot_dir%run_on_virtual_drive.bat" "%root_dir%" "vivado -mode batch -nojournal -nolog -source mypc.srcs\boot\make_bitstream.tcl"
 set "exit_code=%errorlevel%"
+goto finish
 
+:not_removed
+rem Á‚¹‚È‚©‚Á‚½‚±‚Æ‚ğ•\¦‚·‚é(‚©‚Á‚±‚ÌƒuƒƒbƒN‚Ì’†‚É‘‚©‚È‚¢‚Ì‚ÍCƒpƒX‚É")"‚ğŠÜ‚Ş‚ÆƒuƒƒbƒN‚ª‚»‚±‚Å•Â‚¶‚é‚½‚ß)
+echo ‘O‰ñ‚ÌƒrƒbƒgƒXƒgƒŠ[ƒ€‚ğÁ‚¹‚Ü‚¹‚ñ‚Å‚µ‚½: %bitstream_file%
+
+:finish
 rem ‚±‚Ìƒtƒ@ƒCƒ‹‚Ì‚½‚ß‚ÉŠJ‚¢‚½ƒEƒBƒ“ƒhƒE‚È‚çC•Â‚¶‚é‘O‚ÉŒ‹‰Ê‚ğ“Ç‚ß‚é‚æ‚¤ƒL[“ü—Í‚ğ‘Ò‚Â
 if "%own_window%"=="1" pause
 

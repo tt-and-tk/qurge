@@ -4,6 +4,7 @@ rem Às‘O‚ÉCmake_bitstream.bat‚ÅƒrƒbƒgƒXƒgƒŠ[ƒ€‚ğCmake_fsbl.bat‚ÅFSBL‚ğì‚Á‚
 rem ƒrƒbƒgƒXƒgƒŠ[ƒ€‚ğì‚è’¼‚·‚½‚Ñ‚ÉC‚±‚Ìƒtƒ@ƒCƒ‹‚¾‚¯‚ğÀs‚µ’¼‚¹‚Î‚æ‚¢(FSBL‚Íì‚è’¼‚³‚È‚­‚Ä‚æ‚¢)D
 rem Vivado‚ÌbinƒfƒBƒŒƒNƒgƒŠ(bootgen)‚ÉPATH‚ª’Ê‚Á‚Ä‚¢‚é•K—v‚ª‚ ‚éD
 rem ì‚Á‚½BOOT.BIN‚ÍCƒŠƒ|ƒWƒgƒŠ’¼‰º‚Ìmypc.boot\BOOT.BIN(GitŠÇ—ŠO)‚Éo—Í‚³‚ê‚éD
+rem ì‚èn‚ß‚é‘O‚É‘O‰ñ‚ÌBOOT.BIN‚ğÁ‚·(ì‚ê‚È‚©‚Á‚½‚Æ‚«‚ÉC‘O‰ñ‚ÌBOOT.BIN‚ğSDƒJ[ƒh‚É’u‚©‚È‚¢‚½‚ß)D
 rem ƒ_ƒuƒ‹ƒNƒŠƒbƒN‚ÅÀs‚µ‚½ê‡‚ÍCŒ‹‰Ê‚ğ“Ç‚ß‚é‚æ‚¤CƒEƒBƒ“ƒhƒE‚ª•Â‚¶‚é‘O‚ÉƒL[“ü—Í‚ğ‘Ò‚ÂD
 rem
 rem ‚±‚Ìƒtƒ@ƒCƒ‹‚ÍShift_JISE‰üsCRLF‚Å•Û‘¶‚·‚éD
@@ -15,6 +16,7 @@ setlocal
 set "boot_dir=%~dp0"                   & rem ‚±‚Ìƒtƒ@ƒCƒ‹‚Ì‚ ‚éƒfƒBƒŒƒNƒgƒŠ(––”ö‚É\‚ª•t‚­)
 set "root_dir=%boot_dir%..\.."         & rem ƒŠƒ|ƒWƒgƒŠ’¼‰º
 set "out_dir=%root_dir%\mypc.boot"     & rem o—Íæ(GitŠÇ—ŠO)
+set "boot_bin_file=%out_dir%\BOOT.BIN" & rem ì‚éBOOT.BIN
 set "exit_code=1"                      & rem ‚±‚Ìƒtƒ@ƒCƒ‹‚ÌI—¹ƒR[ƒhDBOOT.BIN‚ğì‚èI‚¦‚é‚Ü‚Å‚Í¸”s‚Æ‚µ‚Ä‚¨‚­
 set "own_window=0"                     & rem ‚±‚Ìƒtƒ@ƒCƒ‹‚ğÀs‚·‚é‚½‚ß‚¾‚¯‚ÉŠJ‚¢‚½ƒEƒBƒ“ƒhƒE‚©(1‚È‚çI—¹‘O‚ÉƒL[“ü—Í‚ğ‘Ò‚Â)
 
@@ -25,14 +27,23 @@ rem find‚ğƒtƒ‹ƒpƒX‚ÅŒÄ‚Ô‚Ì‚ÍCPATH‚Ì•À‚Ñ‚É‚æ‚Á‚Ä‚Í“¯–¼‚Ì•Ê‚ÌƒRƒ}ƒ“ƒh‚ªŒÄ‚Î‚ê‚é‚½
 echo %cmdcmdline% | "%SystemRoot%\System32\find.exe" /i "%~0" >nul
 if not errorlevel 1 set "own_window=1"
 
+rem ‘O‰ñ‚ÌBOOT.BIN‚ª‚ ‚ê‚ÎÁ‚µCÁ‚¹‚È‚¯‚ê‚Î¸”s‚Æ‚µ‚ÄI‚¦‚é
+if exist "%boot_bin_file%" del /f /q "%boot_bin_file%"
+if exist "%boot_bin_file%" goto not_removed
+
 rem o—Íæ‚ÌƒfƒBƒŒƒNƒgƒŠ‚ª–³‚¯‚ê‚Îì‚é
 if not exist "%out_dir%" mkdir "%out_dir%"
 
-rem ƒŠƒ|ƒWƒgƒŠ’¼‰º‚ğ‰¼‘zƒhƒ‰ƒCƒu‚ÉŠ„‚è“–‚ÄCFSBL‚ÆƒrƒbƒgƒXƒgƒŠ[ƒ€‚ğ‚Ü‚Æ‚ß‚ÄBOOT.BIN‚ğì‚é(Šù‚É‚ ‚ê‚Îã‘‚«‚·‚é)
+rem ƒŠƒ|ƒWƒgƒŠ’¼‰º‚ğ‰¼‘zƒhƒ‰ƒCƒu‚ÉŠ„‚è“–‚ÄCFSBL‚ÆƒrƒbƒgƒXƒgƒŠ[ƒ€‚ğ‚Ü‚Æ‚ß‚ÄBOOT.BIN‚ğì‚é
 rem BOOT.BIN‚Ì\¬‚Ìƒtƒ@ƒCƒ‹‚ÍCƒŠƒ|ƒWƒgƒŠ’¼‰º‚©‚ç‚Ì‘Š‘ÎƒpƒX‚ÅFSBL‚ÆƒrƒbƒgƒXƒgƒŠ[ƒ€‚ğw‚·
-call "%boot_dir%run_on_virtual_drive.bat" "%root_dir%" "bootgen -arch zynq -image mypc.srcs\boot\boot.bif -o mypc.boot\BOOT.BIN -w on"
+call "%boot_dir%run_on_virtual_drive.bat" "%root_dir%" "bootgen -arch zynq -image mypc.srcs\boot\boot.bif -o mypc.boot\BOOT.BIN"
 if errorlevel 1 goto finish
 set "exit_code=0"
+goto finish
+
+:not_removed
+rem Á‚¹‚È‚©‚Á‚½‚±‚Æ‚ğ•\¦‚·‚é(‚©‚Á‚±‚ÌƒuƒƒbƒN‚Ì’†‚É‘‚©‚È‚¢‚Ì‚ÍCƒpƒX‚É")"‚ğŠÜ‚Ş‚ÆƒuƒƒbƒN‚ª‚»‚±‚Å•Â‚¶‚é‚½‚ß)
+echo ‘O‰ñ‚ÌBOOT.BIN‚ğÁ‚¹‚Ü‚¹‚ñ‚Å‚µ‚½: %boot_bin_file%
 
 :finish
 rem ‚±‚Ìƒtƒ@ƒCƒ‹‚Ì‚½‚ß‚ÉŠJ‚¢‚½ƒEƒBƒ“ƒhƒE‚È‚çC•Â‚¶‚é‘O‚ÉŒ‹‰Ê‚ğ“Ç‚ß‚é‚æ‚¤ƒL[“ü—Í‚ğ‘Ò‚Â
