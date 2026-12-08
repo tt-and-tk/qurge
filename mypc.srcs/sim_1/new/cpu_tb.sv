@@ -376,7 +376,7 @@ module cpu_tb;
             unreachable_halt =
                 // カーネルモードである
                 dut.alu_sv_0.kernel_mode
-                // かつ，ROMへ渡せる幅に収まらない番地へ進み，パイプラインが空になった
+                // かつ，パイプラインが空になった(カーネルモードでは，ROMへ渡せる幅に収まらない番地へ進んだときだけ空になる)
                 && dut.alu_sv_0.pipeline_drained;
             unreachable_pc   = dut.alu_sv_0.fetch_pc;
 
@@ -2874,8 +2874,8 @@ module cpu_tb;
         expect_reg(1, 32'd1);
     endtask
 
-    // 通し番号を振った連続するビットへ，各ビットの通し番号のビットkを並べた値．
-    // ビットiの通し番号はfirst_number + iとし，ビットwidth以上は0になる
+    // 連続するビットに通し番号を振り，各ビットへその通し番号の指定した位置のビットを置いた値．
+    // 通し番号はビット0から1ずつ増え，指定したビット数より上のビットは0になる
     function automatic logic [31:0] numbered_bits(
         input int first_number,  // ビット0の通し番号
         input int width,         // ビット数
@@ -2899,9 +2899,9 @@ module cpu_tb;
         localparam int PMOD_A_FIRST  = 11;  // Pmod A(8ビット)
         localparam int PMOD_B_FIRST  = 19;  // Pmod B(8ビット)
         localparam int AR0_7_FIRST   = 27;  // AR0〜AR7(8ビット)
-        localparam int AR8_13_FIRST  = 35;  // AR8〜AR13(6ビット)
-        localparam int AR_MISC_FIRST = 41;  // Arduinoの単体ピン・I2C(3ビット)
-        localparam int SPI_FIRST     = 44;  // Arduino SPIのMOSI・SCK・SS(3ビット)
+        localparam int AR8_13_FIRST  = 35;  // AR8〜AR13(6ビット．ビット0・4はINTn・MISOの入力で，ピンには出ない)
+        localparam int AR_MISC_FIRST = 41;  // Arduinoの単体ピン・I2C(3ビット．ビット0からSCL・SDA・A)
+        localparam int SPI_FIRST     = 44;  // Arduino SPI(3ビット．ビット0からSS・MOSI・SCK)
         localparam int GPIO_FIRST    = 47;  // GPIO8〜GPIO26(19ビット．GPIO1〜GPIO3のレジスタを番号の順につなげる)
         localparam int NUMBER_WIDTH  = 7;   // 通し番号を表すビット数
 
@@ -2918,6 +2918,7 @@ module cpu_tb;
             logic [31:0] ar_misc_value = numbered_bits(AR_MISC_FIRST, 3,  k);  // Arduinoの単体ピン・I2Cへ書き込む値
             logic [31:0] spi_value     = numbered_bits(SPI_FIRST,     3,  k);  // Arduino SPIへ書き込む値
             logic [31:0] gpio_value    = numbered_bits(GPIO_FIRST,    19, k);  // GPIO8〜GPIO26へ出す値(ビットnがGPIO(n+8))
+            logic [ 3:0] eth_value     = {ar8_13_value[5], ar8_13_value[3], ar8_13_value[2], ar8_13_value[1]};  // Ethernetモジュールの(SCK,MOSI,CSn,RSTn)に出る値
 
             // 出力用の各レジスタへ値を書き込む
             begin_test($sformatf("出力用のレジスタへの書き込みが対応するピンに出る(通し番号のビット%0d)", k));
@@ -2945,9 +2946,8 @@ module cpu_tb;
             end
 
             // AR8〜AR13へ書いた値が，ビットごとに対応するEthernetモジュールのピンに出る
-            if ({eth_sck, eth_mosi, eth_csn, eth_rstn} !== {ar8_13_value[5], ar8_13_value[3], ar8_13_value[2], ar8_13_value[1]}) begin
-                fail($sformatf("Ethernetモジュール(SCK,MOSI,CSn,RSTn): 期待値%b，実際%b",
-                               {ar8_13_value[5], ar8_13_value[3], ar8_13_value[2], ar8_13_value[1]}, {eth_sck, eth_mosi, eth_csn, eth_rstn}));
+            if ({eth_sck, eth_mosi, eth_csn, eth_rstn} !== eth_value) begin
+                fail($sformatf("Ethernetモジュール(SCK,MOSI,CSn,RSTn): 期待値%b，実際%b", eth_value, {eth_sck, eth_mosi, eth_csn, eth_rstn}));
             end
 
             // Arduinoの単体ピン・I2C・SPIへ書いた値が，ビットごとに対応するピンに出る
