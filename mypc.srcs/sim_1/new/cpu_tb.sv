@@ -371,10 +371,13 @@ module cpu_tb;
 
         // 停止・ハンドラへ飛ぶ・正常終了・打ち切りのいずれかに至るまで1サイクルずつ進める
         for (int cycle = 0; ; cycle++) begin
-            // 命令を置けない番地(カーネルモードではROMへ渡せる幅に収まらない番地，ユーザーモードでは範囲外の番地)へ進んで
-            // 停止する場合は，CPUがその番地をどこにも残さないため，
+            // カーネルモードで命令を置けない番地(ROMへ渡せる幅に収まらない番地)へ進んで停止する場合は，CPUがその番地をどこにも残さないため，
             // 停止する前のこのサイクルのうちに，停止するかとその番地(取得用のプログラムカウンタ)を控える
-            unreachable_halt = dut.alu_sv_0.pipeline_drained && !dut.alu_sv_0.fetch_pc_in_region;
+            unreachable_halt =
+                // カーネルモードである
+                dut.alu_sv_0.kernel_mode
+                // かつ，パイプラインが空になった(カーネルモードでは，ROMへ渡せる幅に収まらない番地へ進んだときだけ空になる)
+                && dut.alu_sv_0.pipeline_drained;
             unreachable_pc   = dut.alu_sv_0.fetch_pc;
 
             // ハンドラへ飛ぶ場合は，割り込みハンドラと例外ハンドラのどちらへ飛ぶかと，戻り先として書き込むPCと，そのときの飛び先のハンドラの番地を控える
@@ -1008,30 +1011,61 @@ module cpu_tb;
 
     // 分岐系(F系)
     task automatic test_f_type();
-        // 各比較方法について，成立する値と成立しない値の組．LT/LTUなどは-1と1で符号あり・なしの違いを確かめる
+        // 各比較方法に，次の5組の値を同じ順に与える．並べた結果は比較方法ごとに異なるため，どの2つの比較方法を取り違えても不合格になる
+        // - 符号ありの最小値と最大値，その逆順: 符号ありと符号なしで大小が逆になり，引き算があふれる組
+        // - 5と5: 等しい組(等号を含む比較だけが成立する)
+        // - 4と5，5と4: 符号が同じで，等しくない組
         branch_case_t cases[$] = '{
-            '{"EQ",   EQ,   32'd5,        32'd5,        1'b1},
-            '{"EQ",   EQ,   32'd5,        32'd6,        1'b0},
-            '{"NE",   NE,   32'd5,        32'd6,        1'b1},
-            '{"NE",   NE,   32'd5,        32'd5,        1'b0},
-            '{"LT",   LT,   32'hffff_ffff, 32'd1,       1'b1},
-            '{"LT",   LT,   32'd1,        32'hffff_ffff, 1'b0},
-            '{"LT",   LT,   32'd5,        32'd5,        1'b0},
-            '{"GT",   GT,   32'd1,        32'hffff_ffff, 1'b1},
-            '{"GT",   GT,   32'hffff_ffff, 32'd1,       1'b0},
-            '{"GT",   GT,   32'd5,        32'd5,        1'b0},
-            '{"ELT",  ELT,  32'd5,        32'd5,        1'b1},
-            '{"ELT",  ELT,  32'd6,        32'd5,        1'b0},
-            '{"EGT",  EGT,  32'd5,        32'd5,        1'b1},
-            '{"EGT",  EGT,  32'd4,        32'd5,        1'b0},
-            '{"LTU",  LTU,  32'd1,        32'hffff_ffff, 1'b1},
-            '{"LTU",  LTU,  32'hffff_ffff, 32'd1,       1'b0},
-            '{"GTU",  GTU,  32'hffff_ffff, 32'd1,       1'b1},
-            '{"GTU",  GTU,  32'd1,        32'hffff_ffff, 1'b0},
-            '{"ELTU", ELTU, 32'd5,        32'd5,        1'b1},
-            '{"ELTU", ELTU, 32'hffff_ffff, 32'd1,       1'b0},
-            '{"EGTU", EGTU, 32'd5,        32'd5,        1'b1},
-            '{"EGTU", EGTU, 32'd1,        32'hffff_ffff, 1'b0}
+            '{"EQ",   EQ,   32'h8000_0000, 32'h7fff_ffff, 1'b0},
+            '{"EQ",   EQ,   32'h7fff_ffff, 32'h8000_0000, 1'b0},
+            '{"EQ",   EQ,   32'd5,         32'd5,         1'b1},
+            '{"EQ",   EQ,   32'd4,         32'd5,         1'b0},
+            '{"EQ",   EQ,   32'd5,         32'd4,         1'b0},
+            '{"NE",   NE,   32'h8000_0000, 32'h7fff_ffff, 1'b1},
+            '{"NE",   NE,   32'h7fff_ffff, 32'h8000_0000, 1'b1},
+            '{"NE",   NE,   32'd5,         32'd5,         1'b0},
+            '{"NE",   NE,   32'd4,         32'd5,         1'b1},
+            '{"NE",   NE,   32'd5,         32'd4,         1'b1},
+            '{"LT",   LT,   32'h8000_0000, 32'h7fff_ffff, 1'b1},
+            '{"LT",   LT,   32'h7fff_ffff, 32'h8000_0000, 1'b0},
+            '{"LT",   LT,   32'd5,         32'd5,         1'b0},
+            '{"LT",   LT,   32'd4,         32'd5,         1'b1},
+            '{"LT",   LT,   32'd5,         32'd4,         1'b0},
+            '{"GT",   GT,   32'h8000_0000, 32'h7fff_ffff, 1'b0},
+            '{"GT",   GT,   32'h7fff_ffff, 32'h8000_0000, 1'b1},
+            '{"GT",   GT,   32'd5,         32'd5,         1'b0},
+            '{"GT",   GT,   32'd4,         32'd5,         1'b0},
+            '{"GT",   GT,   32'd5,         32'd4,         1'b1},
+            '{"ELT",  ELT,  32'h8000_0000, 32'h7fff_ffff, 1'b1},
+            '{"ELT",  ELT,  32'h7fff_ffff, 32'h8000_0000, 1'b0},
+            '{"ELT",  ELT,  32'd5,         32'd5,         1'b1},
+            '{"ELT",  ELT,  32'd4,         32'd5,         1'b1},
+            '{"ELT",  ELT,  32'd5,         32'd4,         1'b0},
+            '{"EGT",  EGT,  32'h8000_0000, 32'h7fff_ffff, 1'b0},
+            '{"EGT",  EGT,  32'h7fff_ffff, 32'h8000_0000, 1'b1},
+            '{"EGT",  EGT,  32'd5,         32'd5,         1'b1},
+            '{"EGT",  EGT,  32'd4,         32'd5,         1'b0},
+            '{"EGT",  EGT,  32'd5,         32'd4,         1'b1},
+            '{"LTU",  LTU,  32'h8000_0000, 32'h7fff_ffff, 1'b0},
+            '{"LTU",  LTU,  32'h7fff_ffff, 32'h8000_0000, 1'b1},
+            '{"LTU",  LTU,  32'd5,         32'd5,         1'b0},
+            '{"LTU",  LTU,  32'd4,         32'd5,         1'b1},
+            '{"LTU",  LTU,  32'd5,         32'd4,         1'b0},
+            '{"GTU",  GTU,  32'h8000_0000, 32'h7fff_ffff, 1'b1},
+            '{"GTU",  GTU,  32'h7fff_ffff, 32'h8000_0000, 1'b0},
+            '{"GTU",  GTU,  32'd5,         32'd5,         1'b0},
+            '{"GTU",  GTU,  32'd4,         32'd5,         1'b0},
+            '{"GTU",  GTU,  32'd5,         32'd4,         1'b1},
+            '{"ELTU", ELTU, 32'h8000_0000, 32'h7fff_ffff, 1'b0},
+            '{"ELTU", ELTU, 32'h7fff_ffff, 32'h8000_0000, 1'b1},
+            '{"ELTU", ELTU, 32'd5,         32'd5,         1'b1},
+            '{"ELTU", ELTU, 32'd4,         32'd5,         1'b1},
+            '{"ELTU", ELTU, 32'd5,         32'd4,         1'b0},
+            '{"EGTU", EGTU, 32'h8000_0000, 32'h7fff_ffff, 1'b1},
+            '{"EGTU", EGTU, 32'h7fff_ffff, 32'h8000_0000, 1'b0},
+            '{"EGTU", EGTU, 32'd5,         32'd5,         1'b1},
+            '{"EGTU", EGTU, 32'd4,         32'd5,         1'b0},
+            '{"EGTU", EGTU, 32'd5,         32'd4,         1'b1}
         };
 
         foreach (cases[i]) begin
@@ -2840,49 +2874,94 @@ module cpu_tb;
         expect_reg(1, 32'd1);
     endtask
 
+    // 連続するビットに通し番号を振り，各ビットへその通し番号の指定した位置のビットを置いた値．
+    // 通し番号はビット0から1ずつ増え，指定したビット数より上のビットは0になる
+    function automatic logic [31:0] numbered_bits(
+        input int first_number,  // ビット0の通し番号
+        input int width,         // ビット数
+        input int k              // 取り出す通し番号のビットの位置
+    );
+        logic [31:0] value = '0;  // 作る値
+
+        // ビットごとに，通し番号のビットkを置く
+        for (int i = 0; i < width; i++) begin
+            value[i] = (first_number + i) >> k & 1;
+        end
+
+        return value;
+    endfunction
+
     // ボード上の入出力ピンにつながるレジスタ
     task automatic test_pins();
-        // 出力用の各レジスタへ値を書き込む
-        `BEGIN_TEST("出力用のレジスタへの書き込みが対応するピンに出る");
-        run('{movi(LED_ADDR, 32'h5), movi(RGB_LED_ADDR, 32'h2a), movi(PMOD_A_ADDR, 32'ha5), movi(PMOD_B_ADDR, 32'h5a),
-              movi(AR0_7_ADDR, 32'h81), movi(AR8_13_ADDR, 32'b101010), movi(AR_MISC_ADDR, 32'b101),
-              movi(SPI_ADDR, 32'b0110), movi(GPIO1_ADDR, 32'h81), movi(GPIO2_ADDR, 32'h42), movi(GPIO3_ADDR, 32'h5)});
+        // 出力用のレジスタのビットに振る通し番号のうち，各レジスタのビット0の番号．番号はLEDのビット0の1から，GPIO3のビット2の65まで続く
+        localparam int LED_FIRST     = 1;   // LED(4ビット)
+        localparam int RGB_LED_FIRST = 5;   // RGB LED(6ビット)
+        localparam int PMOD_A_FIRST  = 11;  // Pmod A(8ビット)
+        localparam int PMOD_B_FIRST  = 19;  // Pmod B(8ビット)
+        localparam int AR0_7_FIRST   = 27;  // AR0〜AR7(8ビット)
+        localparam int AR8_13_FIRST  = 35;  // AR8〜AR13(6ビット．ビット0・4はINTn・MISOの入力で，ピンには出ない)
+        localparam int AR_MISC_FIRST = 41;  // Arduinoの単体ピン・I2C(3ビット．ビット0からSCL・SDA・A)
+        localparam int SPI_FIRST     = 44;  // Arduino SPI(3ビット．ビット0からSS・MOSI・SCK)
+        localparam int GPIO_FIRST    = 47;  // GPIO8〜GPIO26(19ビット．GPIO1〜GPIO3のレジスタをGPIO番号の順につなげる)
+        localparam int NUMBER_WIDTH  = 7;   // 通し番号を表すビット数
 
-        // 正常終了する
-        expect_end();
+        // 通し番号のビットごとに，出力用の各レジスタの各ビットへ通し番号のそのビットを書き込み，各ピンの値を確かめる．
+        // 通し番号が異なる2本のピンは，いずれかの回で異なる値を出すため，どの2本を取り違えても不合格になる．
+        // 通し番号は7ビットで表すと全ビット0にも全ビット1にもならないため，どのピンも0と1の両方を出し，値が固定されたピンも不合格になる
+        for (int k = 0; k < NUMBER_WIDTH; k++) begin
+            logic [31:0] led_value     = numbered_bits(LED_FIRST,     4,  k);  // LEDへ書き込む値
+            logic [31:0] rgb_led_value = numbered_bits(RGB_LED_FIRST, 6,  k);  // RGB LEDへ書き込む値
+            logic [31:0] pmod_a_value  = numbered_bits(PMOD_A_FIRST,  8,  k);  // Pmod Aへ書き込む値
+            logic [31:0] pmod_b_value  = numbered_bits(PMOD_B_FIRST,  8,  k);  // Pmod Bへ書き込む値
+            logic [31:0] ar0_7_value   = numbered_bits(AR0_7_FIRST,   8,  k);  // AR0〜AR7へ書き込む値
+            logic [31:0] ar8_13_value  = numbered_bits(AR8_13_FIRST,  6,  k);  // AR8〜AR13へ書き込む値
+            logic [31:0] ar_misc_value = numbered_bits(AR_MISC_FIRST, 3,  k);  // Arduinoの単体ピン・I2Cへ書き込む値
+            logic [31:0] spi_value     = numbered_bits(SPI_FIRST,     3,  k);  // Arduino SPIへ書き込む値
+            logic [31:0] gpio_value    = numbered_bits(GPIO_FIRST,    19, k);  // GPIO8〜GPIO26へ出す値(ビットnがGPIO(n+8))
+            logic [ 3:0] eth_value     = {ar8_13_value[5], ar8_13_value[3], ar8_13_value[2], ar8_13_value[1]};  // Ethernetモジュールの(SCK,MOSI,CSn,RSTn)に出る値
 
-        // LED・RGB LED・Pmodへ書いた値がそのままピンに出る
-        if (led !== 4'h5) begin
-            fail($sformatf("LED: 期待値0x5，実際0x%h", led));
-        end
-        if (rgb_led !== 6'h2a) begin
-            fail($sformatf("RGB LED: 期待値0x2a，実際0x%h", rgb_led));
-        end
-        if (ja !== 8'ha5 || jb !== 8'h5a) begin
-            fail($sformatf("Pmod A・B: 期待値0xa5・0x5a，実際0x%h・0x%h", ja, jb));
-        end
+            // 出力用の各レジスタへ値を書き込む
+            begin_test($sformatf("出力用のレジスタへの書き込みが対応するピンに出る(通し番号のビット%0d)", k));
+            run('{movi(LED_ADDR, led_value), movi(RGB_LED_ADDR, rgb_led_value), movi(PMOD_A_ADDR, pmod_a_value), movi(PMOD_B_ADDR, pmod_b_value),
+                  movi(AR0_7_ADDR, ar0_7_value), movi(AR8_13_ADDR, ar8_13_value), movi(AR_MISC_ADDR, ar_misc_value), movi(SPI_ADDR, spi_value),
+                  movi(GPIO1_ADDR, gpio_value[7:0]), movi(GPIO2_ADDR, gpio_value[15:8]), movi(GPIO3_ADDR, gpio_value[18:16])});
 
-        // AR0〜AR7へ書いた値がそのまま出る
-        if (ar !== 8'h81) begin
-            fail($sformatf("AR0〜AR7: 期待値0x81，実際0x%h", ar));
-        end
+            // 正常終了する
+            expect_end();
 
-        // AR8〜AR13へ書いた値が，ビットごとに対応するEthernetモジュールのピンに出る
-        if ({eth_sck, eth_mosi, eth_csn, eth_rstn} !== 4'b1101) begin
-            fail($sformatf("Ethernetモジュール(SCK,MOSI,CSn,RSTn): 期待値1101，実際%b", {eth_sck, eth_mosi, eth_csn, eth_rstn}));
-        end
+            // LED・RGB LED・Pmodへ書いた値がそのままピンに出る
+            if (led !== led_value[3:0]) begin
+                fail($sformatf("LED: 期待値0x%h，実際0x%h", led_value[3:0], led));
+            end
+            if (rgb_led !== rgb_led_value[5:0]) begin
+                fail($sformatf("RGB LED: 期待値0x%h，実際0x%h", rgb_led_value[5:0], rgb_led));
+            end
+            if (ja !== pmod_a_value[7:0] || jb !== pmod_b_value[7:0]) begin
+                fail($sformatf("Pmod A・B: 期待値0x%h・0x%h，実際0x%h・0x%h", pmod_a_value[7:0], pmod_b_value[7:0], ja, jb));
+            end
 
-        // Arduinoの単体ピン・I2C・SPIへ書いた値が，ビットごとに対応するピンに出る
-        if ({a, ar_sda, ar_scl} !== 3'b101) begin
-            fail($sformatf("A・AR_SDA・AR_SCL: 期待値101，実際%b", {a, ar_sda, ar_scl}));
-        end
-        if ({ck_sck, ck_mosi, ck_ss} !== 3'b110) begin
-            fail($sformatf("SPI(SCK,MOSI,SS): 期待値110，実際%b", {ck_sck, ck_mosi, ck_ss}));
-        end
+            // AR0〜AR7へ書いた値がそのまま出る
+            if (ar !== ar0_7_value[7:0]) begin
+                fail($sformatf("AR0〜AR7: 期待値0x%h，実際0x%h", ar0_7_value[7:0], ar));
+            end
 
-        // GPIOの3つのレジスタへ書いた値が，GPIO番号の順に並んで出る
-        if (gpio !== 19'h54281) begin
-            fail($sformatf("GPIO8〜GPIO26: 期待値0x54281，実際0x%h", gpio));
+            // AR8〜AR13へ書いた値が，ビットごとに対応するEthernetモジュールのピンに出る
+            if ({eth_sck, eth_mosi, eth_csn, eth_rstn} !== eth_value) begin
+                fail($sformatf("Ethernetモジュール(SCK,MOSI,CSn,RSTn): 期待値%b，実際%b", eth_value, {eth_sck, eth_mosi, eth_csn, eth_rstn}));
+            end
+
+            // Arduinoの単体ピン・I2C・SPIへ書いた値が，ビットごとに対応するピンに出る
+            if ({a, ar_sda, ar_scl} !== ar_misc_value[2:0]) begin
+                fail($sformatf("A・AR_SDA・AR_SCL: 期待値%b，実際%b", ar_misc_value[2:0], {a, ar_sda, ar_scl}));
+            end
+            if ({ck_sck, ck_mosi, ck_ss} !== spi_value[2:0]) begin
+                fail($sformatf("SPI(SCK,MOSI,SS): 期待値%b，実際%b", spi_value[2:0], {ck_sck, ck_mosi, ck_ss}));
+            end
+
+            // GPIOの3つのレジスタへ書いた値が，GPIO番号の順に並んで出る
+            if (gpio !== gpio_value[18:0]) begin
+                fail($sformatf("GPIO8〜GPIO26: 期待値0x%h，実際0x%h", gpio_value[18:0], gpio));
+            end
         end
 
         // 出力用の各レジスタとGPIO0へ，全ビットが1の値を書き込む
