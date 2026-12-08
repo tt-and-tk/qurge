@@ -21,6 +21,8 @@ static int syscall_fat_error(int status) {
             return SYSCALL_ERR_NOT_FOUND;
         case FAT_ERR_IS_DIR:
             return SYSCALL_ERR_IS_DIR;
+        case FAT_ERR_NOT_DIR:
+            return SYSCALL_ERR_NOT_DIR;
         case FAT_ERR_BAD_NAME:
             return SYSCALL_ERR_BAD_NAME;
         case FAT_ERR_FULL:
@@ -86,6 +88,41 @@ static int syscall_file_write(int a, int b, int c) {
     if (status != FAT_OK) {
         return syscall_fat_error(status);
     }
+    return 0;
+}
+
+// 実行中のプロセスの現在のディレクトリを，領域の中の番地aにある名前のディレクトリへ移し，0を返す
+// 名前が"/"であればルートディレクトリへ移る．"."・".."を含むそれ以外の名前は，実行中のプロセスの現在のディレクトリから探す
+static int syscall_chdir(int a) {
+    char *name = process_string(a);  // 移り先のディレクトリの名前
+    unsigned int cluster;            // 移り先のディレクトリの開始クラスタ
+    int status;                      // 移り先を求めた結果
+
+    // 名前が領域の外にあれば探せない
+    if (name == nullptr) {
+        return SYSCALL_ERR_INVALID;
+    }
+
+    // 移り先の開始クラスタを，名前が"/"であればルートディレクトリとし，それ以外であれば名前から求める
+    if (name[0] == '/' && name[1] == '\0') {
+        // マウントしていなければ，ルートディレクトリの位置が分からない
+        if (fat_is_mounted() == 0) {
+            status = FAT_ERR_NOT_MOUNTED;
+        } else {
+            cluster = fat_get_root_cluster();
+            status = FAT_OK;
+        }
+    } else {
+        status = fat_find_dir(process_table[process_current].cwd_cluster, name, &cluster);
+    }
+
+    // 求められなければ，現在のディレクトリを変えずに失敗を返す
+    if (status != FAT_OK) {
+        return syscall_fat_error(status);
+    }
+
+    // 求めたディレクトリへ移る(書き換えるのは実行中のプロセスの要素だけのため，シェルとほかのプロセスの現在のディレクトリは変わらない)
+    process_table[process_current].cwd_cluster = cluster;
     return 0;
 }
 
@@ -255,6 +292,10 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
         // ファイルの内容を丸ごと書き込む
         case SYS_FILE_WRITE:
             result = syscall_file_write(a, b, c);
+            break;
+        // 実行中のプロセスの現在のディレクトリを移す
+        case SYS_CHDIR:
+            result = syscall_chdir(a);
             break;
         // コンソールから1行を受け取る(受け取れる場合，戻り値は1行がそろったときに書き込まれる)
         case SYS_CONSOLE_READ:
