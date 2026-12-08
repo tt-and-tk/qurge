@@ -1011,51 +1011,61 @@ module cpu_tb;
 
     // 分岐系(F系)
     task automatic test_f_type();
-        // 各比較方法に，次の4組の値を同じ順に与える．並べた結果は比較方法ごとに異なるため，どの2つの比較方法を取り違えても不合格になる
-        // - -1と1，1と-1: 符号ありと符号なしで大小が逆になる組
+        // 各比較方法に，次の5組の値を同じ順に与える．並べた結果は比較方法ごとに異なるため，どの2つの比較方法を取り違えても不合格になる
+        // - 符号ありの最小値と最大値，その逆順: 符号ありと符号なしで大小が逆になり，引き算があふれる組
         // - 5と5: 等しい組(等号を含む比較だけが成立する)
-        // - 4と5: 符号が同じで，等しくない組
+        // - 4と5，5と4: 符号が同じで，等しくない組
         branch_case_t cases[$] = '{
-            '{"EQ",   EQ,   32'hffff_ffff, 32'd1,         1'b0},
-            '{"EQ",   EQ,   32'd1,         32'hffff_ffff, 1'b0},
+            '{"EQ",   EQ,   32'h8000_0000, 32'h7fff_ffff, 1'b0},
+            '{"EQ",   EQ,   32'h7fff_ffff, 32'h8000_0000, 1'b0},
             '{"EQ",   EQ,   32'd5,         32'd5,         1'b1},
             '{"EQ",   EQ,   32'd4,         32'd5,         1'b0},
-            '{"NE",   NE,   32'hffff_ffff, 32'd1,         1'b1},
-            '{"NE",   NE,   32'd1,         32'hffff_ffff, 1'b1},
+            '{"EQ",   EQ,   32'd5,         32'd4,         1'b0},
+            '{"NE",   NE,   32'h8000_0000, 32'h7fff_ffff, 1'b1},
+            '{"NE",   NE,   32'h7fff_ffff, 32'h8000_0000, 1'b1},
             '{"NE",   NE,   32'd5,         32'd5,         1'b0},
             '{"NE",   NE,   32'd4,         32'd5,         1'b1},
-            '{"LT",   LT,   32'hffff_ffff, 32'd1,         1'b1},
-            '{"LT",   LT,   32'd1,         32'hffff_ffff, 1'b0},
+            '{"NE",   NE,   32'd5,         32'd4,         1'b1},
+            '{"LT",   LT,   32'h8000_0000, 32'h7fff_ffff, 1'b1},
+            '{"LT",   LT,   32'h7fff_ffff, 32'h8000_0000, 1'b0},
             '{"LT",   LT,   32'd5,         32'd5,         1'b0},
             '{"LT",   LT,   32'd4,         32'd5,         1'b1},
-            '{"GT",   GT,   32'hffff_ffff, 32'd1,         1'b0},
-            '{"GT",   GT,   32'd1,         32'hffff_ffff, 1'b1},
+            '{"LT",   LT,   32'd5,         32'd4,         1'b0},
+            '{"GT",   GT,   32'h8000_0000, 32'h7fff_ffff, 1'b0},
+            '{"GT",   GT,   32'h7fff_ffff, 32'h8000_0000, 1'b1},
             '{"GT",   GT,   32'd5,         32'd5,         1'b0},
             '{"GT",   GT,   32'd4,         32'd5,         1'b0},
-            '{"ELT",  ELT,  32'hffff_ffff, 32'd1,         1'b1},
-            '{"ELT",  ELT,  32'd1,         32'hffff_ffff, 1'b0},
+            '{"GT",   GT,   32'd5,         32'd4,         1'b1},
+            '{"ELT",  ELT,  32'h8000_0000, 32'h7fff_ffff, 1'b1},
+            '{"ELT",  ELT,  32'h7fff_ffff, 32'h8000_0000, 1'b0},
             '{"ELT",  ELT,  32'd5,         32'd5,         1'b1},
             '{"ELT",  ELT,  32'd4,         32'd5,         1'b1},
-            '{"EGT",  EGT,  32'hffff_ffff, 32'd1,         1'b0},
-            '{"EGT",  EGT,  32'd1,         32'hffff_ffff, 1'b1},
+            '{"ELT",  ELT,  32'd5,         32'd4,         1'b0},
+            '{"EGT",  EGT,  32'h8000_0000, 32'h7fff_ffff, 1'b0},
+            '{"EGT",  EGT,  32'h7fff_ffff, 32'h8000_0000, 1'b1},
             '{"EGT",  EGT,  32'd5,         32'd5,         1'b1},
             '{"EGT",  EGT,  32'd4,         32'd5,         1'b0},
-            '{"LTU",  LTU,  32'hffff_ffff, 32'd1,         1'b0},
-            '{"LTU",  LTU,  32'd1,         32'hffff_ffff, 1'b1},
+            '{"EGT",  EGT,  32'd5,         32'd4,         1'b1},
+            '{"LTU",  LTU,  32'h8000_0000, 32'h7fff_ffff, 1'b0},
+            '{"LTU",  LTU,  32'h7fff_ffff, 32'h8000_0000, 1'b1},
             '{"LTU",  LTU,  32'd5,         32'd5,         1'b0},
             '{"LTU",  LTU,  32'd4,         32'd5,         1'b1},
-            '{"GTU",  GTU,  32'hffff_ffff, 32'd1,         1'b1},
-            '{"GTU",  GTU,  32'd1,         32'hffff_ffff, 1'b0},
+            '{"LTU",  LTU,  32'd5,         32'd4,         1'b0},
+            '{"GTU",  GTU,  32'h8000_0000, 32'h7fff_ffff, 1'b1},
+            '{"GTU",  GTU,  32'h7fff_ffff, 32'h8000_0000, 1'b0},
             '{"GTU",  GTU,  32'd5,         32'd5,         1'b0},
             '{"GTU",  GTU,  32'd4,         32'd5,         1'b0},
-            '{"ELTU", ELTU, 32'hffff_ffff, 32'd1,         1'b0},
-            '{"ELTU", ELTU, 32'd1,         32'hffff_ffff, 1'b1},
+            '{"GTU",  GTU,  32'd5,         32'd4,         1'b1},
+            '{"ELTU", ELTU, 32'h8000_0000, 32'h7fff_ffff, 1'b0},
+            '{"ELTU", ELTU, 32'h7fff_ffff, 32'h8000_0000, 1'b1},
             '{"ELTU", ELTU, 32'd5,         32'd5,         1'b1},
             '{"ELTU", ELTU, 32'd4,         32'd5,         1'b1},
-            '{"EGTU", EGTU, 32'hffff_ffff, 32'd1,         1'b1},
-            '{"EGTU", EGTU, 32'd1,         32'hffff_ffff, 1'b0},
+            '{"ELTU", ELTU, 32'd5,         32'd4,         1'b0},
+            '{"EGTU", EGTU, 32'h8000_0000, 32'h7fff_ffff, 1'b1},
+            '{"EGTU", EGTU, 32'h7fff_ffff, 32'h8000_0000, 1'b0},
             '{"EGTU", EGTU, 32'd5,         32'd5,         1'b1},
-            '{"EGTU", EGTU, 32'd4,         32'd5,         1'b0}
+            '{"EGTU", EGTU, 32'd4,         32'd5,         1'b0},
+            '{"EGTU", EGTU, 32'd5,         32'd4,         1'b1}
         };
 
         foreach (cases[i]) begin
