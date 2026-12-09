@@ -125,7 +125,7 @@ int exec_load(char *name, int *process) {
         }
     }
 
-    // 起動した側の現在のディレクトリによらず，ルートディレクトリ直下の既定のディレクトリから探す
+    // 起動した側のカレントディレクトリによらず，ルートディレクトリ直下の既定のディレクトリから探す
     status = fat_find(fat_get_root_cluster(), "bin", &dir);
     // 既定の名前がディレクトリでなければ，既定のディレクトリが無いものとして扱う
     if (status == FAT_OK && (dir.attr & ATTR_DIRECTORY) == 0) {
