@@ -244,7 +244,7 @@ static int syscall_chdir(int a) {
         return syscall_fat_error(status);
     }
 
-    // 求めたディレクトリへ変更する(書き換えるのは実行中のプロセスの要素だけのため，シェルとほかのプロセスのカレントディレクトリは変わらない)
+    // 実行中のプロセスのカレントディレクトリを，求めたディレクトリへ変更する(書き換えるのは実行中のプロセスの要素だけのため，シェルとほかのプロセスのカレントディレクトリは変わらない)
     process_table[process_current].cwd_cluster = cluster;
     return 0;
 }

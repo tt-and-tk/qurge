@@ -368,7 +368,7 @@ static int handle_cd(int pos) {
         return EXIT_FAILURE;
     }
 
-    // 求めたディレクトリへ変更する
+    // シェルのカレントディレクトリを，求めたディレクトリへ変更する
     shell_cwd_cluster = cluster;
     return EXIT_SUCCESS;
 }
