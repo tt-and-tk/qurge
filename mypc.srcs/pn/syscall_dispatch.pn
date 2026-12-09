@@ -32,7 +32,7 @@ static int syscall_fat_error(int status) {
     return SYSCALL_ERR_IO;
 }
 
-// 領域の中の番地aにある名前のファイルを実行中のプロセスの現在のディレクトリから探し，その大きさ(バイト数)を返す
+// 領域の中の番地aにある名前のファイルを実行中のプロセスのカレントディレクトリから探し，その大きさ(バイト数)を返す
 static int syscall_file_size(int a) {
     char *name = process_string(a);  // ファイル名
     struct FatEntry entry;           // 見つかったファイルのエントリ
@@ -54,7 +54,7 @@ static int syscall_file_size(int a) {
     return entry.size;
 }
 
-// 領域の中の番地aにある名前のファイルを実行中のプロセスの現在のディレクトリから探し，その内容を，領域の中の番地bからcバイトの読み込み先へ丸ごと読み込み，そのバイト数を返す
+// 領域の中の番地aにある名前のファイルを実行中のプロセスのカレントディレクトリから探し，その内容を，領域の中の番地bからcバイトの読み込み先へ丸ごと読み込み，そのバイト数を返す
 static int syscall_file_read(int a, int b, int c) {
     char *name = process_string(a);    // ファイル名
     char *buf = process_buffer(b, c);  // 読み込み先
@@ -73,7 +73,7 @@ static int syscall_file_read(int a, int b, int c) {
     return length;
 }
 
-// 領域の中の番地aにある名前のファイルを実行中のプロセスの現在のディレクトリから探し，その内容を，領域の中の番地bからのcバイトで丸ごと置き換え(無ければ作成し)，0を返す
+// 領域の中の番地aにある名前のファイルを実行中のプロセスのカレントディレクトリから探し，その内容を，領域の中の番地bからのcバイトで丸ごと置き換え(無ければ作成し)，0を返す
 static int syscall_file_write(int a, int b, int c) {
     char *name = process_string(a);     // ファイル名
     char *data = process_buffer(b, c);  // 書き込む内容
@@ -184,7 +184,7 @@ static int syscall_spawn(int a, int b, int c) {
         return SYSCALL_ERR_BAD_COMMAND;
     }
 
-    // 実行中のプロセスの現在のディレクトリを引き継ぐ子として，プロセステーブルに加える
+    // 実行中のプロセスのカレントディレクトリを引き継ぐ子として，プロセステーブルに加える
     status = exec_spawn(line, process_table[process_current].cwd_cluster, &process);
 
     // 大きさかヘッダが条件に合わなければ，実行ファイルではないことを返す
@@ -214,7 +214,7 @@ static int syscall_spawn(int a, int b, int c) {
     return 0;
 }
 
-// 実行中のプロセスの現在のディレクトリを，領域の中の番地aにある名前のディレクトリへ変更する
+// 実行中のプロセスのカレントディレクトリを，領域の中の番地aにある名前のディレクトリへ変更する
 // 戻り値: 0(変更した) / 変更できなかった理由のエラー
 static int syscall_chdir(int a) {
     char *name = process_string(a);  // 変更先のディレクトリの名前
@@ -226,7 +226,7 @@ static int syscall_chdir(int a) {
         return SYSCALL_ERR_INVALID;
     }
 
-    // 変更先の開始クラスタを，名前が"/"であればルートディレクトリとし，それ以外("."・".."を含む)であれば実行中のプロセスの現在のディレクトリから探して求める
+    // 変更先の開始クラスタを，名前が"/"であればルートディレクトリとし，それ以外("."・".."を含む)であれば実行中のプロセスのカレントディレクトリから探して求める
     if (name[0] == '/' && name[1] == '\0') {
         // マウントしていなければ，ルートディレクトリの位置が分からない
         if (fat_is_mounted() == 0) {
@@ -239,12 +239,12 @@ static int syscall_chdir(int a) {
         status = fat_find_dir(process_table[process_current].cwd_cluster, name, &cluster);
     }
 
-    // 求められなければ，現在のディレクトリを変えずに失敗を返す
+    // 求められなければ，カレントディレクトリを変えずに失敗を返す
     if (status != FAT_OK) {
         return syscall_fat_error(status);
     }
 
-    // 求めたディレクトリへ変更する(書き換えるのは実行中のプロセスの要素だけのため，シェルとほかのプロセスの現在のディレクトリは変わらない)
+    // 実行中のプロセスのカレントディレクトリを，求めたディレクトリへ変更する(書き換えるのは実行中のプロセスの要素だけのため，シェルとほかのプロセスのカレントディレクトリは変わらない)
     process_table[process_current].cwd_cluster = cluster;
     return 0;
 }
@@ -309,7 +309,7 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
         case SYS_SPAWN:
             result = syscall_spawn(a, b, c);
             break;
-        // 実行中のプロセスの現在のディレクトリを変更する
+        // 実行中のプロセスのカレントディレクトリを変更する
         case SYS_CHDIR:
             result = syscall_chdir(a);
             break;

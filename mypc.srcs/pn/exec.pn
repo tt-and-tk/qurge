@@ -452,7 +452,7 @@ void exec_kill(int process) {
 // /binの実行ファイルをプロセスとして読み込み，引数を領域に置いて，動かせるプロセスとしてプロセステーブルに加える(実行中のプロセスがあれば，その子とする)
 // 加えたプロセスは，動かせるプロセスを動かす関数が選んだときに動き始める．終わるのは待たない
 // line: 半角空白で区切ったコマンド名と引数の1行．ヌル終端を含めてコンソールの1行の大きさ以内で，コマンド名を含むこと
-// cwd_cluster: 加えたプロセスの現在のディレクトリにする開始クラスタ(起動した側の現在のディレクトリ)
+// cwd_cluster: 加えたプロセスのカレントディレクトリにする開始クラスタ(起動した側のカレントディレクトリ)
 // process: 加えたプロセスのプロセステーブルでの位置の書き込み先(加えた場合だけ書き込む)
 // 戻り値: FAT_OK(加えた) / 加えられなかった理由(実行ファイルを読み込む関数の戻り値)
 int exec_spawn(char *line, unsigned int cwd_cluster, int *process) {
@@ -474,7 +474,7 @@ int exec_spawn(char *line, unsigned int cwd_cluster, int *process) {
     }
     process_table[*process].name[length] = '\0';
 
-    // 起動した側の現在のディレクトリを引き継ぐ
+    // 起動した側のカレントディレクトリを引き継ぐ
     process_table[*process].cwd_cluster = cwd_cluster;
 
     // コマンド名と引数を領域の末尾に置き，プロセスへ入るときのSPを決める
