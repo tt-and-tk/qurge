@@ -62,7 +62,7 @@ const int FAT_ERR_FULL = 12;        // 空きクラスタが無い
 const int FAT_ERR_EXISTS = 13;      // 指定した名前のエントリが既にある
 const int FAT_ERR_NOT_DIR = 14;     // ディレクトリに対する操作(検索・削除)を，ファイルに行おうとした
 const int FAT_ERR_NOT_EMPTY = 15;   // 削除しようとしたディレクトリに，ファイル・ディレクトリが残っている
-const int FAT_ERR_PATH_TOO_LONG = 16;  // 絶対パスが，絶対パスを収める配列に収まらない
+const int FAT_ERR_PATH_TOO_LONG = 16;  // 絶対パスが，格納先の配列に収まらない
 const int FAT_ERR_TOO_LARGE = 17;   // ファイルの内容が読み込み先に収まらない
 
 // MBR(セクタ0)の形式
@@ -141,9 +141,6 @@ const int FAT_BASE_SIZE = 8;                                     // 基本名の
 const int FAT_EXT_SIZE = 3;                                      // 拡張子の最大文字数
 const int FAT_NAME_SIZE = FAT_BASE_SIZE + FAT_EXT_SIZE;          // 短い名前のエントリ上の名前のバイト数(ドットは記録しない)
 const int FAT_NAME_TEXT_SIZE = FAT_BASE_SIZE + FAT_EXT_SIZE + 2;  // 表示用の名前に要る配列の要素数(ドットとヌル終端を含む)
-
-// 絶対パスの大きさ
-const int FAT_PATH_SIZE = 256;  // 絶対パスを収める配列の要素数(ヌル終端を含む)
 
 // 短い名前のエントリ(ファイル・ディレクトリ1つを表すエントリ)1件分の内容
 struct FatEntry {
@@ -1571,15 +1568,16 @@ int fat_find_dir(unsigned int dir_cluster, char *text, unsigned int *cluster) {
     return FAT_OK;
 }
 
-// 開始クラスタがdir_clusterのディレクトリの絶対パスをtextへ書き込む(textはFAT_PATH_SIZE要素以上で確保すること)
+// 開始クラスタがdir_clusterのディレクトリの絶対パスを，size要素の配列textへヌル終端付きで書き込む
 // 絶対パスは，ルートディレクトリを"/"とし，ルートディレクトリから順に各段のディレクトリの表示用の名前を'/'に続けて並べたものである
-// 絶対パスがヌル終端を含めてFAT_PATH_SIZE要素に収まらなければFAT_ERR_PATH_TOO_LONGを返す
-int fat_get_path(unsigned int dir_cluster, char *text) {
+// sizeは，ルートディレクトリの"/"とヌル終端が収まる2以上とすること
+// 絶対パスがヌル終端を含めてsize要素に収まらなければFAT_ERR_PATH_TOO_LONGを返す(textの内容は定まらない)
+int fat_get_path(unsigned int dir_cluster, char *text, int size) {
     struct FatEntry entry;          // 名前を求めている段のディレクトリの，親ディレクトリの中のエントリ
     char name[FAT_NAME_TEXT_SIZE];  // 名前を求めている段のディレクトリの表示用の名前
     unsigned int current;           // 名前を求めている段のディレクトリの開始クラスタ
     unsigned int parent;            // その親ディレクトリの開始クラスタ
-    int start = FAT_PATH_SIZE - 1;  // 組み立て中のパスの先頭の位置(パスはtextの末尾から前へ向けて組み立てる)
+    int start = size - 1;           // 組み立て中のパスの先頭の位置(パスはtextの末尾から前へ向けて組み立てる)
     int name_length;                // 表示用の名前の文字数
     int status;                     // 親ディレクトリの検索・走査の結果
 
@@ -1638,14 +1636,14 @@ int fat_get_path(unsigned int dir_cluster, char *text) {
     }
 
     // ルートディレクトリであれば，パスは"/"とする
-    if (start == FAT_PATH_SIZE - 1) {
+    if (start == size - 1) {
         text[0] = '/';
         text[1] = '\0';
         return FAT_OK;
     }
 
     // 組み立てたパスを，ヌル終端まで含めてtextの先頭へ詰める
-    for (int i = 0; start + i < FAT_PATH_SIZE; i++) {
+    for (int i = 0; start + i < size; i++) {
         text[i] = text[start + i];
     }
 

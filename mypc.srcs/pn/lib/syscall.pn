@@ -76,3 +76,12 @@ int chdir(char *name) {
     // 番号SYS_CHDIRのシステムコールを呼び出す
     return syscall(SYS_CHDIR, (int)name, 0, 0, 0);
 }
+
+// 呼んだプロセスのカレントディレクトリの絶対パスを，sizeバイトの配列bufへヌル終端付きで格納する
+// 絶対パスは，シェルのpwdコマンドの出力と同じ形("/"・"/DOCS/sub"など)である
+// 絶対パスは255文字までのため，PATH_SIZEバイトの配列を渡せば，格納先に収まらないエラー(SYSCALL_ERR_TOO_LARGE)にはならない
+// 戻り値: 格納した文字数(ヌル終端を含まない) / エラー(bufへは何も格納しない．絶対パスが255文字を超えればSYSCALL_ERR_PATH_TOO_LONG)
+int getcwd(char *buf, int size) {
+    // 番号SYS_GETCWDのシステムコールを呼び出す
+    return syscall(SYS_GETCWD, (int)buf, size, 0, 0);
+}

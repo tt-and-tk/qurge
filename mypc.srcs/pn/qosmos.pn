@@ -375,8 +375,8 @@ static int handle_cd(int pos) {
 
 // pwdコマンド: シェルのカレントディレクトリの絶対パスを出力する
 static int handle_pwd(int pos) {
-    char path[FAT_PATH_SIZE];  // シェルのカレントディレクトリの絶対パス
-    int status;                // パスの取得の結果
+    char path[PATH_SIZE];  // シェルのカレントディレクトリの絶対パス
+    int status;            // パスの取得の結果
 
     // 引数を取らないコマンドのため，引数が指定されていれば何もしない
     if (has_extra_args(input, pos)) {
@@ -385,7 +385,7 @@ static int handle_pwd(int pos) {
     }
 
     // パスを組み立てて1行で出力し，失敗すればその理由を出力する
-    status = fat_get_path(shell_cwd_cluster, path);
+    status = fat_get_path(shell_cwd_cluster, path, PATH_SIZE);
     if (status != FAT_OK) {
         print_fat_error(status);
         return EXIT_FAILURE;
