@@ -636,14 +636,14 @@ static void print_banner(void) {
     console_print("   order out of chaos, on Qurge\n");
 }
 
-// Qosmosの名前を出力し，ファイルシステムをマウントしていなければ，やり直し方を出力する
+// Qosmosの名前を出力し，ファイルシステムをマウントしていなければ，電源を切ってカードを確かめるよう伝える
 // ネットワークの設定の失敗は伝えない．起動時の行で伝えており，失敗していてもtelnetでの接続を受け付けられるまで設定をやり直すため
 static void print_welcome(void) {
     // Qosmosの名前を出力する
     print_banner();
-    // ファイルシステムをマウントしていなければ，カードを差してrebootでやり直すよう伝える
+    // ファイルシステムをマウントしていなければ，電源を切ってカードを確かめるよう伝える
     if (fat_is_mounted() == 0) {
-        console_print("Storage is not available. Insert a card and run reboot.\n");
+        console_print("Storage is not available. Turn off the power and check the card.\n");
     }
 }
 
