@@ -26,12 +26,12 @@ const int SYS_CHDIR = 7;          // 呼んだプロセスのカレントディ�
 const int SYS_GETCWD = 8;         // 呼んだプロセスのカレントディレクトリの絶対パスをヌル終端付きで格納し，格納した文字数を返す(a: 格納先，b: 格納先のバイト数)
 
 // 機能が格納する値に要る格納先の大きさ
-const int PATH_SIZE = 256;  // 絶対パスの格納先に要るバイト数(絶対パスは255文字までで，ヌル終端を含む)
+const int PATH_SIZE = 256;  // 絶対パスの格納先に要るバイト数(格納する絶対パスの最大の255文字と，ヌル終端の分)
 
 // エラーを表す戻り値
 const int SYSCALL_ERR_UNKNOWN = -1;              // 未定義の番号を渡した
 const int SYSCALL_ERR_INVALID = -2;              // 引数の値が不正(番地が領域の外を指すか，intを書き込む番地が4の倍数でないか，バイト数に機能が受け付けない値を渡した)
-const int SYSCALL_ERR_TOO_LARGE = -3;            // ファイル・絶対パスが読み込み先・格納先に収まらないか，ファイルの大きさがintで表せない
+const int SYSCALL_ERR_TOO_LARGE = -3;            // ファイルの内容が読み込み先に収まらないか，絶対パスが格納先に収まらないか，ファイルの大きさがintで表せない
 const int SYSCALL_ERR_NOT_FOUND = -4;            // 指定した名前のファイル・ディレクトリが無い
 const int SYSCALL_ERR_IS_DIR = -5;               // 指定した名前がディレクトリを指す
 const int SYSCALL_ERR_BAD_NAME = -6;             // 名前が8.3形式に収まらないか，名前に使えない文字を含む

@@ -259,13 +259,17 @@ static int syscall_getcwd(int a, int b) {
     int length = 0;                    // 絶対パスの文字数
     int status;                        // 絶対パスを組み立てた結果
 
-    // 格納先が領域の外にあるか，ヌル終端の1バイトも格納できなければ格納できない
-    if (buf == nullptr || b < 1) {
+    // 格納先を使えなければ，エラーを返す
+    if (
+        // 格納先が領域の外にある
+        buf == nullptr
+        // または，格納先がヌル終端の1バイトより小さい
+        || b < 1) {
         return SYSCALL_ERR_INVALID;
     }
 
     // 絶対パスを組み立て，組み立てられなければ失敗を返す
-    // (格納先へ直接組み立てないのは，失敗したときに格納先を書き換えないため)
+    // (組み立ててから格納先へ写すのは，失敗したときに格納先を元のまま残すため)
     status = fat_get_path(process_table[process_current].cwd_cluster, path, PATH_SIZE);
     if (status != FAT_OK) {
         return syscall_fat_error(status);
@@ -276,7 +280,7 @@ static int syscall_getcwd(int a, int b) {
         length++;
     }
 
-    // ヌル終端を含めて格納先に収まらなければ格納できない
+    // ヌル終端を含めた長さが格納先より大きければ，エラーを返す
     if (length >= b) {
         return SYSCALL_ERR_TOO_LARGE;
     }
