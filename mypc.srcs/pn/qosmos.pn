@@ -954,10 +954,11 @@ void main(void) {
     print_welcome();
     // 1行受け取るごとに，先頭のトークンをコマンド名として取り出して処理を呼び出す
     while (1) {
-        // コマンドの実行中に新たな端末がtelnetで接続していれば，プロンプトより先にQosmosの名前を出力する
-        if (console_poll_connection()) {
+        // 新たな端末がtelnetで接続していれば，プロンプトより先にQosmosの名前を出力する
+        if (console_take_new_connection()) {
             print_welcome();
         }
+
         // シェルが入力を待つことを示すプロンプトを出力する
         console_print("> ");
 
@@ -969,10 +970,9 @@ void main(void) {
             line = console_poll_line(input, INPUT_SIZE);
         }
 
-        // 受け取る途中で新たな端末がtelnetで接続すれば，受け取り途中の行を捨て，行を改めてQosmosの名前を出力してからプロンプトを出し直す
+        // 受け取る途中で新たな端末がtelnetで接続すれば，受け取り途中の行は捨てられるため，行を改めてからプロンプトを出し直す
         if (line == CONSOLE_LINE_NEW_CONNECTION) {
             console_print("\n");
-            print_welcome();
             continue;
         }
 
