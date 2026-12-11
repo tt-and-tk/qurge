@@ -64,11 +64,7 @@ static int syscall_file_read(int a, int b, int c) {
     int status;                        // 読み込みの結果
 
     // 名前と読み込み先のどちらかのポインタが無効であれば読み込めない
-    if (
-        // 名前のポインタが無効である
-        name == nullptr
-        // または，読み込み先のポインタが無効である
-        || buf == nullptr) {
+    if (name == nullptr || buf == nullptr) {
         return SYSCALL_ERR_INVALID;
     }
 
@@ -87,11 +83,7 @@ static int syscall_file_write(int a, int b, int c) {
     int status;                         // 書き込みの結果
 
     // 名前と書き込む内容のどちらかのポインタが無効であれば書き込めない
-    if (
-        // 名前のポインタが無効である
-        name == nullptr
-        // または，書き込む内容のポインタが無効である
-        || data == nullptr) {
+    if (name == nullptr || data == nullptr) {
         return SYSCALL_ERR_INVALID;
     }
 
@@ -110,12 +102,8 @@ static int syscall_file_write(int a, int b, int c) {
 static int syscall_console_read(int a, int b) {
     char *buf = process_buffer(a, b);  // 格納先(1行を渡すときには領域の設定が別のプロセスのものへ変わっているため，メモリの番地へ変換して控える)
 
-    // 格納先に1行を格納できなければ受け取れない
-    if (
-        // 格納先のポインタが無効である
-        buf == nullptr
-        // または，格納先にヌル終端の1バイトも格納できない
-        || b < 1) {
+    // 格納先のポインタが無効であるか，ヌル終端の1バイトも格納できなければ受け取れない
+    if (buf == nullptr || b < 1) {
         return SYSCALL_ERR_INVALID;
     }
 
@@ -141,12 +129,8 @@ static int syscall_console_read(int a, int b) {
 static int syscall_console_write(int a, int b) {
     char *data = process_buffer(a, b);  // 出力するバイト列
 
-    // 出力するバイト列を受け取れなければ出力できない
-    if (
-        // バイト列のポインタが無効である
-        data == nullptr
-        // または，出力するバイトが1つも無い
-        || b < 1) {
+    // バイト列のポインタが無効であるか，出力するバイトが1つも無ければ出力できない
+    if (data == nullptr || b < 1) {
         return SYSCALL_ERR_INVALID;
     }
 
