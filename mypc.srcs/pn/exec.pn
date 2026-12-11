@@ -524,7 +524,7 @@ static void exec_deliver_input(void) {
 
     // 届いている文字を，エコーと1行の編集をしながら受け取り，1行がそろっていなければ入力待ちのままにする
     // 受け取る途中で新たな端末がtelnetで接続すれば，受け取り途中の行は捨てられ，次の呼び出しから受け取り直す
-    // 新たに接続した相手へQosmosの名前を出すのはシェルだけのため，ここでは何も出力しない
+    // 新たに接続した相手へのQosmosの名前は，シェルが次にプロンプトを出力する前に出すため，ここでは何も出力しない
     buf = process_table[process].console_read_buffer;
     if (console_poll_line(buf, process_table[process].console_read_size) != CONSOLE_LINE_DONE) {
         return;
