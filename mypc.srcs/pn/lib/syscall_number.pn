@@ -55,7 +55,7 @@ enum Termination {
 
 // ディレクトリの中身を読む機能が返す，読んだものの種類
 enum EntryType {
-    ENTRY_NONE,       // 指定した番号のものが無い(ディレクトリの終わり)
+    ENTRY_NONE,       // 指定した何番目かに当たるものが無い(ディレクトリの終わり)
     ENTRY_FILE,       // ファイル
     ENTRY_DIRECTORY,  // ディレクトリ
 };

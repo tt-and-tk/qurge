@@ -294,9 +294,9 @@ static int syscall_getcwd(int a, int b) {
 }
 
 // 実行中のプロセスのカレントディレクトリにあるファイル・ディレクトリを1件読む
-// a: 何番目か(0から数える．順序はディレクトリに記録された順)
+// a: 何番目か(0から数える)．順序はディレクトリに記録された順で，"."・".."は含めない
 // b・c: 名前をヌル終端付きで格納する格納先の，領域の中の番地とバイト数
-// 戻り値: 読んだものの種類(列挙型EntryType．a番目が無ければENTRY_NONE) / 読めなかった理由のエラー(ENTRY_NONEとエラーのとき，格納先は書き換えない)
+// 戻り値: 読んだものの種類(列挙型EntryType．該当するものが無ければENTRY_NONE) / 読めなかった理由のエラー(ENTRY_NONEとエラーのとき，格納先は書き換えない)
 static int syscall_dir_read(int a, int b, int c) {
     char *buf = process_buffer(b, c);  // 格納先
     struct FatEntry entry;             // a番目のファイル・ディレクトリのエントリ
