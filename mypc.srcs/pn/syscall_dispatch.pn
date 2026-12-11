@@ -48,6 +48,7 @@ static int syscall_file_size(int a) {
     if (status != FAT_OK) {
         return syscall_fat_error(status);
     }
+
     // 負の値はエラーを表すため，intで正の値として表せない大きさは返せない
     if ((int)entry.size < 0) {
         return SYSCALL_ERR_TOO_LARGE;
@@ -62,7 +63,7 @@ static int syscall_file_read(int a, int b, int c) {
     int length;                        // 読み込んだバイト数
     int status;                        // 読み込みの結果
 
-    // 名前か読み込み先のポインタが無効であれば読み込めない
+    // 名前と読み込み先のどちらかのポインタが無効であれば読み込めない
     if (
         // 名前のポインタが無効である
         name == nullptr
@@ -85,7 +86,7 @@ static int syscall_file_write(int a, int b, int c) {
     char *data = process_buffer(b, c);  // 書き込む内容
     int status;                         // 書き込みの結果
 
-    // 名前か書き込む内容のポインタが無効であれば書き込めない
+    // 名前と書き込む内容のどちらかのポインタが無効であれば書き込めない
     if (
         // 名前のポインタが無効である
         name == nullptr
