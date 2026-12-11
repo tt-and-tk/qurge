@@ -293,7 +293,9 @@ static int syscall_getcwd(int a, int b) {
     return length;
 }
 
-// 実行中のプロセスのカレントディレクトリにあるファイル・ディレクトリのうち，記録された順でa番目(0から数える)のものの名前を，領域の中の番地bからのcバイトの格納先へヌル終端付きで格納する
+// 実行中のプロセスのカレントディレクトリにあるファイル・ディレクトリを1件読む
+// a: 何番目か(0から数える．順序はディレクトリに記録された順)
+// b・c: 名前をヌル終端付きで格納する格納先の，領域の中の番地とバイト数
 // 戻り値: 読んだものの種類(列挙型EntryType．a番目が無ければENTRY_NONE) / 読めなかった理由のエラー(ENTRY_NONEとエラーのとき，格納先は書き換えない)
 static int syscall_dir_read(int a, int b, int c) {
     char *buf = process_buffer(b, c);  // 格納先

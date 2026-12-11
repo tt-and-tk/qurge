@@ -793,7 +793,9 @@ int fat_find_file(unsigned int dir_cluster, char *file_name, struct FatEntry *fo
     return status;
 }
 
-// 開始クラスタがdir_clusterのディレクトリから，記録された順でindex番目(0から数える)のエントリを探し，foundへ書き込む
+// ディレクトリから，何番目かを指定してエントリを探す
+// dir_cluster: 探すディレクトリの開始クラスタ
+// index: 何番目か(0から数える．順序はディレクトリに記録された順)
 // 数えるのはファイル・ディレクトリを表す短い名前のエントリだけで，削除済み・ボリュームラベル・長いファイル名・"."・".."のエントリは数えない
 // index番目が無ければFAT_ERR_NOT_FOUNDを返す
 int fat_find_by_index(unsigned int dir_cluster, unsigned int index, struct FatEntry *found) {
