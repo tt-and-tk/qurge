@@ -293,6 +293,66 @@ static int syscall_getcwd(int a, int b) {
     return length;
 }
 
+// 実行中のプロセスのカレントディレクトリにあるファイル・ディレクトリを1件読む
+// a: 何番目か(0から数える)．順序はディレクトリに記録された順で，"."・".."は含めない
+// b・c: 名前をヌル終端付きで格納する格納先の，領域の中の番地とバイト数
+// 戻り値: 読んだものの種類(列挙型EntryType．該当するものが無ければENTRY_NONE) / 読めなかった理由のエラー(ENTRY_NONEとエラーのとき，格納先は書き換えない)
+static int syscall_dir_read(int a, int b, int c) {
+    char *buf = process_buffer(b, c);  // 格納先
+    struct FatEntry entry;             // a番目のファイル・ディレクトリのエントリ
+    char name[FAT_NAME_TEXT_SIZE];     // その表示用の名前
+    int length = 0;                    // 名前の文字数
+    int status;                        // エントリを探した結果
+
+    // 何番目かか格納先を受け取れなければ，エラーを返す
+    if (
+        // 何番目かが負である
+        a < 0
+        // または，格納先のポインタが無効である
+        || buf == nullptr
+        // または，格納先が1バイトに満たない
+        || c < 1) {
+        return SYSCALL_ERR_INVALID;
+    }
+
+    // a番目のエントリを探す
+    status = fat_find_by_index(process_table[process_current].cwd_cluster, a, &entry);
+
+    // a番目が無ければ，ディレクトリの終わりを返す
+    if (status == FAT_ERR_NOT_FOUND) {
+        return ENTRY_NONE;
+    }
+
+    // 探せなければ，失敗を返す
+    if (status != FAT_OK) {
+        return syscall_fat_error(status);
+    }
+
+    // エントリの名前を"NAME.EXT"形式に整える
+    fat_format_name(&entry, name);
+
+    // ヌル終端までの文字数を数える
+    while (name[length] != '\0') {
+        length++;
+    }
+
+    // ヌル終端を含めた長さが格納先より大きければ，エラーを返す
+    if (length >= c) {
+        return SYSCALL_ERR_TOO_LARGE;
+    }
+
+    // ヌル終端まで格納先へ写す
+    for (int i = 0; i <= length; i++) {
+        buf[i] = name[i];
+    }
+
+    // ディレクトリかファイルかを返す
+    if ((entry.attr & ATTR_DIRECTORY) != 0) {
+        return ENTRY_DIRECTORY;
+    }
+    return ENTRY_FILE;
+}
+
 // プロセスが求めたシステムコールを実行し，プロセスからカーネルへ戻った理由を返す
 // user_sp: プロセスがシステムコールの命令を実行した時点のSP(領域の中の番地)
 // exit_status: 終了状態の書き込み先(プロセスが終了を求めた場合だけ書き込む)
@@ -360,6 +420,10 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
         // 実行中のプロセスのカレントディレクトリの絶対パスを格納する
         case SYS_GETCWD:
             result = syscall_getcwd(a, b);
+            break;
+        // 実行中のプロセスのカレントディレクトリにあるファイル・ディレクトリの名前と種類を，番号で指定して1件格納する
+        case SYS_DIR_READ:
+            result = syscall_dir_read(a, b, c);
             break;
         // どの番号とも一致しなければ，未定義の番号としてエラーを返す
         default:

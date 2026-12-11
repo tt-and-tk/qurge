@@ -84,3 +84,13 @@ int getcwd(char *buf, int size) {
     // 番号SYS_GETCWDのシステムコールを呼び出す
     return syscall(SYS_GETCWD, (int)buf, size, 0, 0);
 }
+
+// 呼んだプロセスのカレントディレクトリにあるファイル・ディレクトリを1件読む
+// index: 何番目か(0から数える)．順序はディレクトリに記録された順で，"."・".."は含めない
+// buf: 名前("NAME.EXT"形式)をヌル終端付きで格納する，sizeバイトの配列．ENTRY_NAME_SIZEバイトあれば必ず収まる
+// 呼ぶたびにディレクトリを先頭から数えるため，読む合間にディレクトリの中身が変わると(呼んだプロセス自身が変えた場合を含む)，読み飛ばしや重複が起こりうる
+// 戻り値: 読んだものの種類(syscall_number.pnの列挙型EntryType．該当するものが無ければENTRY_NONE) / エラー(ENTRY_NONEとエラーのとき，bufへは何も格納しない)
+int dir_read(int index, char *buf, int size) {
+    // 番号SYS_DIR_READのシステムコールを呼び出す
+    return syscall(SYS_DIR_READ, index, (int)buf, size, 0);
+}
