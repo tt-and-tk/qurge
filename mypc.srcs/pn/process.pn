@@ -264,7 +264,7 @@ void process_destroy_all(void) {
 char *process_buffer(unsigned int addr, int size) {
     // 範囲が領域に収まらなければ，nullptrを返す
     if (
-        // 先頭が領域の外にある(プロセスがintで渡した負の番地とnullptrも，符号なしの値として領域の大きさを超えるため，ここに当たる)
+        // 先頭が領域の外にある(プロセスがintで渡した負の番地は，符号なしの値として領域の大きさを超えるため，ここに当たる)
         addr >= USIZE
         // または，大きさが負である
         || size < 0
@@ -280,7 +280,7 @@ char *process_buffer(unsigned int addr, int size) {
 char *process_string(unsigned int addr) {
     char *text = process_buffer(addr, 1);  // 文字列の先頭
 
-    // 先頭が領域の外にあれば，nullptrを返す
+    // 先頭のポインタが無効であれば，nullptrを返す
     if (text == nullptr) {
         return nullptr;
     }
