@@ -264,12 +264,8 @@ static int syscall_getcwd(int a, int b) {
     int length = 0;                    // 絶対パスの文字数
     int status;                        // 絶対パスを組み立てた結果
 
-    // 格納先を使えなければ，エラーを返す
-    if (
-        // 格納先が領域の外にある
-        buf == nullptr
-        // または，格納先がヌル終端の1バイトより小さい
-        || b < 1) {
+    // 格納先のポインタが無効であるか，ヌル終端の1バイトも格納できなければ格納できない
+    if (buf == nullptr || b < 1) {
         return SYSCALL_ERR_INVALID;
     }
 
