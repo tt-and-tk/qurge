@@ -1,7 +1,7 @@
 // プロセスからQosmosの機能(システムコール)を呼び出すライブラリ．実行ファイルのソースから取り込んで使う
 // システムコールは，Pynesisの組み込み関数syscall(番号, 引数4つ)で呼ぶ．使わない引数には0を渡し，ポインタはintへキャストして渡す
 // 各関数の戻り値は，0以上が成功，負の値がエラー(値の意味はsyscall_number.pnのSYSCALL_ERR_*)を表す
-// ファイルを扱う関数に渡す名前はいずれも，呼んだプロセスのカレントディレクトリの直下にあるファイルの"NAME.EXT"形式の名前(パスは指定できない)
+// ファイル・ディレクトリの名前を受け取る関数には，呼んだプロセスのカレントディレクトリの直下にある"NAME.EXT"形式の名前を渡す(パスは指定できない．chdirだけは，ほかに"."・".."・"/"も受け付ける)
 // コンソールを扱う関数は，シェルと同じコンソール(telnetで接続した端末と，UARTで接続した端末の2つで共有する入出力)を使う
 #pragma once
 #include "syscall_number.pn"
@@ -93,4 +93,13 @@ int getcwd(char *buf, int size) {
 int dir_read(int index, char *buf, int size) {
     // 番号SYS_DIR_READのシステムコールを呼び出す
     return syscall(SYS_DIR_READ, index, (int)buf, size, 0);
+}
+
+// 呼んだプロセスのカレントディレクトリの直下に，名前nameの空のディレクトリを作成する
+// 作成したディレクトリには，`.`・`..`のエントリを作る
+// 戻り値: 0(作成した) / エラー(同じ名前のファイル・ディレクトリが既にあればSYSCALL_ERR_EXISTS)
+// エラーのときは何も作らない．ただし，SYSCALL_ERR_IOのときは作成されていることがある(SDカードへの書き込みに失敗しても，書けている場合があるため)
+int mkdir(char *name) {
+    // 番号SYS_MKDIRのシステムコールを呼び出す
+    return syscall(SYS_MKDIR, (int)name, 0, 0, 0);
 }
