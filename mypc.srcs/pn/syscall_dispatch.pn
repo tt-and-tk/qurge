@@ -40,15 +40,17 @@ static int syscall_file_size(int a) {
     struct FatEntry entry;           // 見つかったファイルのエントリ
     int status;                      // 検索の結果
 
-    // 名前が領域の外にあれば探せない
+    // 名前のポインタが無効であれば探せない
     if (name == nullptr) {
         return SYSCALL_ERR_INVALID;
     }
+
     // 名前からファイルを探す
     status = fat_find_file(process_table[process_current].cwd_cluster, name, &entry);
     if (status != FAT_OK) {
         return syscall_fat_error(status);
     }
+
     // 負の値はエラーを表すため，intで正の値として表せない大きさは返せない
     if ((int)entry.size < 0) {
         return SYSCALL_ERR_TOO_LARGE;
@@ -63,10 +65,11 @@ static int syscall_file_read(int a, int b, int c) {
     int length;                        // 読み込んだバイト数
     int status;                        // 読み込みの結果
 
-    // 名前・読み込み先が領域の外にあれば(読み込み先の大きさが負の場合を含む)読み込めない
+    // 名前と読み込み先のどちらかのポインタが無効であれば読み込めない
     if (name == nullptr || buf == nullptr) {
         return SYSCALL_ERR_INVALID;
     }
+
     // 内容を丸ごと読み込む
     status = fat_read_file(process_table[process_current].cwd_cluster, name, buf, c, &length);
     if (status != FAT_OK) {
@@ -81,10 +84,11 @@ static int syscall_file_write(int a, int b, int c) {
     char *data = process_buffer(b, c);  // 書き込む内容
     int status;                         // 書き込みの結果
 
-    // 名前・内容が領域の外にあれば(内容のバイト数が負の場合を含む)書き込めない
+    // 名前と書き込む内容のどちらかのポインタが無効であれば書き込めない
     if (name == nullptr || data == nullptr) {
         return SYSCALL_ERR_INVALID;
     }
+
     // 内容を丸ごと置き換える
     status = fat_write_file(process_table[process_current].cwd_cluster, name, data, c);
     if (status != FAT_OK) {
@@ -100,7 +104,7 @@ static int syscall_file_write(int a, int b, int c) {
 static int syscall_console_read(int a, int b) {
     char *buf = process_buffer(a, b);  // 格納先(1行を渡すときには領域の設定が別のプロセスのものへ変わっているため，メモリの番地へ変換して控える)
 
-    // 格納先が領域の外にあるか，ヌル終端の1バイトも格納できなければ受け取れない
+    // 格納先のポインタが無効であるか，ヌル終端の1バイトも格納できなければ受け取れない
     if (buf == nullptr || b < 1) {
         return SYSCALL_ERR_INVALID;
     }
@@ -127,10 +131,11 @@ static int syscall_console_read(int a, int b) {
 static int syscall_console_write(int a, int b) {
     char *data = process_buffer(a, b);  // 出力するバイト列
 
-    // バイト列が領域の外にあるか，出力するバイトが1つも無ければ出力できない
+    // バイト列のポインタが無効であるか，出力するバイトが1つも無ければ出力できない
     if (data == nullptr || b < 1) {
         return SYSCALL_ERR_INVALID;
     }
+
     // コンソールへ出力する
     // telnetでの接続が切れたことは送るときに分かり，そのときまでにためていたtelnetで接続した端末への出力と，分かった後のtelnetで接続した端末への出力は失われる
     console_write(data, b);
@@ -159,13 +164,13 @@ static int syscall_spawn(int a, int b, int c) {
 
     // 1行か2つの格納先を受け取れなければ起動しない
     if (
-        // 1行が領域の外にある
+        // 1行のポインタが無効である
         line == nullptr
-        // または，終了状態の格納先が領域の外にある
+        // または，終了状態の格納先のポインタが無効である
         || exit_status == nullptr
         // または，終了状態の格納先が4の倍数でない(4バイトの値がワードをまたぎ，正しく書き込めないため)
         || (b & 3) != 0
-        // または，例外の原因の番号の格納先が領域の外にある
+        // または，例外の原因の番号の格納先のポインタが無効である
         || exception_cause == nullptr
         // または，例外の原因の番号の格納先が4の倍数でない(終了状態の格納先と同じ理由)
         || (c & 3) != 0) {
@@ -223,7 +228,7 @@ static int syscall_chdir(int a) {
     unsigned int cluster;            // 変更先のディレクトリの開始クラスタ
     int status;                      // 変更先を求めた結果
 
-    // 名前がヌル終端まで領域に収まらず，メモリの番地へ変換できなければ探せない
+    // 名前のポインタが無効であれば探せない
     if (name == nullptr) {
         return SYSCALL_ERR_INVALID;
     }
@@ -305,7 +310,7 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
 
     // 並べた値を読めなければ，戻り値も書き込めないため，何もせずに戻る
     if (
-        // 並べた値が領域に収まらない
+        // 並べた値のポインタが無効である
         args == nullptr
         // または，SPが4の倍数でない(4バイトの値がワードをまたぎ，正しく読み書きできないため)
         || (user_sp & 3) != 0) {
