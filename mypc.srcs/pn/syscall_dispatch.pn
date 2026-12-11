@@ -27,6 +27,8 @@ static int syscall_fat_error(int status) {
             return SYSCALL_ERR_BAD_NAME;
         case FAT_ERR_FULL:
             return SYSCALL_ERR_FULL;
+        case FAT_ERR_PATH_TOO_LONG:
+            return SYSCALL_ERR_PATH_TOO_LONG;
     }
     // 残りはマウントしていない・読み書きできない・記録が壊れているなど，SDカードを使えない場合にまとめる(想定外の値も成功と誤解されないようここに含める)
     return SYSCALL_ERR_IO;
@@ -254,6 +256,43 @@ static int syscall_chdir(int a) {
     return 0;
 }
 
+// 実行中のプロセスのカレントディレクトリの絶対パスを，領域の中の番地aからのbバイトの格納先へヌル終端付きで格納する
+// 戻り値: 格納した文字数(ヌル終端を含まない) / 格納できなかった理由のエラー(格納先は書き換えない)
+static int syscall_getcwd(int a, int b) {
+    char *buf = process_buffer(a, b);  // 格納先
+    char path[PATH_SIZE];              // 組み立てた絶対パス
+    int length = 0;                    // 絶対パスの文字数
+    int status;                        // 絶対パスを組み立てた結果
+
+    // 格納先のポインタが無効であるか，格納先が1バイトに満たなければ，エラーを返す
+    if (buf == nullptr || b < 1) {
+        return SYSCALL_ERR_INVALID;
+    }
+
+    // 絶対パスを組み立て，組み立てられなければ失敗を返す
+    // (組み立ててから格納先へ写すのは，失敗したときに格納先を元のまま残すため)
+    status = fat_get_path(process_table[process_current].cwd_cluster, path, PATH_SIZE);
+    if (status != FAT_OK) {
+        return syscall_fat_error(status);
+    }
+
+    // ヌル終端までの文字数を数える
+    while (path[length] != '\0') {
+        length++;
+    }
+
+    // ヌル終端を含めた長さが格納先より大きければ，エラーを返す
+    if (length >= b) {
+        return SYSCALL_ERR_TOO_LARGE;
+    }
+
+    // ヌル終端まで格納先へ写す
+    for (int i = 0; i <= length; i++) {
+        buf[i] = path[i];
+    }
+    return length;
+}
+
 // プロセスが求めたシステムコールを実行し，プロセスからカーネルへ戻った理由を返す
 // user_sp: プロセスがシステムコールの命令を実行した時点のSP(領域の中の番地)
 // exit_status: 終了状態の書き込み先(プロセスが終了を求めた場合だけ書き込む)
@@ -317,6 +356,10 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
         // 実行中のプロセスのカレントディレクトリを変更する
         case SYS_CHDIR:
             result = syscall_chdir(a);
+            break;
+        // 実行中のプロセスのカレントディレクトリの絶対パスを格納する
+        case SYS_GETCWD:
+            result = syscall_getcwd(a, b);
             break;
         // どの番号とも一致しなければ，未定義の番号としてエラーを返す
         default:
