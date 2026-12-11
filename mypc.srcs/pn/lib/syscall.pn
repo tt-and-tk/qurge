@@ -85,11 +85,11 @@ int getcwd(char *buf, int size) {
     return syscall(SYS_GETCWD, (int)buf, size, 0, 0);
 }
 
-// 呼んだプロセスのカレントディレクトリにあるファイル・ディレクトリのうち，記録された順でindex番目(0から数える)のものの名前を，sizeバイトの配列nameへヌル終端付きで格納する
+// 呼んだプロセスのカレントディレクトリにあるファイル・ディレクトリのうち，記録された順でindex番目(0から数える)のものの名前を，sizeバイトの配列bufへヌル終端付きで格納する
 // 名前は"NAME.EXT"形式で，ENTRY_NAME_SIZEバイトの配列には必ず収まる．"."・".."は含めない
-// 呼ぶたびにディレクトリを先頭から数えるため，読む合間にディレクトリの中身が変わると，読み飛ばしや重複が起こりうる
-// 戻り値: 読んだものの種類(syscall_number.pnの列挙型EntryType．index番目が無ければENTRY_NONE) / エラー(ENTRY_NONEとエラーのとき，nameへは何も格納しない)
-int dir_read(int index, char *name, int size) {
+// 呼ぶたびにディレクトリを先頭から数えるため，読む合間にディレクトリの中身が変わると(呼んだプロセス自身が変えた場合を含む)，読み飛ばしや重複が起こりうる
+// 戻り値: 読んだものの種類(syscall_number.pnの列挙型EntryType．index番目が無ければENTRY_NONE) / エラー(ENTRY_NONEとエラーのとき，bufへは何も格納しない)
+int dir_read(int index, char *buf, int size) {
     // 番号SYS_DIR_READのシステムコールを呼び出す
-    return syscall(SYS_DIR_READ, index, (int)name, size, 0);
+    return syscall(SYS_DIR_READ, index, (int)buf, size, 0);
 }

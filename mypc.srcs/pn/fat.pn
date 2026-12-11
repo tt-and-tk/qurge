@@ -183,7 +183,7 @@ static unsigned int fat_next_free;            // 空きクラスタを探すと�
 static unsigned char fat_find_name[FAT_NAME_SIZE];  // 名前で探すときの，探している8.3形式の名前
 static unsigned int fat_find_cluster;               // 開始クラスタで探すときの，探しているディレクトリの開始クラスタ
 static unsigned int fat_find_index;                 // 番号で探すときの，探しているエントリの番号(走査で渡される順に0から数える)
-static unsigned int fat_visited_count;              // 番号で探すときの，走査でここまでに渡されたエントリの数
+static unsigned int fat_find_count;                 // 番号で探すときの，走査が渡したエントリのうち，探している番号のものより前にあった数
 static struct FatEntry *fat_find_result;            // 見つかったエントリの書き込み先
 
 // ファイル・ディレクトリの作成で新しいエントリを置く場所．ディレクトリの走査が途中で控える(走査を最後まで終えたときだけ，そのディレクトリ全体を調べた結果になる)
@@ -743,8 +743,8 @@ static int fat_match_dir_cluster(struct FatEntry *entry) {
 // 番号での検索でディレクトリの走査へ渡し，1を返した時点で走査を打ち切らせることを想定している
 static int fat_match_index(struct FatEntry *entry) {
     // 探している番号に達していなければ，渡されたエントリを数えて，走査を続ける
-    if (fat_visited_count != fat_find_index) {
-        fat_visited_count++;
+    if (fat_find_count != fat_find_index) {
+        fat_find_count++;
         return 0;
     }
 
@@ -801,7 +801,7 @@ int fat_find_by_index(unsigned int dir_cluster, unsigned int index, struct FatEn
 
     // 探す番号と一致したエントリの書き込み先を渡し，数を0から数え始めてから，指定されたディレクトリを走査する
     fat_find_index = index;
-    fat_visited_count = 0;
+    fat_find_count = 0;
     fat_find_result = found;
     status = fat_walk(dir_cluster, fat_match_index);
 

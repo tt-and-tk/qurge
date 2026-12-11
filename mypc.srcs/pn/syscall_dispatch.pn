@@ -302,9 +302,9 @@ static int syscall_dir_read(int a, int b, int c) {
     int length = 0;                    // 名前の文字数
     int status;                        // エントリを探した結果
 
-    // 番号か格納先を受け取れなければ，エラーを返す
+    // 何番目かか格納先を受け取れなければ，エラーを返す
     if (
-        // 番号が負である
+        // 何番目かが負である
         a < 0
         // または，格納先のポインタが無効である
         || buf == nullptr
@@ -313,11 +313,15 @@ static int syscall_dir_read(int a, int b, int c) {
         return SYSCALL_ERR_INVALID;
     }
 
-    // a番目のエントリを探し，無ければディレクトリの終わりを返し，探せなければ失敗を返す
+    // a番目のエントリを探す
     status = fat_find_by_index(process_table[process_current].cwd_cluster, a, &entry);
+
+    // a番目が無ければ，ディレクトリの終わりを返す
     if (status == FAT_ERR_NOT_FOUND) {
         return ENTRY_NONE;
     }
+
+    // 探せなければ，失敗を返す
     if (status != FAT_OK) {
         return syscall_fat_error(status);
     }
