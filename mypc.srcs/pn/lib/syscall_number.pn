@@ -49,7 +49,7 @@ const int SYSCALL_ERR_TOO_MANY_PROCESSES = -11;  // 同時にメモリに置け�
 const int SYSCALL_ERR_BAD_COMMAND = -12;         // 起動を求める1行が63文字を超えるか，コマンド名を含まない
 const int SYSCALL_ERR_NOT_DIR = -13;             // 指定した名前がファイルを指す
 const int SYSCALL_ERR_PATH_TOO_LONG = -14;       // 絶対パスが255文字を超える(`..`のエントリが循環する壊れたカードでも起きる)
-const int SYSCALL_ERR_EXISTS = -15;              // 指定した名前のファイル・ディレクトリが既にある
+const int SYSCALL_ERR_EXISTS = -15;              // 作成するディレクトリの名前か，変更後の名前を持つファイル・ディレクトリが既にある(名前を変更する機能では，変更するもの自身は含めない)
 const int SYSCALL_ERR_NOT_EMPTY = -16;           // 削除しようとしたディレクトリに，ファイル・ディレクトリが残っている
 const int SYSCALL_ERR_BUSY = -17;                // 削除しようとしたディレクトリが，シェルかいずれかのプロセスのカレントディレクトリである
 
