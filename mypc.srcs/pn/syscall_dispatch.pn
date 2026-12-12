@@ -375,7 +375,9 @@ static int syscall_mkdir(int a) {
     return 0;
 }
 
-// 領域の中の番地aにある名前の空のディレクトリを，実行中のプロセスのカレントディレクトリの直下から削除し，0を返す
+// 実行中のプロセスのカレントディレクトリの直下から，空のディレクトリを削除する
+// a: 削除するディレクトリの名前の，領域の中の番地
+// 戻り値: 0(削除した) / 削除できなかった理由のエラー
 static int syscall_rmdir(int a) {
     char *name = process_string(a);  // ディレクトリ名
     struct FatEntry entry;           // 削除するディレクトリのエントリ
