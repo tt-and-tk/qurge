@@ -55,14 +55,14 @@ const int FAT_ERR_NOT_FAT32 = 5;    // カード上にFAT32のファイルシス
 const int FAT_ERR_BROKEN = 6;       // クラスタチェーンやサイズの記録が壊れている
 const int FAT_ERR_NOT_MOUNTED = 7;  // ファイルシステムをマウントしていない
 const int FAT_ERR_BAD_NAME = 8;     // 指定された名前が8.3形式に収まらないか，名前に使えない文字を含む(カード上のエントリの名前は常に8.3形式のため，指定する側の名前だけで起きる)
-const int FAT_ERR_NOT_FOUND = 9;    // 指定した名前のエントリが無い
+const int FAT_ERR_NOT_FOUND = 9;    // 指定した名前・番号のエントリが無い
 const int FAT_ERR_IS_DIR = 10;      // ファイルに対する操作(読み出し・書き込み・削除)を，ディレクトリに行おうとした
 const int FAT_ERR_WRITE = 11;       // カードへ書き込めなかった
 const int FAT_ERR_FULL = 12;        // 空きクラスタが無い
 const int FAT_ERR_EXISTS = 13;      // 指定した名前のエントリが既にある
 const int FAT_ERR_NOT_DIR = 14;     // ディレクトリに対する操作(検索・削除)を，ファイルに行おうとした
 const int FAT_ERR_NOT_EMPTY = 15;   // 削除しようとしたディレクトリに，ファイル・ディレクトリが残っている
-const int FAT_ERR_PATH_TOO_LONG = 16;  // 絶対パスが，絶対パスを収める配列に収まらない
+const int FAT_ERR_PATH_TOO_LONG = 16;  // 絶対パスが，格納先の配列に収まらない
 const int FAT_ERR_TOO_LARGE = 17;   // ファイルの内容が読み込み先に収まらない
 
 // MBR(セクタ0)の形式
@@ -142,9 +142,6 @@ const int FAT_EXT_SIZE = 3;                                      // 拡張子の
 const int FAT_NAME_SIZE = FAT_BASE_SIZE + FAT_EXT_SIZE;          // 短い名前のエントリ上の名前のバイト数(ドットは記録しない)
 const int FAT_NAME_TEXT_SIZE = FAT_BASE_SIZE + FAT_EXT_SIZE + 2;  // 表示用の名前に要る配列の要素数(ドットとヌル終端を含む)
 
-// 絶対パスの大きさ
-const int FAT_PATH_SIZE = 256;  // 絶対パスを収める配列の要素数(ヌル終端を含む)
-
 // 短い名前のエントリ(ファイル・ディレクトリ1つを表すエントリ)1件分の内容
 struct FatEntry {
     unsigned char name[FAT_NAME_SIZE];  // 8.3形式の名前(基本名8バイトの後に拡張子3バイトをドット無しで並べる．大文字，空白詰め)
@@ -182,9 +179,11 @@ static unsigned int fat_root_cluster;         // ルートディレクトリの�
 static unsigned int fat_fsinfo_sector;        // FSInfoセクタの番号．マウントした後，空きクラスタ数を「不明」を表す値へ書き換えたら0にする(FSInfoセクタが無い場合も0)
 static unsigned int fat_next_free;            // 空きクラスタを探すときに調べ始めるクラスタ(前回確保したクラスタ．毎回データ領域の先頭から調べ直さないため)
 
-// エントリを名前か開始クラスタで探す走査が使う値(コールバックは引数を増やせないためグローバル変数で受け渡す)
+// エントリを名前・開始クラスタ・番号で探す走査が使う値(コールバックは引数を増やせないためグローバル変数で受け渡す)
 static unsigned char fat_find_name[FAT_NAME_SIZE];  // 名前で探すときの，探している8.3形式の名前
 static unsigned int fat_find_cluster;               // 開始クラスタで探すときの，探しているディレクトリの開始クラスタ
+static unsigned int fat_find_index;                 // 番号で探すときの，探しているエントリの番号(走査で渡される順に0から数える)
+static unsigned int fat_find_count;                 // 番号で探すときの，走査が渡したエントリのうち，探している番号のものより前にあった数
 static struct FatEntry *fat_find_result;            // 見つかったエントリの書き込み先
 
 // ファイル・ディレクトリの作成で新しいエントリを置く場所．ディレクトリの走査が途中で控える(走査を最後まで終えたときだけ，そのディレクトリ全体を調べた結果になる)
@@ -712,7 +711,7 @@ void fat_format_name(struct FatEntry *entry, char *text) {
 
 // エントリの名前が探している名前と一致すれば，そのエントリを検索結果として控え，1を返す(一致しなければ0を返す)
 // 名前での検索でディレクトリの走査へ渡し，1を返した時点で走査を打ち切らせることを想定している
-static int fat_match_entry(struct FatEntry *entry) {
+static int fat_match_name(struct FatEntry *entry) {
     // 名前が1バイトでも異なれば，走査を続けて次のエントリを調べる
     for (int i = 0; i < FAT_NAME_SIZE; i++) {
         if (entry->name[i] != fat_find_name[i]) {
@@ -740,6 +739,22 @@ static int fat_match_dir_cluster(struct FatEntry *entry) {
     return 1;
 }
 
+// エントリが探している番号のものであれば，そのエントリを検索結果として控え，1を返す(そうでなければ，渡されたエントリを数えて0を返す)
+// 番号での検索でディレクトリの走査へ渡し，1を返した時点で走査を打ち切らせることを想定している
+static int fat_match_index(struct FatEntry *entry) {
+    // 探している番号に達していなければ，渡されたエントリを数えて，走査を続ける
+    if (fat_find_count != fat_find_index) {
+        fat_find_count++;
+        return 0;
+    }
+
+    // 一致したエントリを呼び出し元の書き込み先へ写す
+    *fat_find_result = *entry;
+
+    // 見つかったため走査を打ち切る
+    return 1;
+}
+
 // 開始クラスタがdir_clusterのディレクトリから"NAME.EXT"形式の名前textのエントリを探し，foundへ書き込む(大文字・小文字は区別しない)
 // 見つからなかった場合は，そのディレクトリを最後まで走査した結果として，新しいエントリを置く場所が控えられている
 int fat_find(unsigned int dir_cluster, char *text, struct FatEntry *found) {
@@ -752,7 +767,7 @@ int fat_find(unsigned int dir_cluster, char *text, struct FatEntry *found) {
     }
     // 一致したエントリの書き込み先を渡してから，指定されたディレクトリを走査する
     fat_find_result = found;
-    status = fat_walk(dir_cluster, fat_match_entry);
+    status = fat_walk(dir_cluster, fat_match_name);
     // 最後まで走査して打ち切られなかったのは，一致するエントリが無かったとき
     if (status == FAT_OK) {
         return FAT_ERR_NOT_FOUND;
@@ -775,6 +790,35 @@ int fat_find_file(unsigned int dir_cluster, char *file_name, struct FatEntry *fo
     if (status == FAT_OK && (found->attr & ATTR_DIRECTORY) != 0) {
         return FAT_ERR_IS_DIR;
     }
+    return status;
+}
+
+// ディレクトリから，番号を指定してエントリを探す
+// dir_cluster: 探すディレクトリの開始クラスタ
+// index: エントリの番号(0から数える)．順序はディレクトリに記録された順
+// found: 見つかったエントリの書き込み先
+// 数えるのはファイル・ディレクトリを表す短い名前のエントリだけで，削除済み・ボリュームラベル・長いファイル名・"."・".."のエントリは数えない
+// 指定した番号のエントリが無ければFAT_ERR_NOT_FOUNDを返す
+int fat_find_by_index(unsigned int dir_cluster, unsigned int index, struct FatEntry *found) {
+    int status;  // 走査の結果
+
+    // 探す番号と一致したエントリの書き込み先を渡し，数を0から数え始めてから，指定されたディレクトリを走査する
+    fat_find_index = index;
+    fat_find_count = 0;
+    fat_find_result = found;
+    status = fat_walk(dir_cluster, fat_match_index);
+
+    // 最後まで走査して打ち切られなかったのは，index番目のエントリが無かったとき
+    if (status == FAT_OK) {
+        return FAT_ERR_NOT_FOUND;
+    }
+
+    // 打ち切られたのは，index番目のエントリが見つかったとき
+    if (status == FAT_STOPPED) {
+        return FAT_OK;
+    }
+
+    // それ以外は走査自体の失敗をそのまま返す
     return status;
 }
 
@@ -1571,15 +1615,16 @@ int fat_find_dir(unsigned int dir_cluster, char *text, unsigned int *cluster) {
     return FAT_OK;
 }
 
-// 開始クラスタがdir_clusterのディレクトリの絶対パスをtextへ書き込む(textはFAT_PATH_SIZE要素以上で確保すること)
+// 開始クラスタがdir_clusterのディレクトリの絶対パスを，size要素の配列textへヌル終端付きで書き込む
 // 絶対パスは，ルートディレクトリを"/"とし，ルートディレクトリから順に各段のディレクトリの表示用の名前を'/'に続けて並べたものである
-// 絶対パスがヌル終端を含めてFAT_PATH_SIZE要素に収まらなければFAT_ERR_PATH_TOO_LONGを返す
-int fat_get_path(unsigned int dir_cluster, char *text) {
+// sizeは，ルートディレクトリの"/"とヌル終端が収まる2以上とすること
+// 絶対パスがヌル終端を含めてsize要素に収まらなければFAT_ERR_PATH_TOO_LONGを返す(textの内容は定まらない)
+int fat_get_path(unsigned int dir_cluster, char *text, int size) {
     struct FatEntry entry;          // 名前を求めている段のディレクトリの，親ディレクトリの中のエントリ
     char name[FAT_NAME_TEXT_SIZE];  // 名前を求めている段のディレクトリの表示用の名前
     unsigned int current;           // 名前を求めている段のディレクトリの開始クラスタ
     unsigned int parent;            // その親ディレクトリの開始クラスタ
-    int start = FAT_PATH_SIZE - 1;  // 組み立て中のパスの先頭の位置(パスはtextの末尾から前へ向けて組み立てる)
+    int start = size - 1;           // 組み立て中のパスの先頭の位置(パスはtextの末尾から前へ向けて組み立てる)
     int name_length;                // 表示用の名前の文字数
     int status;                     // 親ディレクトリの検索・走査の結果
 
@@ -1638,14 +1683,14 @@ int fat_get_path(unsigned int dir_cluster, char *text) {
     }
 
     // ルートディレクトリであれば，パスは"/"とする
-    if (start == FAT_PATH_SIZE - 1) {
+    if (start == size - 1) {
         text[0] = '/';
         text[1] = '\0';
         return FAT_OK;
     }
 
     // 組み立てたパスを，ヌル終端まで含めてtextの先頭へ詰める
-    for (int i = 0; start + i < FAT_PATH_SIZE; i++) {
+    for (int i = 0; start + i < size; i++) {
         text[i] = text[start + i];
     }
 

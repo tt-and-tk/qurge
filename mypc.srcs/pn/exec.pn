@@ -101,7 +101,7 @@ static unsigned int exec_place_args(int process, char *line) {
         words[i] = (unsigned int)argv[i] - base;
     }
 
-    // 末尾のnullptrは，領域の外を指す値のまま置く
+    // 末尾のnullptrは，無効なポインタのため，領域の中の番地へ直さずにそのまま置く
     words[argc] = (unsigned int)argv[argc];
 
     // 配列のすぐ下の4バイトを，戻り先を積んだ位置にあたるSPにする
