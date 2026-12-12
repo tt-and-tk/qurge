@@ -31,6 +31,8 @@ static int syscall_fat_error(int status) {
             return SYSCALL_ERR_PATH_TOO_LONG;
         case FAT_ERR_EXISTS:
             return SYSCALL_ERR_EXISTS;
+        case FAT_ERR_NOT_EMPTY:
+            return SYSCALL_ERR_NOT_EMPTY;
     }
     // 残りはマウントしていない・読み書きできない・記録が壊れているなど，SDカードを使えない場合にまとめる(想定外の値も成功と誤解されないようここに含める)
     return SYSCALL_ERR_IO;
@@ -373,6 +375,36 @@ static int syscall_mkdir(int a) {
     return 0;
 }
 
+// 領域の中の番地aにある名前の空のディレクトリを，実行中のプロセスのカレントディレクトリの直下から削除し，0を返す
+static int syscall_rmdir(int a) {
+    char *name = process_string(a);  // ディレクトリ名
+    struct FatEntry entry;           // 削除するディレクトリのエントリ
+    int status;                      // 検索・削除の結果
+
+    // 名前のポインタが無効であれば探せない
+    if (name == nullptr) {
+        return SYSCALL_ERR_INVALID;
+    }
+
+    // 名前から対象のエントリを探す
+    status = fat_find(process_table[process_current].cwd_cluster, name, &entry);
+    if (status != FAT_OK) {
+        return syscall_fat_error(status);
+    }
+
+    // シェルかいずれかのプロセスのカレントディレクトリであれば，中身が残っているかによらず削除しない
+    if (process_dir_in_use(entry.cluster)) {
+        return SYSCALL_ERR_BUSY;
+    }
+
+    // 空のディレクトリを削除する(ファイルを指すか，中身が残っていれば，何もせずに失敗する)
+    status = fat_rmdir(&entry);
+    if (status != FAT_OK) {
+        return syscall_fat_error(status);
+    }
+    return 0;
+}
+
 // プロセスが求めたシステムコールを実行し，プロセスからカーネルへ戻った理由を返す
 // user_sp: プロセスがシステムコールの命令を実行した時点のSP(領域の中の番地)
 // exit_status: 終了状態の書き込み先(プロセスが終了を求めた場合だけ書き込む)
@@ -448,6 +480,10 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
         // 実行中のプロセスのカレントディレクトリの直下に空のディレクトリを作成する
         case SYS_MKDIR:
             result = syscall_mkdir(a);
+            break;
+        // 実行中のプロセスのカレントディレクトリの直下から空のディレクトリを削除する
+        case SYS_RMDIR:
+            result = syscall_rmdir(a);
             break;
         // どの番号とも一致しなければ，未定義の番号としてエラーを返す
         default:
