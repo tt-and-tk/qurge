@@ -11,8 +11,8 @@ static const unsigned int EXEC_STACK_UNSPECIFIED = 0xFFFFFFFF;  // ヘッダの�
 static const unsigned int EXEC_DEFAULT_STACK_SIZE = 4096;       // スタックの量を未定とした実行ファイルのプロセスに割り振るスタックの量
 
 // 実行ファイルの先頭のヘッダ
-// ファイル上のヘッダを指すポインタを，この構造体へのポインタへキャストして読む
-// (Pynesisは各メンバを宣言の順に1ワードずつ連続して置くため，メンバの順をファイル上のワードの並びと同じにしている)
+// メンバはファイル上のワードと同じ順に並べてあり，メモリへ読み込んだヘッダの先頭を指すポインタをこの構造体へのポインタへキャストして読める
+// (Pynesisは各メンバを宣言の順に1ワードずつ連続して置くため)
 struct ExecHeader {
     unsigned int signature;     // ファイルシグネチャ
     unsigned int code_size;     // 命令列のバイト数
@@ -25,7 +25,7 @@ const int EXEC_INVALID = -1;             // 大きさかヘッダが条件に合
 const int EXEC_NO_MEMORY = -2;           // 必要な大きさの領域が空きに収まらない
 const int EXEC_TOO_MANY_PROCESSES = -3;  // プロセステーブルに空いている要素が無い
 
-// 実行ファイルのヘッダheaderが，実行ファイルの形式の条件を満たすかを返す
+// 実行ファイルのヘッダが，実行ファイルの形式の条件を満たすかを返す
 // file_size: 実行ファイル全体のバイト数(ヘッダと1命令の合計以上であること)
 // 戻り値: 1(満たす) / 0(満たさない)
 static int exec_header_valid(struct ExecHeader *header, unsigned int file_size) {
