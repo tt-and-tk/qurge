@@ -456,7 +456,7 @@ static int syscall_rename(int a, int b) {
     }
 
     // 名前を変更する(ほかのファイル・ディレクトリが既に新しい名前であれば，何もせずに失敗する)
-    // カレントディレクトリは開始クラスタで持ち名前に依らないため，シェルかいずれかのプロセスのカレントディレクトリやその祖先であっても変更する
+    // カレントディレクトリは開始クラスタで持ち名前に依らないため，対象がシェルかいずれかのプロセスのカレントディレクトリやその祖先のディレクトリであっても，名前を変更する
     status = fat_rename(process_table[process_current].cwd_cluster, &entry, new_name);
     if (status != FAT_OK) {
         return syscall_fat_error(status);
