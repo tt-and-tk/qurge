@@ -434,6 +434,36 @@ static int syscall_unlink(int a) {
     return 0;
 }
 
+// 実行中のプロセスのカレントディレクトリの直下にあるファイル・ディレクトリの名前を変更する
+// a: 変更するファイル・ディレクトリの名前の，領域の中の番地
+// b: 新しい名前の，領域の中の番地
+// 戻り値: 0(変更した) / 変更できなかった理由のエラー
+static int syscall_rename(int a, int b) {
+    char *old_name = process_string(a);  // 変更するファイル・ディレクトリの名前
+    char *new_name = process_string(b);  // 新しい名前
+    struct FatEntry entry;               // 名前を変更するエントリ
+    int status;                          // 検索・名前の変更の結果
+
+    // 名前のどちらかのポインタが無効であれば変更できない
+    if (old_name == nullptr || new_name == nullptr) {
+        return SYSCALL_ERR_INVALID;
+    }
+
+    // 変更する名前から対象のエントリを探す
+    status = fat_find(process_table[process_current].cwd_cluster, old_name, &entry);
+    if (status != FAT_OK) {
+        return syscall_fat_error(status);
+    }
+
+    // 名前を変更する(ほかのファイル・ディレクトリが既に新しい名前であれば，何もせずに失敗する)
+    // カレントディレクトリは開始クラスタで持ち名前に依らないため，対象がシェルかいずれかのプロセスのカレントディレクトリやその祖先のディレクトリであっても，名前を変更する
+    status = fat_rename(process_table[process_current].cwd_cluster, &entry, new_name);
+    if (status != FAT_OK) {
+        return syscall_fat_error(status);
+    }
+    return 0;
+}
+
 // プロセスが求めたシステムコールを実行し，プロセスからカーネルへ戻った理由を返す
 // user_sp: プロセスがシステムコールの命令を実行した時点のSP(領域の中の番地)
 // exit_status: 終了状態の書き込み先(プロセスが終了を求めた場合だけ書き込む)
@@ -517,6 +547,10 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
         // 実行中のプロセスのカレントディレクトリの直下からファイルを削除する
         case SYS_UNLINK:
             result = syscall_unlink(a);
+            break;
+        // 実行中のプロセスのカレントディレクトリの直下にあるファイル・ディレクトリの名前を変更する
+        case SYS_RENAME:
+            result = syscall_rename(a, b);
             break;
         // どの番号とも一致しなければ，未定義の番号としてエラーを返す
         default:
