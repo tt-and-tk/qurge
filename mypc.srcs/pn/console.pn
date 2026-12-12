@@ -78,6 +78,7 @@ static const int TELNET_STATE_SUB = 3;      // サブネゴシエーションの
 static const int TELNET_STATE_SUB_IAC = 4;  // サブネゴシエーションの中のIACの直後
 
 static int console_tcp_state = CONSOLE_TCP_IDLE;                 // telnetでの接続の状態
+static int console_tcp_new_connection = 0;                       // まだ取り出していない新たな接続があるか(0:無い，1:ある)
 static char console_tcp_output[CONSOLE_TCP_OUTPUT_SIZE];         // TCPの出力バッファ(telnetで接続した端末へ送る出力を，まとめて送るまでためておく)
 static int console_tcp_output_length = 0;                        // TCPの出力バッファにためたバイト数
 static char console_last_output = 0;                             // コンソールへ最後に出力した文字(改行の前に復帰を補うかの判断に使う)
@@ -106,13 +107,14 @@ int console_get_last_input_terminal(void) {
     return console_last_input_terminal;
 }
 
-// telnetでの接続を閉じる．TCPの出力バッファの中身と処理する前の受信データは捨てる
+// telnetでの接続を閉じる．TCPの出力バッファの中身と処理する前の受信データ，まだ取り出していない新たな接続は捨てる
 static void console_tcp_disconnect(void) {
     // 接続を閉じる
     tcp_close();
     // 待ち受け前の状態へ戻す(次に入力を待つときに，待ち受けを始め直す)
     console_tcp_state = CONSOLE_TCP_IDLE;
-    // 次の接続へ持ち越さないよう，TCPの出力バッファの中身と受信したデータを捨てる
+    // 次の接続へ持ち越さないよう，まだ取り出していない新たな接続と，TCPの出力バッファの中身と受信したデータを捨てる
+    console_tcp_new_connection = 0;
     console_tcp_output_length = 0;
     console_tcp_input_length = 0;
     console_tcp_input_position = 0;
@@ -268,10 +270,10 @@ static void console_telnet_send(unsigned char command, unsigned char option) {
 // telnetでの接続の状態に応じて，次のことを行う
 // - 待ち受け前: 待ち受けを始め，始められれば続けて待ち受け中の処理を行う．始められなければ，Ethernetモジュールが応答する場合にネットワークの設定をやり直す
 //   (起動時のネットワークの設定に失敗した場合や，モジュールが待ち受けの状態にならない場合にも，接続を受け付けられるようにするため)
-// - 待ち受け中: 相手が接続してきたかを確かめる．接続していれば接続中にして，相手へtelnetのオプションを申し出る．確立の途中で相手が中断していれば，待ち受け前に戻す
+// - 待ち受け中: 相手が接続してきたかを確かめる．接続していれば接続中にして，接続が確立したことを控え，相手へtelnetのオプションを申し出る．確立の途中で相手が中断していれば，待ち受け前に戻す
 // - 接続中: 何もしない
 // 戻り値: 1(新たに接続した) / 0(既に接続しているか，まだ接続していない)
-int console_poll_connection(void) {
+static int console_poll_connection(void) {
     int status;  // TCPの各関数の結果
 
     // 既に接続していれば何もしない
@@ -308,6 +310,10 @@ int console_poll_connection(void) {
     }
     // 以降の出力をtelnetで接続した端末へも送る
     console_tcp_state = CONSOLE_TCP_CONNECTED;
+
+    // 取り出されるまで，新たな接続があることを控える
+    console_tcp_new_connection = 1;
+
     // 新しい接続では，改行の前の復帰を直前の出力によらず補うようにする
     console_last_output = 0;
     // 相手へオプションを申し出る．申し出のバイト列はTCPの出力バッファへ加え，バッファの中身を送るときに一緒に送る
@@ -321,6 +327,21 @@ int console_poll_connection(void) {
     // GAを省くと申し出る(相手の端末は，1文字打つたびに送るようになる)
     console_telnet_send(TELNET_WILL, TELNET_SGA);
     return 1;
+}
+
+// telnetで新たに確立し，まだ取り出していない接続を取り出す．呼び出した時点でも，端末が接続してきたかを確かめる
+// 新たな接続は，どの処理が接続を確かめた場合も控えておき，取り出すか接続が閉じるまで残す
+// 戻り値: 1(取り出す接続があり，接続中である) / 0(取り出す接続が無い)
+int console_take_new_connection(void) {
+    int new_connection;  // まだ取り出していない新たな接続があったか(0:無かった，1:あった)
+
+    // 端末がtelnetで接続してきたかを確かめる
+    console_poll_connection();
+
+    // 控えていた新たな接続を取り出し，同じ接続を再び取り出さないよう消す
+    new_connection = console_tcp_new_connection;
+    console_tcp_new_connection = 0;
+    return new_connection;
 }
 
 // telnetでの接続を待ち受け前の状態へ戻す．接続中であれば，TCPの出力バッファの中身を送ってから接続を閉じる
