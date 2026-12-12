@@ -39,7 +39,7 @@ static int syscall_fat_error(int status) {
 }
 
 // 領域の中の番地aにある名前のファイルを実行中のプロセスのカレントディレクトリから探し，その大きさ(バイト数)を返す
-static int syscall_file_size(int a) {
+static int syscall_filesize(int a) {
     char *name = process_string(a);  // ファイル名
     struct FatEntry entry;           // 見つかったファイルのエントリ
     int status;                      // 検索の結果
@@ -63,7 +63,7 @@ static int syscall_file_size(int a) {
 }
 
 // 領域の中の番地aにある名前のファイルを実行中のプロセスのカレントディレクトリから探し，その内容を，領域の中の番地bからcバイトの読み込み先へ丸ごと読み込み，そのバイト数を返す
-static int syscall_file_read(int a, int b, int c) {
+static int syscall_fread(int a, int b, int c) {
     char *name = process_string(a);    // ファイル名
     char *buf = process_buffer(b, c);  // 読み込み先
     int length;                        // 読み込んだバイト数
@@ -83,7 +83,7 @@ static int syscall_file_read(int a, int b, int c) {
 }
 
 // 領域の中の番地aにある名前のファイルを実行中のプロセスのカレントディレクトリから探し，その内容を，領域の中の番地bからのcバイトで丸ごと置き換え(無ければ作成し)，0を返す
-static int syscall_file_write(int a, int b, int c) {
+static int syscall_fwrite(int a, int b, int c) {
     char *name = process_string(a);     // ファイル名
     char *data = process_buffer(b, c);  // 書き込む内容
     int status;                         // 書き込みの結果
@@ -105,7 +105,7 @@ static int syscall_file_write(int a, int b, int c) {
 // フォアグラウンドのプロセスは入力待ちにする．1行がそろうと，入力待ちのプロセスへ1行を渡す処理が，格納先へヌル終端付きで格納し，格納した文字数を戻り値として書き込む
 // バックグラウンドのプロセスは一時停止中にし，"<コマンド名>: stopped"の1行を出力する
 // 戻り値: 0(動かせない状態にした) / 受け取れない理由のエラー
-static int syscall_console_read(int a, int b) {
+static int syscall_read(int a, int b) {
     char *buf = process_buffer(a, b);  // 格納先(1行を渡すときには領域の設定が別のプロセスのものへ変わっているため，メモリの番地へ変換して控える)
 
     // 格納先のポインタが無効であるか，ヌル終端の1バイトも格納できなければ受け取れない
@@ -115,8 +115,8 @@ static int syscall_console_read(int a, int b) {
 
     // 格納先を要素に控える
     // 一時停止中にする場合も控えるのは，fgコマンドでフォアグラウンドのプロセスになったときに，入力待ちへ移すだけで受け取れるようにするため
-    process_table[process_current].console_read_buffer = buf;
-    process_table[process_current].console_read_size = b;
+    process_table[process_current].read_buffer = buf;
+    process_table[process_current].read_size = b;
 
     // フォアグラウンドのプロセスであれば，入力待ちにする
     if (exec_is_foreground(process_current)) {
@@ -132,7 +132,7 @@ static int syscall_console_read(int a, int b) {
 }
 
 // 領域の中の番地aからのbバイトをコンソールへ出力し，0を返す
-static int syscall_console_write(int a, int b) {
+static int syscall_write(int a, int b) {
     char *data = process_buffer(a, b);  // 出力するバイト列
 
     // バイト列のポインタが無効であるか，出力するバイトが1つも無ければ出力できない
@@ -301,7 +301,7 @@ static int syscall_getcwd(int a, int b) {
 // a: 何番目か(0から数える)．順序はディレクトリに記録された順で，"."・".."は含めない
 // b・c: 名前をヌル終端付きで格納する格納先の，領域の中の番地とバイト数
 // 戻り値: 読んだものの種類(列挙型EntryType．該当するものが無ければENTRY_NONE) / 読めなかった理由のエラー(ENTRY_NONEとエラーのとき，格納先は書き換えない)
-static int syscall_dir_read(int a, int b, int c) {
+static int syscall_readdir(int a, int b, int c) {
     char *buf = process_buffer(b, c);  // 格納先
     struct FatEntry entry;             // a番目のファイル・ディレクトリのエントリ
     char name[FAT_NAME_TEXT_SIZE];     // その表示用の名前
@@ -497,24 +497,24 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
     // (エラーを表示するかどうかはプロセスが決めるため，ここではエラーをコンソールへ出さない)
     switch (args[SYSCALL_ARG_NUMBER]) {
         // ファイルの大きさを返す
-        case SYS_FILE_SIZE:
-            result = syscall_file_size(a);
+        case SYS_FILESIZE:
+            result = syscall_filesize(a);
             break;
         // ファイルの内容を丸ごと読み込む
-        case SYS_FILE_READ:
-            result = syscall_file_read(a, b, c);
+        case SYS_FREAD:
+            result = syscall_fread(a, b, c);
             break;
         // ファイルの内容を丸ごと書き込む
-        case SYS_FILE_WRITE:
-            result = syscall_file_write(a, b, c);
+        case SYS_FWRITE:
+            result = syscall_fwrite(a, b, c);
             break;
         // コンソールから1行を受け取る(受け取れる場合，戻り値は1行がそろったときに書き込まれる)
-        case SYS_CONSOLE_READ:
-            result = syscall_console_read(a, b);
+        case SYS_READ:
+            result = syscall_read(a, b);
             break;
         // コンソールへ出力する
-        case SYS_CONSOLE_WRITE:
-            result = syscall_console_write(a, b);
+        case SYS_WRITE:
+            result = syscall_write(a, b);
             break;
         // プロセスを終える(戻り値は書き込まない)
         case SYS_EXIT:
@@ -533,8 +533,8 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
             result = syscall_getcwd(a, b);
             break;
         // 実行中のプロセスのカレントディレクトリにあるファイル・ディレクトリの名前と種類を，番号で指定して1件格納する
-        case SYS_DIR_READ:
-            result = syscall_dir_read(a, b, c);
+        case SYS_READDIR:
+            result = syscall_readdir(a, b, c);
             break;
         // 実行中のプロセスのカレントディレクトリの直下に空のディレクトリを作成する
         case SYS_MKDIR:
