@@ -28,6 +28,7 @@ const int SYS_DIR_READ = 9;       // 呼んだプロセスのカレントディ�
 const int SYS_MKDIR = 10;         // 呼んだプロセスのカレントディレクトリの直下に空のディレクトリを作成し，0を返す(a: 作成するディレクトリの名前)
 const int SYS_RMDIR = 11;         // 呼んだプロセスのカレントディレクトリの直下にある空のディレクトリを削除し，0を返す(a: 削除するディレクトリの名前)
 const int SYS_UNLINK = 12;        // 呼んだプロセスのカレントディレクトリの直下にあるファイルを削除し，0を返す(a: 削除するファイルの名前)
+const int SYS_RENAME = 13;        // 呼んだプロセスのカレントディレクトリの直下にあるファイル・ディレクトリの名前を変更し，0を返す(a: 変更するファイル・ディレクトリの名前，b: 新しい名前)
 
 // 機能が格納する値に要る格納先の大きさ
 const int PATH_SIZE = 256;       // 絶対パスの格納先に要るバイト数(格納する絶対パスの最大の255文字と，ヌル終端の分)
@@ -48,7 +49,7 @@ const int SYSCALL_ERR_TOO_MANY_PROCESSES = -11;  // 同時にメモリに置け�
 const int SYSCALL_ERR_BAD_COMMAND = -12;         // 起動を求める1行が63文字を超えるか，コマンド名を含まない
 const int SYSCALL_ERR_NOT_DIR = -13;             // 指定した名前がファイルを指す
 const int SYSCALL_ERR_PATH_TOO_LONG = -14;       // 絶対パスが255文字を超える(`..`のエントリが循環する壊れたカードでも起きる)
-const int SYSCALL_ERR_EXISTS = -15;              // 指定した名前のファイル・ディレクトリが既にある
+const int SYSCALL_ERR_EXISTS = -15;              // 作成するディレクトリの名前か，変更後の名前を持つファイル・ディレクトリが既にある(名前を変更する機能では，変更するもの自身は含めない)
 const int SYSCALL_ERR_NOT_EMPTY = -16;           // 削除しようとしたディレクトリに，ファイル・ディレクトリが残っている
 const int SYSCALL_ERR_BUSY = -17;                // 削除しようとしたディレクトリが，シェルかいずれかのプロセスのカレントディレクトリである
 
