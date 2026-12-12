@@ -407,6 +407,33 @@ static int syscall_rmdir(int a) {
     return 0;
 }
 
+// 実行中のプロセスのカレントディレクトリの直下から，ファイルを削除する
+// a: 削除するファイルの名前の，領域の中の番地
+// 戻り値: 0(削除した) / 削除できなかった理由のエラー
+static int syscall_unlink(int a) {
+    char *name = process_string(a);  // ファイル名
+    struct FatEntry entry;           // 削除するファイルのエントリ
+    int status;                      // 検索・削除の結果
+
+    // 名前のポインタが無効であれば探せない
+    if (name == nullptr) {
+        return SYSCALL_ERR_INVALID;
+    }
+
+    // 名前から対象のエントリを探す
+    status = fat_find(process_table[process_current].cwd_cluster, name, &entry);
+    if (status != FAT_OK) {
+        return syscall_fat_error(status);
+    }
+
+    // ファイルを削除する(ディレクトリを指せば，何もせずに失敗する)
+    status = fat_remove(&entry);
+    if (status != FAT_OK) {
+        return syscall_fat_error(status);
+    }
+    return 0;
+}
+
 // プロセスが求めたシステムコールを実行し，プロセスからカーネルへ戻った理由を返す
 // user_sp: プロセスがシステムコールの命令を実行した時点のSP(領域の中の番地)
 // exit_status: 終了状態の書き込み先(プロセスが終了を求めた場合だけ書き込む)
@@ -486,6 +513,10 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
         // 実行中のプロセスのカレントディレクトリの直下から空のディレクトリを削除する
         case SYS_RMDIR:
             result = syscall_rmdir(a);
+            break;
+        // 実行中のプロセスのカレントディレクトリの直下からファイルを削除する
+        case SYS_UNLINK:
+            result = syscall_unlink(a);
             break;
         // どの番号とも一致しなければ，未定義の番号としてエラーを返す
         default:

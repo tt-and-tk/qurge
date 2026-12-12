@@ -113,3 +113,13 @@ int rmdir(char *name) {
     // 番号SYS_RMDIRのシステムコールを呼び出す
     return syscall(SYS_RMDIR, (int)name, 0, 0, 0);
 }
+
+// 呼んだプロセスのカレントディレクトリの直下から，ファイルを削除する
+// name: 削除するファイルの名前
+// ディレクトリは関数rmdirで削除する
+// 戻り値: 0(削除した) / エラー(何も削除しない．名前がディレクトリを指せばSYSCALL_ERR_IS_DIR)
+// ただし，SYSCALL_ERR_IOのときは削除されていることがある(SDカードを読み書きできなくなっても，削除までは済んでいる場合があるため)
+int unlink(char *name) {
+    // 番号SYS_UNLINKのシステムコールを呼び出す
+    return syscall(SYS_UNLINK, (int)name, 0, 0, 0);
+}
