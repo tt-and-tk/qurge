@@ -5,15 +5,10 @@
 #include "process.pn"
 
 static const int INSTRUCTION_SIZE = 8;                          // 1命令のバイト数(実行ファイルの命令列の大きさはこの倍数になる)
-static const int EXEC_HEADER_SIZE = 16;                         // 実行ファイルの先頭のヘッダのバイト数(ヘッダの4つのワードの合計)
+static const int EXEC_HEADER_SIZE = 16;                         // 実行ファイルの先頭のヘッダのバイト数(ヘッダの構造体の大きさ．Pynesisは構造体の型名のsizeofに対応しないため，数値で書く)
 static const unsigned int EXEC_SIGNATURE = 0x0053517F;          // ヘッダのファイルシグネチャ(ファイル上で0x7F・'Q'・'S'・版数0の順に並ぶ4バイトを，ワードとして読んだ値)
 static const unsigned int EXEC_STACK_UNSPECIFIED = 0xFFFFFFFF;  // ヘッダのスタックの量のうち，量が未定であることを表す値
 static const unsigned int EXEC_DEFAULT_STACK_SIZE = 4096;       // スタックの量を未定とした実行ファイルのプロセスに割り振るスタックの量
-
-// 実行ファイルを読み込む関数が，読み込めなかった理由を表す戻り値(FAT32の各関数の結果と重ならない値)
-const int EXEC_INVALID = -1;             // 大きさかヘッダが条件に合わない
-const int EXEC_NO_MEMORY = -2;           // 必要な大きさの領域が空きに収まらない
-const int EXEC_TOO_MANY_PROCESSES = -3;  // プロセステーブルに空いている要素が無い
 
 // 実行ファイルの先頭のヘッダ
 // ファイル上のヘッダを指すポインタを，この構造体へのポインタへキャストして読む
@@ -24,6 +19,11 @@ struct ExecHeader {
     unsigned int reserve_size;  // 命令列の直後に確保する範囲のバイト数
     unsigned int stack_size;    // スタックの量のバイト数(量が未定なら，未定であることを表す値)
 };
+
+// 実行ファイルを読み込む関数が，読み込めなかった理由を表す戻り値(FAT32の各関数の結果と重ならない値)
+const int EXEC_INVALID = -1;             // 大きさかヘッダが条件に合わない
+const int EXEC_NO_MEMORY = -2;           // 必要な大きさの領域が空きに収まらない
+const int EXEC_TOO_MANY_PROCESSES = -3;  // プロセステーブルに空いている要素が無い
 
 // 実行ファイルのヘッダheaderが，実行ファイルの形式の条件を満たすかを返す
 // file_size: 実行ファイル全体のバイト数(ヘッダと1命令の合計以上であること)
@@ -78,8 +78,6 @@ static int exec_load_file(struct FatEntry *entry, int *process) {
             return status;
         }
 
-        // 読み込んだセクタを4バイト単位で読む
-        src = (unsigned int *)data;
         // 先頭のセクタでなければ，セクタの先頭から書き写す
         start = 0;
 
@@ -111,6 +109,9 @@ static int exec_load_file(struct FatEntry *entry, int *process) {
             start = EXEC_HEADER_SIZE >> 2;
             is_first = 0;
         }
+
+        // 読み込んだセクタを4バイト単位で読む
+        src = (unsigned int *)data;
 
         // 内容を4バイト単位で書き写す(ヘッダと命令列の大きさが4の倍数のため，最後のセクタの内容も4バイト単位で割り切れる．1バイトずつ写すより命令数が少ない)
         for (int i = start; i < (length >> 2); i++) {
