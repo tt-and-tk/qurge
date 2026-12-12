@@ -7,43 +7,43 @@
 #include "syscall_number.pn"
 
 // 呼んだプロセスのカレントディレクトリにある名前nameのファイルの大きさ(バイト数)を返す
-int file_size(char *name) {
-    // 番号SYS_FILE_SIZEのシステムコールを呼び出す
-    return syscall(SYS_FILE_SIZE, (int)name, 0, 0, 0);
+int filesize(char *name) {
+    // 番号SYS_FILESIZEのシステムコールを呼び出す
+    return syscall(SYS_FILESIZE, (int)name, 0, 0, 0);
 }
 
 // 呼んだプロセスのカレントディレクトリにある名前nameのファイルの内容を，sizeバイトの配列bufへ丸ごと読み込み，そのバイト数を返す(ヌル終端は付けない)
 // 内容がsizeバイトを超えれば何も読み込まずにSYSCALL_ERR_TOO_LARGEを返す
 // 大きなbufは，スタックを使い切らないよう呼び出し側のグローバル変数として確保して渡すこと
-int file_read(char *name, char *buf, int size) {
-    // 番号SYS_FILE_READのシステムコールを呼び出す
-    return syscall(SYS_FILE_READ, (int)name, (int)buf, size, 0);
+int fread(char *name, char *buf, int size) {
+    // 番号SYS_FREADのシステムコールを呼び出す
+    return syscall(SYS_FREAD, (int)name, (int)buf, size, 0);
 }
 
 // 呼んだプロセスのカレントディレクトリにある名前nameのファイルの内容を，dataの先頭lengthバイトで丸ごと置き換え，0を返す(ファイルが無ければ作成する)
-int file_write(char *name, char *data, int length) {
-    // 番号SYS_FILE_WRITEのシステムコールを呼び出す
-    return syscall(SYS_FILE_WRITE, (int)name, (int)data, length, 0);
+int fwrite(char *name, char *data, int length) {
+    // 番号SYS_FWRITEのシステムコールを呼び出す
+    return syscall(SYS_FWRITE, (int)name, (int)data, length, 0);
 }
 
 // コンソールから改行までの1行を受け取り，sizeバイトの配列bufへヌル終端付きで格納し，格納した文字数を返す(改行は格納しない)
 // 格納する文字数の上限はsize-1と63の小さい方で，超えた分は捨てる
 // 打った文字の表示と1行の編集はQosmosが行う
 // バックグラウンドのプロセスから呼ぶと，フォアグラウンドのプロセスになるまで戻らない
-int console_read(char *buf, int size) {
-    // 番号SYS_CONSOLE_READのシステムコールを呼び出す
-    return syscall(SYS_CONSOLE_READ, (int)buf, size, 0, 0);
+int read(char *buf, int size) {
+    // 番号SYS_READのシステムコールを呼び出す
+    return syscall(SYS_READ, (int)buf, size, 0, 0);
 }
 
 // dataの先頭lengthバイトをコンソールへ出力し，0を返す
 // 出力する前に，Qosmosが端末に合わせて変換する(値0のバイトを省き，改行の前に復帰を補う)．呼び出し側で変換しておく必要はない
-int console_write(char *data, int length) {
-    // 番号SYS_CONSOLE_WRITEのシステムコールを呼び出す
-    return syscall(SYS_CONSOLE_WRITE, (int)data, length, 0, 0);
+int write(char *data, int length) {
+    // 番号SYS_WRITEのシステムコールを呼び出す
+    return syscall(SYS_WRITE, (int)data, length, 0, 0);
 }
 
 // ヌル終端の文字列textをコンソールへ出力し，0を返す(出力の仕方はバイト列を出力する場合と同じ)
-int console_print(char *text) {
+int print(char *text) {
     int length = 0;  // 文字列のバイト数
 
     // ヌル終端までのバイト数を数える
@@ -51,7 +51,7 @@ int console_print(char *text) {
         length++;
     }
     // 数えたバイト数を出力する
-    return console_write(text, length);
+    return write(text, length);
 }
 
 // 実行ファイルを子として起動し，終わるまで待つ
@@ -90,9 +90,9 @@ int getcwd(char *buf, int size) {
 // buf: 名前("NAME.EXT"形式)をヌル終端付きで格納する，sizeバイトの配列．ENTRY_NAME_SIZEバイトあれば必ず収まる
 // 呼ぶたびにディレクトリを先頭から数えるため，読む合間にディレクトリの中身が変わると(呼んだプロセス自身が変えた場合を含む)，読み飛ばしや重複が起こりうる
 // 戻り値: 読んだものの種類(syscall_number.pnの列挙型EntryType．該当するものが無ければENTRY_NONE) / エラー(ENTRY_NONEとエラーのとき，bufへは何も格納しない)
-int dir_read(int index, char *buf, int size) {
-    // 番号SYS_DIR_READのシステムコールを呼び出す
-    return syscall(SYS_DIR_READ, index, (int)buf, size, 0);
+int readdir(int index, char *buf, int size) {
+    // 番号SYS_READDIRのシステムコールを呼び出す
+    return syscall(SYS_READDIR, index, (int)buf, size, 0);
 }
 
 // 呼んだプロセスのカレントディレクトリの直下に，名前nameの空のディレクトリを作成する
