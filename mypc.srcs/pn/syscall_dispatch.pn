@@ -199,6 +199,8 @@ static int syscall_add_child(char *line, int *process) {
     if (status != FAT_OK) {
         return syscall_fat_error(status);
     }
+
+    // 子を加えたことを返す
     return 0;
 }
 
@@ -496,6 +498,8 @@ static int syscall_spawn_nowait(int a) {
     if (status != 0) {
         return status;
     }
+
+    // 加えた子のPIDを返す
     return process_table[process].pid;
 }
 
