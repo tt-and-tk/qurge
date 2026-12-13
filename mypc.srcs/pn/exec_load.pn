@@ -139,15 +139,20 @@ int exec_load(char *name, int *process) {
         }
     }
 
-    // 起動した側のカレントディレクトリによらず，ルートディレクトリ直下の既定のディレクトリから探す
+    // 起動した側のカレントディレクトリによらず，ルートディレクトリ直下の既定のディレクトリを探す
     status = fat_find(fat_get_root_cluster(), "bin", &dir);
+
     // 既定の名前がディレクトリでなければ，既定のディレクトリが無いものとして扱う
     if (status == FAT_OK && (dir.attr & ATTR_DIRECTORY) == 0) {
         status = FAT_ERR_NOT_FOUND;
     }
+
+    // 既定のディレクトリがあれば，その中から実行ファイルを探す
     if (status == FAT_OK) {
         status = fat_find(dir.cluster, name, &entry);
     }
+
+    // 既定のディレクトリか実行ファイルが無いか，探す途中で失敗すれば，その理由を返す
     if (status != FAT_OK) {
         return status;
     }
@@ -156,10 +161,12 @@ int exec_load(char *name, int *process) {
     if ((entry.attr & ATTR_DIRECTORY) != 0) {
         return FAT_ERR_IS_DIR;
     }
+
     // ヘッダと1命令を合わせた大きさに満たなければ実行しない
     if (entry.size < EXEC_HEADER_SIZE + INSTRUCTION_SIZE) {
         return EXEC_INVALID;
     }
+
     // ヘッダを確かめて，プロセスをプロセステーブルに加えて読み込む
     return exec_load_file(&entry, process);
 }

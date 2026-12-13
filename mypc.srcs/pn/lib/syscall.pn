@@ -67,6 +67,7 @@ int print(char *text) {
     while (text[length] != '\0') {
         length++;
     }
+
     // 文字列を，数えたバイト数だけ出力する
     return write(text, length);
 }
