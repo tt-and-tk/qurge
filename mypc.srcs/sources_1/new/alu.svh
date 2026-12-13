@@ -23,7 +23,7 @@ package alu_p;
         M_TYPE                 // メモリ系
     } type_enum;
 
-    typedef enum logic [2:0] {     // 例外の原因の番号．ユーザーモードで例外ハンドラへ飛ぶときに，例外の原因のレジスタへ書き込む
+    typedef enum logic [2:0] {         // 例外の原因の番号．ユーザーモードで例外ハンドラへ飛ぶときに，例外の原因のレジスタへ書き込む
         EXCEPTION_NONE        = 3'd0,  // 例外ではなく，リセット直後の初期値(ユーザーモードでまだ例外が起きていない状態)を表す
         EXCEPTION_FETCH       = 3'd1,  // 命令を取り出す番地が範囲外である
         EXCEPTION_ILLEGAL     = 3'd2,  // 不正な命令である
