@@ -24,10 +24,12 @@ const int PROCESS_REGISTER_RAX = 17;    // RAXの位置
 enum ProcessState {
     PROCESS_UNUSED,         // 要素を使っていない(どのプロセスも表さない)
     PROCESS_READY,          // 動かせる
+
     // 動かせない状態(システムコールの完了を待つ状態)
     PROCESS_WAITING_CHILD,  // 子の終了待ち(子の終わりを待つ機能で止まって，子が終わるのを待つ)
     PROCESS_WAITING_INPUT,  // 入力待ち(フォアグラウンドのプロセスが求めた1行がそろうのを待つ)
     PROCESS_STOPPED,        // 一時停止中(バックグラウンドのプロセスが1行を求めて止まり，フォアグラウンドのプロセスになるのを待つ)
+
     // 終わったプロセス
     PROCESS_ZOMBIE,         // ゾンビ(終わった後，親が子の終わりを待つ機能で終わり方を回収するのを待つ．領域は空きに戻してある)
 };

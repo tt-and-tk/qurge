@@ -334,7 +334,8 @@ static void exec_print_exception(int cause, unsigned int pc) {
 
 // 終わったプロセスの終わり方を，親かシェルへ伝える
 // 終わったプロセスは，親を持ち親が待っていなければ，親が回収するまでゾンビとして残す
-//   それ以外の場合は，プロセステーブルから削除する．どちらの場合も領域は空きに戻る
+//   それ以外の場合は，プロセステーブルから削除する
+// どちらの場合も，終わったプロセスの領域は空きに戻る
 // 終わったプロセスの子は，ゾンビであれば削除し，終わっていなければ親を持たないプロセスにする
 // process: 終わったプロセスのプロセステーブルでの位置
 // result: 終わり方
@@ -479,10 +480,9 @@ static void exec_destroy_descendants(int process) {
 }
 
 // プロセスと，その子孫をすべて終わらせる(領域は空きに戻る)
-// ゾンビを指定すると，既に終わっているため何もしない
 // 終わらせたプロセスの終わり方は，ほかの終わり方と同じく親かシェルへ伝える
 // 実行中のプロセスが無いとき(シェルが組み込みコマンドを実行する間)に呼ぶ
-// process: 終わらせるプロセスのプロセステーブルでの位置
+// process: 終わらせるプロセスのプロセステーブルでの位置．ゾンビを指定すると，既に終わっているため何もしない
 void exec_kill(int process) {
     struct WaitResult result;  // 終わらせるプロセスの終わり方
 
@@ -578,7 +578,9 @@ void exec_continue_foreground(void) {
     // 一時停止中のフォアグラウンドのプロセスを，入力待ちへ移す
     // (一時停止中にしたときに1行の格納先を控えてあるため，状態を移すだけで受け取れる)
     for (int i = 0; i < PROCESS_MAX; i++) {
+        // 一時停止中のフォアグラウンドのプロセスだけを扱う
         if (process_table[i].state == PROCESS_STOPPED && exec_is_foreground(i)) {
+            // 入力待ちへ移す
             process_table[i].state = PROCESS_WAITING_INPUT;
         }
     }
