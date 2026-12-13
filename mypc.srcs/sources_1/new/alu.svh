@@ -91,7 +91,7 @@ package alu_p;
             6'h25:         is_readable = util_p::FALSE;
             // AR8〜AR13
             6'h26:         is_readable = util_p::TRUE;
-            // I2C
+            // A(AREF)・AR_SDA・AR_SCL
             6'h27:         is_readable = util_p::FALSE;
             // AR0〜AR7
             6'h28:         is_readable = util_p::FALSE;
@@ -99,10 +99,8 @@ package alu_p;
             6'h29:         is_readable = util_p::FALSE;
             // SPI
             6'h2a:         is_readable = util_p::TRUE;
-            // アナログピン
-            6'h2b:         is_readable = util_p::FALSE;    // オミット
-            // XADC
-            6'h2c:         is_readable = util_p::FALSE;    // オミット
+            // 空き
+            [6'h2b:6'h2c]: is_readable = util_p::FALSE;
             // GPIO
             [6'h2d:6'h30]: is_readable = util_p::FALSE;
             // UART
@@ -164,7 +162,7 @@ package alu_p;
             6'h25:         is_writable = util_p::TRUE;
             // AR8〜AR13
             6'h26:         is_writable = util_p::TRUE;
-            // I2C
+            // A(AREF)・AR_SDA・AR_SCL
             6'h27:         is_writable = util_p::TRUE;
             // AR0〜AR7
             6'h28:         is_writable = util_p::TRUE;
@@ -172,10 +170,8 @@ package alu_p;
             6'h29:         is_writable = util_p::FALSE;
             // SPI
             6'h2a:         is_writable = util_p::TRUE;
-            // アナログピン
-            6'h2b:         is_writable = util_p::FALSE;    // オミット
-            // XADC
-            6'h2c:         is_writable = util_p::FALSE;    // オミット
+            // 空き
+            [6'h2b:6'h2c]: is_writable = util_p::FALSE;
             // GPIO
             [6'h2d:6'h30]: is_writable = util_p::TRUE;
             // UART
@@ -239,7 +235,7 @@ package alu_p;
             6'h25:         used_bits = 32'hff;
             // AR8〜AR13
             6'h26:         used_bits = 32'h3f;
-            // I2C
+            // A(AREF)・AR_SDA・AR_SCL
             6'h27:         used_bits = 32'h7;
             // AR0〜AR7
             6'h28:         used_bits = 32'hff;
@@ -247,10 +243,8 @@ package alu_p;
             6'h29:         used_bits = '0;
             // SPI
             6'h2a:         used_bits = 32'hf;
-            // アナログピン
-            6'h2b:         used_bits = '0;    // オミット
-            // XADC
-            6'h2c:         used_bits = '0;    // オミット
+            // 空き
+            [6'h2b:6'h2c]: used_bits = '0;
             // GPIO0〜GPIO7．どのピンにも出力しない
             6'h2d:         used_bits = '0;
             // GPIO8〜GPIO15
