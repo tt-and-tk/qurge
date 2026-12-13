@@ -152,7 +152,7 @@ int exec_load(char *name, int *process) {
         status = fat_find(dir.cluster, name, &entry);
     }
 
-    // 既定のディレクトリか実行ファイルが無いか，探す途中で失敗すれば，その理由を返す
+    // 実行ファイルが見つからないか，探す途中で失敗すれば，その理由を返す
     if (status != FAT_OK) {
         return status;
     }
