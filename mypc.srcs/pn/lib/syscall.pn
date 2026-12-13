@@ -19,6 +19,7 @@ int filesize(char *name) {
 // buf: 内容を読み込む，sizeバイトの配列(ヌル終端は付けない)
 //   大きな配列は，スタックを使い切らないよう呼び出し側のグローバル変数として確保して渡す
 // 戻り値: 読み込んだバイト数 / エラー(内容がsizeバイトを超えれば，何も読み込まずにSYSCALL_ERR_TOO_LARGE)
+// ただし，読み出しの途中で失敗したときは，bufに途中までの内容が残る
 int fread(char *name, char *buf, int size) {
     // 番号SYS_FREADのシステムコールを呼び出す
     return syscall(SYS_FREAD, (int)name, (int)buf, size, 0);
@@ -27,7 +28,8 @@ int fread(char *name, char *buf, int size) {
 // 呼んだプロセスのカレントディレクトリにあるファイルの内容を丸ごと置き換える(ファイルが無ければ作成する)
 // name: 書き込むファイルの名前
 // data: 書き込む内容の，lengthバイトのバイト列
-// 戻り値: 0(置き換えた) / エラー
+// 戻り値: 0(置き換えた) / エラー(ファイルは元の内容のまま)
+// ただし，SYSCALL_ERR_IOのときは，元の内容と新しい内容のどちらになっているか分からないことがある(SDカードへの書き込みに失敗しても，書けている場合があるため)
 int fwrite(char *name, char *data, int length) {
     // 番号SYS_FWRITEのシステムコールを呼び出す
     return syscall(SYS_FWRITE, (int)name, (int)data, length, 0);
