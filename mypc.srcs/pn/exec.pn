@@ -379,7 +379,7 @@ static void exec_finish(int process, struct WaitResult *result, unsigned int exc
         return;
     }
 
-    // 親がこのプロセスの終わりを止まって待っていれば，終わり方を親へ渡してプロセステーブルから削除する
+    // 親がこのプロセスの終わりを止まって待っていれば，終わり方を親へ渡してこのプロセスをプロセステーブルから削除する
     if (
         // 親が子の終了待ちである
         process_table[parent].state == PROCESS_WAITING_CHILD
