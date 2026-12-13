@@ -71,9 +71,9 @@ package alu_p;
             [6'h1a:6'h1b]: is_readable = util_p::FALSE;
             // フラグ
             6'h1c:         is_readable = util_p::TRUE;
-            // 引数が格納されているレジスタの一つ目の番地
+            // RSI
             6'h1d:         is_readable = util_p::TRUE;
-            // 演算結果
+            // RAX
             6'h1e:         is_readable = util_p::TRUE;
             // プログラムカウンタ
             6'h1f:         is_readable = util_p::TRUE;
@@ -142,9 +142,9 @@ package alu_p;
             [6'h1a:6'h1b]: is_writable = util_p::FALSE;
             // フラグ
             6'h1c:         is_writable = util_p::FALSE;
-            // 引数が格納されているレジスタの一つ目の番地
+            // RSI
             6'h1d:         is_writable = util_p::TRUE;
-            // 演算結果
+            // RAX
             6'h1e:         is_writable = util_p::TRUE;
             // プログラムカウンタ
             6'h1f:         is_writable = util_p::FALSE;
@@ -215,9 +215,9 @@ package alu_p;
             [6'h1a:6'h1b]: used_bits = '0;
             // フラグ．値を格納する命令がない
             6'h1c:         used_bits = '0;
-            // 引数が格納されているレジスタの一つ目の番地
+            // RSI
             6'h1d:         used_bits = '1;
-            // 演算結果
+            // RAX
             6'h1e:         used_bits = '1;
             // プログラムカウンタ．値はレジスタ配列ではなく命令の番地として別に持つ
             6'h1f:         used_bits = '0;
