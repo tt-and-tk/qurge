@@ -187,7 +187,7 @@ package alu_p;
         endcase
     endfunction
 
-    // 番地が指すレジスタで使うビットを1にした値を返す
+    // 番地が指すレジスタで，レジスタ配列が値を保持するビットを1にした値を返す
     // addr: レジスタの番地
     function register_t used_bits(
         machine_p::addr_t addr
@@ -284,13 +284,13 @@ package alu_p;
             && used_bits(addr) != '1;
     endfunction
 
-    // 番地が指すレジスタが，カーネルモードでだけ読み書きできるレジスタかを返す
+    // 番地が，ユーザーモードで読み書きを禁じる番地かを返す
     // addr: レジスタの番地
     function util_p::bool_t is_kernel_only(
         machine_p::addr_t addr
     );
         is_kernel_only =
-            // システムコールハンドラの番地と，カーネルモードからの戻り先
+            // システムコールハンドラの番地と，カーネルモードからの戻り先(ユーザーモードのプログラムに，カーネルモードへの入口と戻り先を変えさせない)
             addr == 6'h11 || addr == 6'h12
             // または，ユーザーモードの領域の先頭の番地と大きさ(ユーザーモードのプログラムに，領域を変えさせない)
             || addr == 6'h13 || addr == 6'h14
@@ -356,11 +356,11 @@ package alu_p;
         end else if (rs1 > REGISTER_MAX_ADDR || rs2 > REGISTER_MAX_ADDR || rd > REGISTER_MAX_ADDR) begin
             // rs1・rs2・rdは命令の種類によらず機械語中に必ず存在するフィールドのため，命令が
             // 実際には使わない番地であっても，レジスタ配列の宣言範囲を超えていれば無条件に
-            // 実行できないものとする(範囲外番地を読み出さないようにするため)．immは番地として
-            // 使われる箇所(DIV・DIVUの余り書き込み先)が使用時に限られ，そこで個別にチェック済みのためここでは見ない
+            // 実行できないものとする(範囲外番地を読み出さないようにするため)
+            // immが番地を表すのは割り算の余りの書き込み先だけのため，immの番地の範囲は割り算の判定で確かめる
             is_instruction_executable = util_p::FALSE;
         end else begin
-            // 命令タイプとfuncごとに，命令が使うレジスタを読み書きできるかを判定する
+            // 命令タイプとfuncごとに，命令を実行できるかを判定する
             unique case (m_type)
                 // 処理を実行しないだけなので，funcがNOPであれば常に実行できる
                 N_TYPE: begin
