@@ -519,7 +519,6 @@ static int handle_ps(int pos) {
 }
 
 // killコマンド: 引数のPIDのプロセスと，その子孫をすべて終わらせる(領域は空きに戻る)
-// ゾンビを指定すると何もしない
 static int handle_kill(int pos) {
     int process;  // 終わらせるプロセスのプロセステーブルでの位置
 

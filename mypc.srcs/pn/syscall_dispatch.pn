@@ -10,8 +10,6 @@
 #include "lib/syscall_number.pn"
 #include "process.pn"
 
-static const unsigned int SYSCALL_NULLPTR = 0x80000000;  // プロセスがポインタの引数にnullptrを渡したときの値(nullptrをintへキャストした値)
-
 // FAT32の各関数が返した失敗を，プロセスへ返すエラーの値に変換して返す
 // status: FAT32の各関数が返した，FAT_OK以外の値
 static int syscall_fat_error(int status) {
@@ -167,7 +165,6 @@ static int syscall_write(int a, int b) {
 }
 
 // /binの実行ファイルを，実行中のプロセスの子としてプロセステーブルに加え，子のPIDを返す
-// 子の終わりは待たない
 // a: 半角空白で区切ったコマンド名と引数の1行の，領域の中の番地
 // 戻り値: 子のPID / 子を加えられなかった理由のエラー
 static int syscall_spawn(int a) {
@@ -230,8 +227,8 @@ static int syscall_spawn(int a) {
 //   子の終了待ちにした場合は，子が終わると，終わったプロセスの処理が終わり方と子のPIDを書き込む
 // a: 待つ子のPIDかWAIT_ANY
 // b: 子の終わり方の格納先の，領域の中の番地か，nullptrをintへキャストした値(書き込まない)
-// c: 0(止まって待つ)かWNOHANG(止まらずに調べる)
-// 戻り値: 回収した子のPID / 0(子の終了待ちにしたか，止まらずに調べて終わった子が無かった) / 待てない理由のエラー
+// c: WAIT_BLOCK(止まって待つ)かWNOHANG(呼んだ時点で終わっている子だけを調べる)
+// 戻り値: 回収した子のPID / 0(子の終了待ちにしたか，WNOHANGで終わっている子が無かった) / 待てない理由のエラー
 static int syscall_waitpid(int a, int b, int c) {
     struct WaitResult *result = nullptr;  // 終わり方の格納先(子が終わるときには領域の設定が別のプロセスのものへ変わりうるため，メモリの番地へ変換して控える)
     int found = 0;                        // 待つ子として指定したプロセスが，実行中のプロセスの子にあったか
@@ -239,7 +236,7 @@ static int syscall_waitpid(int a, int b, int c) {
     int pid;                              // 回収したゾンビの子のPID
 
     // 格納先を指定していれば(nullptrを渡していなければ)，メモリの番地へ変換する
-    if ((unsigned int)b != SYSCALL_NULLPTR) {
+    if ((struct WaitResult *)b != nullptr) {
         result = (struct WaitResult *)process_buffer(b, WAIT_RESULT_SIZE);
     }
 
@@ -247,23 +244,21 @@ static int syscall_waitpid(int a, int b, int c) {
     if (
         // 待つ子の指定が，1以上のPIDでもWAIT_ANYでもない
         (a < 1 && a != WAIT_ANY)
-        // または，止まるかどうかの指定が，0でもWNOHANGでもない
-        || (c != 0 && c != WNOHANG)
+        // または，止まるかどうかの指定が，WAIT_BLOCKでもWNOHANGでもない
+        || (c != WAIT_BLOCK && c != WNOHANG)
         // または，格納先を指定したが，格納先のポインタが無効である
-        || ((unsigned int)b != SYSCALL_NULLPTR && result == nullptr)
-        // または，格納先が4の倍数でない(4バイトの値がワードをまたぎ，正しく書き込めないため．nullptrを渡した値は4の倍数)
+        || ((struct WaitResult *)b != nullptr && result == nullptr)
+        // または，格納先が4の倍数でない(ワードをまたぐ値は正しく書き込めないため)
         || (b & 3) != 0) {
         return SYSCALL_ERR_INVALID;
     }
 
-    // 実行中のプロセスの子から，待つ子として指定したものを探し，ゾンビがあれば回収する子とする
+    // 指定に当たる実行中のプロセスの子を探し，ゾンビがあれば回収する子とする
     for (int i = 0; i < PROCESS_MAX; i++) {
-        // 待つ子として指定したものに当たる子だけを扱う
+        // 指定に当たる子だけを扱う
         if (
-            // 使っている要素である
-            process_table[i].state != PROCESS_UNUSED
-            // かつ，実行中のプロセスの子である
-            && process_table[i].parent == process_current
+            // 実行中のプロセスの子である
+            process_table[i].parent == process_current
             // かつ，どれか1つの子を待つか，PIDが指定したものである
             && (a == WAIT_ANY || process_table[i].pid == a)) {
             // 指定したものが子にあったことを控える
@@ -276,7 +271,7 @@ static int syscall_waitpid(int a, int b, int c) {
         }
     }
 
-    // 指定したものが子に無ければ，待てない
+    // 指定に当たる子が無ければ，子が無いことを返す
     if (!found) {
         return SYSCALL_ERR_NO_CHILD;
     }

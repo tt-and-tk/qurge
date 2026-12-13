@@ -333,7 +333,8 @@ static void exec_print_exception(int cause, unsigned int pc) {
 }
 
 // 終わったプロセスの終わり方を，親かシェルへ伝える
-// 終わったプロセスは，親が回収するまでゾンビとして残すか，プロセステーブルから外す．どちらの場合も，領域は空きに戻る
+// 終わったプロセスは，親を持ち親が待っていなければ，親が回収するまでゾンビとして残す
+//   それ以外の場合は，プロセステーブルから外す．どちらの場合も領域は空きに戻る
 // 終わったプロセスの子は，ゾンビであれば外し，終わっていなければ親を持たないプロセスにする
 // process: 終わったプロセスのプロセステーブルでの位置
 // result: 終わり方
@@ -343,8 +344,8 @@ static void exec_finish(int process, struct WaitResult *result, unsigned int exc
 
     // 終わったプロセスの子を，親が無くなったプロセスとして扱う
     for (int i = 0; i < PROCESS_MAX; i++) {
-        // 使っている要素のうち，終わったプロセスの子だけを扱う
-        if (process_table[i].state == PROCESS_UNUSED || process_table[i].parent != process) {
+        // 終わったプロセスの子だけを扱う
+        if (process_table[i].parent != process) {
             continue;
         }
 
@@ -464,8 +465,8 @@ void exec_schedule(void) {
 static void exec_destroy_descendants(int process) {
     // 子ごとに，その子孫を外してから子を外す
     for (int i = 0; i < PROCESS_MAX; i++) {
-        // 使っている要素のうち，このプロセスの子だけを扱う
-        if (process_table[i].state == PROCESS_UNUSED || process_table[i].parent != process) {
+        // このプロセスの子だけを扱う
+        if (process_table[i].parent != process) {
             continue;
         }
 
@@ -479,7 +480,7 @@ static void exec_destroy_descendants(int process) {
 
 // プロセスと，その子孫をすべて終わらせる(領域は空きに戻る)
 // ゾンビを指定すると，既に終わっているため何もしない
-// 終わらせるプロセスの終わり方は，終わったプロセスと同じく，親かシェルへ伝える
+// 終わらせたプロセスの終わり方は，ほかの終わり方と同じく親かシェルへ伝える
 // 実行中のプロセスが無いとき(シェルが組み込みコマンドを実行する間)に呼ぶ
 // process: 終わらせるプロセスのプロセステーブルでの位置
 void exec_kill(int process) {
@@ -577,11 +578,7 @@ void exec_continue_foreground(void) {
     // 一時停止中のフォアグラウンドのプロセスを，入力待ちへ移す
     // (一時停止中にしたときに1行の格納先を控えてあるため，状態を移すだけで受け取れる)
     for (int i = 0; i < PROCESS_MAX; i++) {
-        if (
-            // 一時停止中である
-            process_table[i].state == PROCESS_STOPPED
-            // かつ，フォアグラウンドのプロセスである
-            && exec_is_foreground(i)) {
+        if (process_table[i].state == PROCESS_STOPPED && exec_is_foreground(i)) {
             process_table[i].state = PROCESS_WAITING_INPUT;
         }
     }

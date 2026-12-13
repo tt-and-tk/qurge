@@ -32,8 +32,9 @@ const int SYS_UNLINK = 13;   // 呼んだプロセスのカレントディレク
 const int SYS_RENAME = 14;   // 呼んだプロセスのカレントディレクトリの直下にあるファイル・ディレクトリの名前を変更し，0を返す(a: 変更するファイル・ディレクトリの名前，b: 新しい名前)
 
 // 子の終わりを待つ機能(SYS_WAITPID)の引数に渡す値
-const int WAIT_ANY = -1;  // 待つ子のPIDの代わりに渡し，どれか1つの子を待つ
-const int WNOHANG = 1;    // 止まらずに調べる(終わった子が無ければ0を返す)．0を渡すと，子が終わるまで止まって待つ
+const int WAIT_ANY = -1;   // 待つ子のPIDの代わりに渡し，最初に終わった子を回収する
+const int WAIT_BLOCK = 0;  // 子が終わるまで止まって待つ
+const int WNOHANG = 1;     // 呼んだ時点で終わっている子だけを調べる(無ければ0を返す)
 
 // 機能が格納する値に要る格納先の大きさ
 const int PATH_SIZE = 256;        // 絶対パスの格納先に要るバイト数(格納する絶対パスの最大の255文字と，ヌル終端の分)
@@ -48,11 +49,10 @@ enum Termination {
 };
 
 // プロセスの終わり方(子の終わりを待つ機能が格納する値)
-// 終わり方の種類で意味を持たないメンバは，終了状態なら0，例外の原因の番号ならEXCEPTION_NONEにする
 struct WaitResult {
     enum Termination termination;  // 終わり方の種類
-    int exit_status;               // 終了のシステムコールで伝えた終了状態
-    int exception_cause;           // 終わらせた例外の原因の番号
+    int exit_status;               // 終了のシステムコールで伝えた終了状態(ほかの終わり方では0)
+    int exception_cause;           // 終わらせた例外の原因の番号(ほかの終わり方ではEXCEPTION_NONE)
 };
 
 // エラーを表す戻り値
