@@ -1600,11 +1600,11 @@ module cpu_tb;
         operand_case_t cases[$] = '{
             '{$sformatf("即値を使うMOVはrs1が読み込み不可でも停止しない"),       mov(4'hf, 6'h1b, 1, im(5)),                   1'b0},
             '{$sformatf("即値でシフト量を指定するとrs2が読み込み不可でも停止しない"), sll(1, 6'h1b, 3, im(1)),                  1'b0},
-            '{$sformatf("NOTはrs2が読み込み不可でも停止しない"),                   raw(P_TYPE, NOT, 1, 6'h1b, 3, NO_IMM),          1'b0},
+            '{$sformatf("NOTはrs2が読み込み不可でも停止しない"),                   raw(P_TYPE, NOT, 1, 6'h1b, 3, NO_IMM),        1'b0},
             '{$sformatf("imm未使用のDIVは余りの格納先が書き込み不可でも停止しない"), div(1, 2, 3, {1'b0, 26'h0, PC_ADDR}),       1'b0},
             '{$sformatf("即値の番地へのJMPはrs1が読み込み不可でも停止しない"),     jmp(6'h1b, im(2)),                            1'b0},
             '{$sformatf("即値の番地のRMはrs1が読み込み不可でも停止しない"),       rm(4'hf, 6'h1b, 3, im(32'h100)),              1'b0},
-            '{$sformatf("WMは使わないrdが書き込み不可でも停止しない"),             raw(M_TYPE, WM, 0, 2, PC_ADDR, im(32'h100)),    1'b0},
+            '{$sformatf("WMは使わないrdが書き込み不可でも停止しない"),             raw(M_TYPE, WM, 0, 2, PC_ADDR, im(32'h100)),  1'b0},
             '{$sformatf("rs2でシフト量を指定するとrs2が読み込み不可なら停止する"), sll(1, 6'h1b, 3, NO_IMM),                   1'b1},
             '{$sformatf("imm使用のDIVは余りの格納先が書き込み不可なら停止する"),   div(1, 2, 3, im(PC_ADDR)),                    1'b1},
             '{$sformatf("imm使用のDIVは余りの格納先が番地の上限を超えると停止する"), div(1, 2, 3, im(REGISTER_MAX_ADDR + 1)),       1'b1},

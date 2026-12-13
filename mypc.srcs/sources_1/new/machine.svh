@@ -27,7 +27,7 @@ package machine_p;
     localparam type_t J_TYPE = 3'h5;  // ジャンプ系
     localparam type_t M_TYPE = 3'h6;  // メモリ系
 
-    // 命令(func)．番号は命令タイプごとに割り当てる
+    // 命令タイプの中の命令の種類(func)．番号は命令タイプごとに割り当てる
 
     // 処理を実行しない(N系)
     localparam func_t NOP = 6'h00;
