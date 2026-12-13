@@ -13,8 +13,7 @@
 // FAT32の各関数が返した失敗を，プロセスへ返すエラーの値に変換して返す
 // status: FAT32の各関数が返した，FAT_OK以外の値
 static int syscall_fat_error(int status) {
-    // 失敗の理由ごとに対応する値を返す
-    // プロセスへはFAT32の内部の区別を見せず，プロセスが対処を変えうる種類だけに分けて返す
+    // 失敗の理由ごとに対応する値を返す(FAT32の内部の区別はプロセスへ見せず，プロセスが対処を変えうる種類だけに分ける)
     switch (status) {
         case FAT_ERR_TOO_LARGE:
             return SYSCALL_ERR_TOO_LARGE;

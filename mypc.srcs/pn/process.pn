@@ -69,7 +69,7 @@ static int process_next_pid = 1;
 // size: 候補の範囲のバイト数
 // 戻り値: 1(割り振れる) / 0(割り振れない)
 static int process_fits(unsigned int base, unsigned int size) {
-    // 候補の範囲が，プロセス用の範囲の末尾を超えれば収まらない(baseはプロセス用の範囲の中にあるため，残りの大きさと比べれば桁あふれしない)
+    // 候補の範囲が，プロセス用の範囲の末尾を超えれば収まらない(候補の範囲の先頭はプロセス用の範囲の中にあるため，残りの大きさと比べれば桁あふれしない)
     if (PROCESS_MEMORY_END - base < size) {
         return 0;
     }
@@ -127,7 +127,8 @@ static unsigned int process_find_free(unsigned int size) {
     return found;
 }
 
-// 実行ファイルのプロセスをプロセステーブルに加え，領域を割り振る(実行中のプロセスがあれば，そのプロセスを親とする)
+// 実行ファイルのプロセスをプロセステーブルに加え，領域を割り振る
+// 実行中のプロセスがあれば，そのプロセスを加えたプロセスの親とする
 // code_size・reserve_size・stack_size: 実行ファイルのヘッダに書かれた，命令列・命令列の直後に確保する範囲・スタックの量のバイト数(以下，3つの大きさ)
 // process: 加えたプロセスのプロセステーブルでの位置の書き込み先
 // 戻り値: PROCESS_CREATED / PROCESS_TABLE_FULL / PROCESS_NO_MEMORY(3つの大きさがプロセス用の範囲全体にも収まらない場合を含む)
@@ -228,7 +229,7 @@ int process_find_pid(int pid) {
 // process: 親のプロセステーブルでの位置
 // 戻り値: 子の位置 / どのプロセスも指さない位置(子が無い)
 int process_find_child(int process) {
-    // 使っている要素から，親がprocessのものを探す(外した要素にも親の位置が残るため，使っている要素に限る)
+    // 使っている要素から，親が指定したプロセスであるものを探す(外した要素にも親の位置が残るため，使っている要素に限る)
     for (int i = 0; i < PROCESS_MAX; i++) {
         if (process_table[i].state != PROCESS_UNUSED && process_table[i].parent == process) {
             return i;
