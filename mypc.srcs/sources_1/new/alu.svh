@@ -45,7 +45,7 @@ package alu_p;
     );
         // 番地が指すレジスタの種類ごとに，カーネルモードで読み込めるかを決める
         unique case (addr) inside
-            // CPU内のレジスタ
+            // 汎用レジスタ
             [6'h00:6'h0f]: is_readable = util_p::TRUE;
             // スタックポインタ
             6'h10:         is_readable = util_p::TRUE;
@@ -71,9 +71,9 @@ package alu_p;
             [6'h1a:6'h1b]: is_readable = util_p::FALSE;
             // フラグ
             6'h1c:         is_readable = util_p::TRUE;
-            // 引数が格納されているレジスタの一つ目の番地
+            // RSI
             6'h1d:         is_readable = util_p::TRUE;
-            // 演算結果
+            // RAX
             6'h1e:         is_readable = util_p::TRUE;
             // プログラムカウンタ
             6'h1f:         is_readable = util_p::TRUE;
@@ -91,7 +91,7 @@ package alu_p;
             6'h25:         is_readable = util_p::FALSE;
             // AR8〜AR13
             6'h26:         is_readable = util_p::TRUE;
-            // I2C
+            // A(AREF)・AR_SDA・AR_SCL
             6'h27:         is_readable = util_p::FALSE;
             // AR0〜AR7
             6'h28:         is_readable = util_p::FALSE;
@@ -99,10 +99,8 @@ package alu_p;
             6'h29:         is_readable = util_p::FALSE;
             // SPI
             6'h2a:         is_readable = util_p::TRUE;
-            // アナログピン
-            6'h2b:         is_readable = util_p::FALSE;    // オミット
-            // XADC
-            6'h2c:         is_readable = util_p::FALSE;    // オミット
+            // 空き
+            [6'h2b:6'h2c]: is_readable = util_p::FALSE;
             // GPIO
             [6'h2d:6'h30]: is_readable = util_p::FALSE;
             // UART
@@ -118,7 +116,7 @@ package alu_p;
     );
         // 番地が指すレジスタの種類ごとに，カーネルモードで書き込めるかを決める
         unique case (addr) inside
-            // CPU内のレジスタ
+            // 汎用レジスタ
             [6'h00:6'h0f]: is_writable = util_p::TRUE;
             // スタックポインタ
             6'h10:         is_writable = util_p::TRUE;
@@ -144,9 +142,9 @@ package alu_p;
             [6'h1a:6'h1b]: is_writable = util_p::FALSE;
             // フラグ
             6'h1c:         is_writable = util_p::FALSE;
-            // 引数が格納されているレジスタの一つ目の番地
+            // RSI
             6'h1d:         is_writable = util_p::TRUE;
-            // 演算結果
+            // RAX
             6'h1e:         is_writable = util_p::TRUE;
             // プログラムカウンタ
             6'h1f:         is_writable = util_p::FALSE;
@@ -164,7 +162,7 @@ package alu_p;
             6'h25:         is_writable = util_p::TRUE;
             // AR8〜AR13
             6'h26:         is_writable = util_p::TRUE;
-            // I2C
+            // A(AREF)・AR_SDA・AR_SCL
             6'h27:         is_writable = util_p::TRUE;
             // AR0〜AR7
             6'h28:         is_writable = util_p::TRUE;
@@ -172,10 +170,8 @@ package alu_p;
             6'h29:         is_writable = util_p::FALSE;
             // SPI
             6'h2a:         is_writable = util_p::TRUE;
-            // アナログピン
-            6'h2b:         is_writable = util_p::FALSE;    // オミット
-            // XADC
-            6'h2c:         is_writable = util_p::FALSE;    // オミット
+            // 空き
+            [6'h2b:6'h2c]: is_writable = util_p::FALSE;
             // GPIO
             [6'h2d:6'h30]: is_writable = util_p::TRUE;
             // UART
@@ -191,7 +187,7 @@ package alu_p;
     );
         // 番地が指すレジスタの種類ごとに，使うビットを決める
         unique case (addr) inside
-            // CPU内のレジスタ
+            // 汎用レジスタ
             [6'h00:6'h0f]: used_bits = '1;
             // スタックポインタ
             6'h10:         used_bits = '1;
@@ -219,9 +215,9 @@ package alu_p;
             [6'h1a:6'h1b]: used_bits = '0;
             // フラグ．値を格納する命令がない
             6'h1c:         used_bits = '0;
-            // 引数が格納されているレジスタの一つ目の番地
+            // RSI
             6'h1d:         used_bits = '1;
-            // 演算結果
+            // RAX
             6'h1e:         used_bits = '1;
             // プログラムカウンタ．値はレジスタ配列ではなく命令の番地として別に持つ
             6'h1f:         used_bits = '0;
@@ -239,7 +235,7 @@ package alu_p;
             6'h25:         used_bits = 32'hff;
             // AR8〜AR13
             6'h26:         used_bits = 32'h3f;
-            // I2C
+            // A(AREF)・AR_SDA・AR_SCL
             6'h27:         used_bits = 32'h7;
             // AR0〜AR7
             6'h28:         used_bits = 32'hff;
@@ -247,10 +243,8 @@ package alu_p;
             6'h29:         used_bits = '0;
             // SPI
             6'h2a:         used_bits = 32'hf;
-            // アナログピン
-            6'h2b:         used_bits = '0;    // オミット
-            // XADC
-            6'h2c:         used_bits = '0;    // オミット
+            // 空き
+            [6'h2b:6'h2c]: used_bits = '0;
             // GPIO0〜GPIO7．どのピンにも出力しない
             6'h2d:         used_bits = '0;
             // GPIO8〜GPIO15
