@@ -272,6 +272,7 @@ void process_destroy_all(void) {
 
 // 実行中のプロセスの領域の中の番地addrを，メモリの番地を指すポインタへ変換する．addrからsizeバイトの範囲が領域に収まらなければnullptrを返す
 // (プロセスから受け取った番地を，読み書きする前に確かめて変換するために使う．領域の外をカーネルモードで読み書きすると，Qosmosのデータを壊すか，CPUが停止するため)
+// size: 範囲のバイト数．負であればnullptrを返す
 char *process_buffer(unsigned int addr, int size) {
     // 範囲が領域に収まらなければ，nullptrを返す
     if (
