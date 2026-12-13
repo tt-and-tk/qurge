@@ -23,7 +23,7 @@ package alu_p;
         M_TYPE                 // メモリ系
     } type_enum;
 
-    typedef enum logic [2:0] {           // 例外の原因の番号．ユーザーモードで例外ハンドラへ飛ぶときに，例外の原因のレジスタへ書き込む
+    typedef enum logic [2:0] {     // 例外の原因の番号．ユーザーモードで例外ハンドラへ飛ぶときに，例外の原因のレジスタへ書き込む
         EXCEPTION_NONE        = 3'd0,  // 例外ではなく，リセット直後の初期値(ユーザーモードでまだ例外が起きていない状態)を表す
         EXCEPTION_FETCH       = 3'd1,  // 命令を取り出す番地が範囲外である
         EXCEPTION_ILLEGAL     = 3'd2,  // 不正な命令である
@@ -294,7 +294,7 @@ package alu_p;
             addr == 6'h11 || addr == 6'h12
             // または，ユーザーモードの領域の先頭の番地と大きさ(ユーザーモードのプログラムに，領域を変えさせない)
             || addr == 6'h13 || addr == 6'h14
-            // または，例外ハンドラの番地と例外の原因(例外はOSが扱うため，ユーザーモードのプログラムからは読み書きさせない)
+            // または，例外ハンドラの番地と例外の原因(ユーザーモードのプログラムに，OSが扱う例外の飛び先と原因を読み書きさせない)
             || addr == 6'h15 || addr == 6'h16
             // または，割り込みハンドラの番地(ユーザーモードのプログラムに，割り込みの飛び先を変えさせない)
             || addr == 6'h17
@@ -368,13 +368,13 @@ package alu_p;
                 end
                 P_TYPE: begin
                     unique case (func)
-                        // 単項演算: 読み出し元1つと書き込み先を読み書きできるか
+                        // 単項演算: 読み出し元1つを読み込め，書き込み先へ書き込めるか
                         NOT:
                             is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_writable_in_mode(kernel_mode, rd);
-                        // 二項演算: 読み出し元2つと書き込み先を読み書きできるか
+                        // 二項演算: 読み出し元2つを読み込め，書き込み先へ書き込めるか
                         AND, OR, XOR, NAND, ADD, SUB, MUL:
                             is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_readable_in_mode(kernel_mode, rs2) && is_writable_in_mode(kernel_mode, rd);
-                        // 割り算: 読み出し元2つと書き込み先(イミディエイトデータ使用時は余りの書き込み先も)を読み書きできるか
+                        // 割り算: 読み出し元2つを読み込め，書き込み先(イミディエイトデータ使用時は余りの書き込み先も)へ書き込めるか
                         DIV, DIVU:
                             is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_readable_in_mode(kernel_mode, rs2) && is_writable_in_mode(kernel_mode, rd)
                                 // イミディエイトデータを使わないなら，余りを書き込まないため判定しない
@@ -390,7 +390,7 @@ package alu_p;
                 end
                 S_TYPE: begin
                     unique case (func)
-                        // シフト系: イミディエイトデータ使用時は読み出し元1つ，未使用時は読み出し元2つと，書き込み先を読み書きできるか
+                        // シフト系: 読み出し元(イミディエイトデータ使用時は1つ，未使用時は2つ)を読み込め，書き込み先へ書き込めるか
                         SLL, SRL, SLA, SRA:
                             is_instruction_executable = imm[32]
                                 ? (is_readable_in_mode(kernel_mode, rs1) && is_writable_in_mode(kernel_mode, rd))
@@ -401,7 +401,7 @@ package alu_p;
                 end
                 A_TYPE: begin
                     unique case (func)
-                        // 代入系: イミディエイトデータ使用時は書き込み先のみ，未使用時は読み出し元と書き込み先を読み書きできるか
+                        // 代入系: 書き込み先へ書き込め，イミディエイトデータ未使用時は読み出し元も読み込めるか
                         MOV:
                             is_instruction_executable = imm[32]
                                 ? is_writable_in_mode(kernel_mode, rd)
