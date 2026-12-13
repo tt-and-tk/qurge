@@ -11,7 +11,6 @@
 #include "process.pn"
 
 static const unsigned int SYSCALL_NULLPTR = 0x80000000;  // プロセスがポインタの引数にnullptrを渡したときの値(nullptrをintへキャストした値)
-static const int SYSCALL_WAIT_RESULT_SIZE = 12;           // 構造体WaitResultのバイト数(4バイトのメンバ3つ．sizeofは構造体の型名に対応しないため，値で書く)
 
 // FAT32の各関数が返した失敗を，プロセスへ返すエラーの値に変換して返す
 // status: FAT32の各関数が返した，FAT_OK以外の値
@@ -241,7 +240,7 @@ static int syscall_waitpid(int a, int b, int c) {
 
     // 格納先を指定していれば(nullptrを渡していなければ)，メモリの番地へ変換する
     if ((unsigned int)b != SYSCALL_NULLPTR) {
-        result = (struct WaitResult *)process_buffer(b, SYSCALL_WAIT_RESULT_SIZE);
+        result = (struct WaitResult *)process_buffer(b, WAIT_RESULT_SIZE);
     }
 
     // 引数を受け取れなければ待たない
@@ -260,7 +259,7 @@ static int syscall_waitpid(int a, int b, int c) {
     // 実行中のプロセスの子から，待つ子として指定したものを探し，ゾンビがあれば回収する子とする
     for (int i = 0; i < PROCESS_MAX; i++) {
         if (
-            // 使っている要素である(外した要素にも親の位置が残るため)
+            // 使っている要素である
             process_table[i].state != PROCESS_UNUSED
             // かつ，実行中のプロセスの子である
             && process_table[i].parent == process_current

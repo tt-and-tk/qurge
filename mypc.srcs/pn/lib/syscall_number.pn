@@ -36,8 +36,24 @@ const int WAIT_ANY = -1;  // 待つ子のPIDの代わりに渡し，どれか1�
 const int WNOHANG = 1;    // 止まらずに調べる(終わった子が無ければ0を返す)．0を渡すと，子が終わるまで止まって待つ
 
 // 機能が格納する値に要る格納先の大きさ
-const int PATH_SIZE = 256;       // 絶対パスの格納先に要るバイト数(格納する絶対パスの最大の255文字と，ヌル終端の分)
-const int ENTRY_NAME_SIZE = 13;  // ファイル・ディレクトリの名前の格納先に要るバイト数(8.3形式の名前の最大の12文字と，ヌル終端の分)
+const int PATH_SIZE = 256;        // 絶対パスの格納先に要るバイト数(格納する絶対パスの最大の255文字と，ヌル終端の分)
+const int ENTRY_NAME_SIZE = 13;   // ファイル・ディレクトリの名前の格納先に要るバイト数(8.3形式の名前の最大の12文字と，ヌル終端の分)
+const int WAIT_RESULT_SIZE = 12;  // 子の終わり方の格納先(構造体WaitResult)に要るバイト数(4バイトのメンバ3つ．Pynesisのsizeofは構造体の型名に対応しないため，値で書く)
+
+// プロセスの終わり方の種類
+enum Termination {
+    TERMINATION_EXIT,       // 終了のシステムコールで終わった
+    TERMINATION_EXCEPTION,  // 例外で終わった
+    TERMINATION_KILL,       // シェルのkillコマンドで終わらせた
+};
+
+// プロセスの終わり方(子の終わりを待つ機能が格納する値)
+// 終わり方の種類で意味を持たないメンバは，終了状態なら0，例外の原因の番号ならEXCEPTION_NONEにする
+struct WaitResult {
+    enum Termination termination;  // 終わり方の種類
+    int exit_status;               // 終了のシステムコールで伝えた終了状態
+    int exception_cause;           // 終わらせた例外の原因の番号
+};
 
 // エラーを表す戻り値
 const int SYSCALL_ERR_UNKNOWN = -1;              // 未定義の番号を渡した
@@ -50,29 +66,14 @@ const int SYSCALL_ERR_FULL = -7;                 // SDカードに空きが無�
 const int SYSCALL_ERR_IO = -8;                   // SDカードを読み書きできないか，ファイルシステムの記録が壊れている
 const int SYSCALL_ERR_NOT_EXECUTABLE = -9;       // 起動を求めたファイルが，実行ファイルの形式の条件に合わない
 const int SYSCALL_ERR_NO_MEMORY = -10;           // 起動を求めた実行ファイルに必要な大きさの領域が，空きに収まらない
-const int SYSCALL_ERR_TOO_MANY_PROCESSES = -11;  // 同時にメモリに置けるプロセスの数が，上限に達している
+const int SYSCALL_ERR_TOO_MANY_PROCESSES = -11;  // 同時に存在できるプロセスの数(ゾンビを含む)が，上限に達している
 const int SYSCALL_ERR_BAD_COMMAND = -12;         // 起動を求める1行が63文字を超えるか，コマンド名を含まない
-const int SYSCALL_ERR_NOT_DIR = -13;             // 指定した名前がファイルを指す
-const int SYSCALL_ERR_PATH_TOO_LONG = -14;       // 絶対パスが255文字を超える(`..`のエントリが循環する壊れたカードでも起きる)
-const int SYSCALL_ERR_EXISTS = -15;              // 作成するディレクトリの名前か，変更後の名前を持つファイル・ディレクトリが既にある(名前を変更する機能では，変更するもの自身は含めない)
-const int SYSCALL_ERR_NOT_EMPTY = -16;           // 削除しようとしたディレクトリに，ファイル・ディレクトリが残っている
-const int SYSCALL_ERR_BUSY = -17;                // 削除しようとしたディレクトリが，シェルかいずれかのプロセスのカレントディレクトリである
-const int SYSCALL_ERR_NO_CHILD = -18;            // 終わりを待つ子として指定したPIDのプロセスが，呼んだプロセスの子でない(子が無い場合を含む)
-
-// プロセスの終わり方の種類
-enum Termination {
-    TERMINATION_EXIT,       // 終了のシステムコールで終わった
-    TERMINATION_EXCEPTION,  // 例外で終わった
-    TERMINATION_KILL,       // シェルのkillコマンドで終わらせた
-};
-
-// プロセスの終わり方．子の終わりを待つ機能が，回収した子の終わり方として格納先へ書き込む
-// 終わり方の種類で意味を持たないメンバは，終了状態なら0，例外の原因の番号ならEXCEPTION_NONEにする
-struct WaitResult {
-    enum Termination termination;  // 終わり方の種類
-    int exit_status;               // 終了のシステムコールで伝えた終了状態
-    int exception_cause;           // 終わらせた例外の原因の番号
-};
+const int SYSCALL_ERR_NO_CHILD = -13;            // 終わりを待つ子として指定したPIDのプロセスが，呼んだプロセスの子でない(子が無い場合を含む)
+const int SYSCALL_ERR_NOT_DIR = -14;             // 指定した名前がファイルを指す
+const int SYSCALL_ERR_PATH_TOO_LONG = -15;       // 絶対パスが255文字を超える(`..`のエントリが循環する壊れたカードでも起きる)
+const int SYSCALL_ERR_EXISTS = -16;              // 作成するディレクトリの名前か，変更後の名前を持つファイル・ディレクトリが既にある(名前を変更する機能では，変更するもの自身は含めない)
+const int SYSCALL_ERR_NOT_EMPTY = -17;           // 削除しようとしたディレクトリに，ファイル・ディレクトリが残っている
+const int SYSCALL_ERR_BUSY = -18;                // 削除しようとしたディレクトリが，シェルかいずれかのプロセスのカレントディレクトリである
 
 // ディレクトリの中身を読む機能が返す，読んだものの種類
 enum EntryType {

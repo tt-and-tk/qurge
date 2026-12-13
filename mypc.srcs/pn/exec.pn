@@ -343,7 +343,7 @@ static void exec_finish(int process, struct WaitResult *result, unsigned int exc
 
     // 終わったプロセスの子を，親が無くなったプロセスとして扱う
     for (int i = 0; i < PROCESS_MAX; i++) {
-        // 使っている要素のうち，終わったプロセスの子だけを扱う(外した要素にも親の位置が残るため，使っている要素に限る)
+        // 使っている要素のうち，終わったプロセスの子だけを扱う
         if (process_table[i].state == PROCESS_UNUSED || process_table[i].parent != process) {
             continue;
         }
@@ -443,7 +443,7 @@ void exec_schedule(void) {
         return;
     }
 
-    // 終わり方を，カーネルへ戻った理由から，終わり方の種類と，その種類で意味を持つ控えた値でまとめる(意味を持たない値には，0か例外で終わっていないことを表す番号を入れる)
+    // 終わり方を，カーネルへ戻った理由から，終わり方の種類と，その種類で意味を持つ控えた値でまとめる
     if (reason == EXEC_REASON_EXCEPTION) {
         result.termination = TERMINATION_EXCEPTION;
         result.exit_status = 0;
@@ -461,7 +461,7 @@ void exec_schedule(void) {
 // プロセスの子孫をすべて，終わり方を伝えずにプロセステーブルから外す(領域は空きに戻る)
 // process: 子孫を外すプロセスのプロセステーブルでの位置(このプロセス自体は外さない)
 static void exec_destroy_descendants(int process) {
-    // 子ごとに，その子孫を外してから子を外す(外した要素にも親の位置が残るため，使っている要素に限る)
+    // 子ごとに，その子孫を外してから子を外す
     for (int i = 0; i < PROCESS_MAX; i++) {
         if (process_table[i].state != PROCESS_UNUSED && process_table[i].parent == process) {
             exec_destroy_descendants(i);
@@ -487,7 +487,7 @@ void exec_kill(int process) {
     // 子孫の終わり方は伝えない(伝える先の親も終わらせるため)
     exec_destroy_descendants(process);
 
-    // 終わり方をまとめる(終わり方の種類で意味を持たない値には，0か例外で終わっていないことを表す番号を入れる)
+    // 終わり方をまとめる
     result.termination = TERMINATION_KILL;
     result.exit_status = 0;
     result.exception_cause = EXCEPTION_NONE;
