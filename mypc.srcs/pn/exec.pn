@@ -447,7 +447,7 @@ void exec_kill(int process) {
     result.exception_cause = EXCEPTION_NONE;
     result.exception_pc = 0;
 
-    // 起動した側へ伝えてプロセステーブルから外す
+    // 終わり方を伝えてプロセステーブルから外す
     exec_finish(process, &result);
 }
 
