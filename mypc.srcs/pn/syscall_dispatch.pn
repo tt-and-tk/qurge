@@ -223,7 +223,7 @@ static int syscall_spawn(int a) {
 }
 
 // 実行中のプロセスの子の終わりを待ち，回収した子のPIDを返す
-// 終わった子が無ければ，止まらずに調べる場合は0を返し，止まって待つ場合は実行中のプロセスを子の終了待ちにする
+// 終わっている子が無ければ，WNOHANGでは0を返し，WAIT_BLOCKでは実行中のプロセスを子の終了待ちにする
 //   子の終了待ちにした場合は，子が終わると，終わったプロセスの処理が終わり方と子のPIDを書き込む
 // a: 待つ子のPIDかWAIT_ANY
 // b: 子の終わり方の格納先の，領域の中の番地か，nullptrをintへキャストした値(書き込まない)
@@ -259,9 +259,9 @@ static int syscall_waitpid(int a, int b, int c) {
         if (
             // 実行中のプロセスの子である
             process_table[i].parent == process_current
-            // かつ，どれか1つの子を待つか，PIDが指定したものである
+            // かつ，どれか1つの子を待つか，PIDが指定に当たる
             && (a == WAIT_ANY || process_table[i].pid == a)) {
-            // 指定したものが子にあったことを控える
+            // 指定に当たる子があったことを控える
             found = 1;
 
             // ゾンビであれば，回収する子とする
@@ -291,7 +291,7 @@ static int syscall_waitpid(int a, int b, int c) {
         return pid;
     }
 
-    // 止まらずに調べる場合は，終わった子が無いことを返す
+    // WNOHANGでは，終わっている子が無いことを返す
     if (c == WNOHANG) {
         return 0;
     }
