@@ -5,9 +5,9 @@
 `ifndef ALU_SVH
 `define ALU_SVH
 
-`include "util.svh"
-`include "decoder.svh"
+`include "machine.svh"
 `include "ram.svh"
+`include "util.svh"
 
 package alu_p;
     import machine_p::*;
@@ -436,7 +436,5 @@ package alu_p;
         end
     endfunction
 endpackage
-
-// インターフェース定義
 
 `endif

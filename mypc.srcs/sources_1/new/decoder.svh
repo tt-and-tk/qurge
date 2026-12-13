@@ -2,15 +2,11 @@
  * 機械語から各フィールドの値を取得するためのインターフェース
  */
 
-`ifndef DECODER_SV
-`define DECODER_SV
+`ifndef DECODER_SVH
+`define DECODER_SVH
 
 `include "machine.svh"
 
-package decoder_p;
-endpackage
-
-// インターフェース定義
 interface command_if;  // 機械語から各値を取得してくるインターフェース
     machine_p::machine_t machine;
     machine_p::type_t    m_type;
