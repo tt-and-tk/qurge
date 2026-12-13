@@ -219,6 +219,10 @@ static int syscall_spawn(int a) {
         return syscall_fat_error(status);
     }
 
+    // タイマーを0から数え直し，親に割り込み周期1つ分の時間を与える
+    // (読み込みの間に割り込み周期に達したままだと，親が子を待つ前に子へ切り替わり，入力を求めた子が一時停止中になるため)
+    TCOUNT = 0;
+
     return process_table[process].pid;
 }
 
