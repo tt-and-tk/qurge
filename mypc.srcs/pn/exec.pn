@@ -145,7 +145,8 @@ static void exec_restore_context(int process) {
     }
 }
 
-// r0〜r15・RSI・RAXを退避用の変数へ書き込む(フレームの大きさは0)
+// r0〜r15・RSI・RAXを退避用の変数へ書き込む
+// フレームの大きさは0
 // SPがカーネルモードのスタックを指し，r0〜r15・RSI・RAXがハンドラへ飛んだ時点のままのときに，asm文のcallで呼ぶ
 static void exec_save_registers(void) {
     // 各レジスタを，並びの位置へ書き込む
@@ -174,7 +175,8 @@ static void exec_save_registers(void) {
             "i"(&exec_user_registers[PROCESS_REGISTER_RSI]), "i"(&exec_user_registers[PROCESS_REGISTER_RAX]));
 }
 
-// 退避用の変数からSPとr0〜r15・RSI・RAXを復元し，KRETの命令からユーザーモードで実行する(フレームの大きさは0．呼び出し元へは戻らない)
+// 退避用の変数からSPとr0〜r15・RSI・RAXを復元し，KRETの命令からユーザーモードで実行する
+// フレームの大きさは0で，呼び出し元へは戻らない
 // SPがカーネルモードのスタックを指すときに呼ぶ
 static void exec_resume(void) {
     // 各レジスタを並びの位置から読み込み，最後にSPを読み込んでユーザーモードへ移る(SPを読み込んだ後は，SPを使う命令を置かない)
@@ -205,7 +207,8 @@ static void exec_resume(void) {
             "i"(&exec_user_registers[PROCESS_REGISTER_RSI]), "i"(&exec_user_registers[PROCESS_REGISTER_RAX]), "i"(&exec_user_sp));
 }
 
-// プロセスへ入り，KRETの命令からユーザーモードで実行する(フレームの大きさは0)
+// プロセスへ入り，KRETの命令からユーザーモードで実行する
+// フレームの大きさは0
 // プロセスがカーネルへ戻ると，ハンドラがSPをカーネルモードのSPへ切り替えてから，カーネルへ戻った理由を返してこの関数の呼び出し元へ直接戻る．このため，この関数の末尾の命令は実行されない
 // 戻り値: カーネルへ戻った理由
 static enum ExecReason exec_enter(void) {
@@ -216,8 +219,10 @@ static enum ExecReason exec_enter(void) {
     exec_resume();
 }
 
-// プロセスが求めたシステムコールを実行し，カーネルへ戻った理由を，プロセスへ入る関数の呼び出し元へ返す(フレームの大きさは0)
-// システムコールハンドラとして，プロセスがシステムコールの命令を実行すると，CPUがカーネルモードへ移ってここへ飛ぶ
+// プロセスのレジスタを退避してシステムコールを実行し，カーネルへ戻った理由を，プロセスへ入る関数の呼び出し元へ返す
+// CPUは，プロセスがシステムコールの命令を実行すると，カーネルモードへ移ってこの関数へ飛ぶ(システムコールハンドラ)
+// フレームの大きさは0
+// 戻り値: システムコールの処理が返した，カーネルへ戻った理由
 static enum ExecReason exec_syscall_entry(void) {
     // SPを退避してカーネルモードのスタックへ切り替え，r0〜r15・RSI・RAXを退避する(コンパイラの命令がレジスタを書き換える前に行うため，本体の最初の文にする)
     asm("wm fh r0 r16 %0\n"  // SPを退避する
@@ -229,8 +234,9 @@ static enum ExecReason exec_syscall_entry(void) {
     return syscall_handle(exec_user_sp, &exec_exit_status);
 }
 
-// 割り込まれたプロセスのレジスタを退避し，割り込まれたことを，プロセスへ入る関数の呼び出し元へ返す(フレームの大きさは0)
-// 割り込みハンドラとして，プロセスがタイマー割り込みで止められると，CPUがカーネルモードへ移ってここへ飛ぶ
+// 割り込まれたプロセスのレジスタを退避し，割り込まれたことを，プロセスへ入る関数の呼び出し元へ返す
+// CPUは，プロセスをタイマー割り込みで止めると，カーネルモードへ移ってこの関数へ飛ぶ(割り込みハンドラ)
+// フレームの大きさは0
 static enum ExecReason exec_interrupt_entry(void) {
     // SPを退避してカーネルモードのスタックへ切り替え，r0〜r15・RSI・RAXを退避する(コンパイラの命令がレジスタを書き換える前に行うため，本体の最初の文にする)
     asm("wm fh r0 r16 %0\n"  // SPを退避する
@@ -242,8 +248,9 @@ static enum ExecReason exec_interrupt_entry(void) {
     return EXEC_REASON_INTERRUPT;
 }
 
-// 例外の原因と例外を起こした命令のPCを控え，例外を起こしたことを，プロセスへ入る関数の呼び出し元へ返す(フレームの大きさは0)
-// 例外ハンドラとして，プロセスが例外を起こすと，CPUがカーネルモードへ移ってここへ飛ぶ
+// 例外の原因と例外を起こした命令のPCを控え，例外を起こしたことを，プロセスへ入る関数の呼び出し元へ返す
+// CPUは，プロセスが例外を起こすと，カーネルモードへ移ってこの関数へ飛ぶ(例外ハンドラ)
+// フレームの大きさは0
 // 例外を起こした命令から先は実行しない
 static enum ExecReason exec_exception_entry(void) {
     // SPをカーネルモードのSPへ切り替える
