@@ -69,7 +69,7 @@ static int exec_load_file(struct FatEntry *entry, int *process) {
             return FAT_OK;
         }
 
-        // 読み込みに失敗すれば，プロセステーブルに加えた後のプロセスを外す(読み込んだ途中までの命令列は実行しない)
+        // 読み込みに失敗すれば，プロセステーブルに加えた後のプロセスを削除する(読み込んだ途中までの命令列は実行しない)
         if (status != FAT_OK) {
             if (!is_first) {
                 process_destroy(*process);

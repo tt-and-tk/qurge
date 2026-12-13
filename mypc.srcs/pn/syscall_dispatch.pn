@@ -276,7 +276,7 @@ static int syscall_waitpid(int a, int b, int c) {
         return SYSCALL_ERR_NO_CHILD;
     }
 
-    // ゾンビの子があれば，終わり方を格納先へ書き込んで外し，そのPIDを返す
+    // ゾンビの子があれば，終わり方を格納先へ書き込んで削除し，そのPIDを返す
     if (zombie != PROCESS_NONE) {
         // 格納先を指定していれば，終わり方を書き込む
         if (result != nullptr) {
@@ -285,7 +285,7 @@ static int syscall_waitpid(int a, int b, int c) {
             result->exception_cause = process_table[zombie].zombie_exception_cause;
         }
 
-        // 外す前にPIDを控えて，外す
+        // 削除する前にPIDを控えて，削除する
         pid = process_table[zombie].pid;
         process_destroy(zombie);
         return pid;

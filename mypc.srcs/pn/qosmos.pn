@@ -782,7 +782,7 @@ static int wait_foreground(int process) {
     // プロセスが終わるまで，届いた文字を入力待ちのプロセスへ渡しながら，動かせるプロセスを動かす
     exec_wait(process, &result);
 
-    // 例外で終わっていれば，statusコマンドで確かめられるよう例外の原因の番号を残し，失敗とする(終了状態は不定のため使わない．例外を伝える行は，終わったプロセスを外す処理が出力済み)
+    // 例外で終わっていれば，statusコマンドで確かめられるよう例外の原因の番号を残し，失敗とする(終了状態は不定のため使わない．例外を伝える行は，終わったプロセスを処理する関数が出力済み)
     // 待つ間はシェルがコマンドを受け付けないため，killで終わることは無い
     if (result.termination == TERMINATION_EXCEPTION) {
         exit_exception_cause = result.exception_cause;

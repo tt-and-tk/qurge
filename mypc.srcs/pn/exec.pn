@@ -269,7 +269,7 @@ void exec_init(void) {
     // 割り込み周期を書き込み，タイマー割り込みを有効にする(この後は止めない)
     TINTERVAL = EXEC_INTERRUPT_PERIOD;
 
-    // すべてのプロセスをプロセステーブルから外し，シェルが終わりを待つプロセスも，最後に選んだプロセスも無い状態にする
+    // すべてのプロセスをプロセステーブルから削除し，シェルが終わりを待つプロセスも，最後に選んだプロセスも無い状態にする
     // (rebootのときは，それまで動いていたプロセスと，それを指す値が残っているため)
     process_destroy_all();
     exec_awaited = PROCESS_NONE;
@@ -334,8 +334,8 @@ static void exec_print_exception(int cause, unsigned int pc) {
 
 // 終わったプロセスの終わり方を，親かシェルへ伝える
 // 終わったプロセスは，親を持ち親が待っていなければ，親が回収するまでゾンビとして残す
-//   それ以外の場合は，プロセステーブルから外す．どちらの場合も領域は空きに戻る
-// 終わったプロセスの子は，ゾンビであれば外し，終わっていなければ親を持たないプロセスにする
+//   それ以外の場合は，プロセステーブルから削除する．どちらの場合も領域は空きに戻る
+// 終わったプロセスの子は，ゾンビであれば削除し，終わっていなければ親を持たないプロセスにする
 // process: 終わったプロセスのプロセステーブルでの位置
 // result: 終わり方
 // exception_pc: 例外を起こした命令のPC(例外で終わった場合だけ意味を持つ)
@@ -349,8 +349,8 @@ static void exec_finish(int process, struct WaitResult *result, unsigned int exc
             continue;
         }
 
-        // ゾンビの子は外し，終わっていない子は親を持たないプロセスにする
-        // (ゾンビは，終わり方を回収する親が無くなるため外す)
+        // ゾンビの子は削除し，終わっていない子は親を持たないプロセスにする
+        // (ゾンビは，終わり方を回収する親が無くなるため削除する)
         if (process_table[i].state == PROCESS_ZOMBIE) {
             process_destroy(i);
         } else {
@@ -358,7 +358,7 @@ static void exec_finish(int process, struct WaitResult *result, unsigned int exc
         }
     }
 
-    // 親を持たなければ，シェルへ伝えてプロセステーブルから外す
+    // 親を持たなければ，シェルへ伝えてプロセステーブルから削除する
     if (parent == PROCESS_NONE) {
         // 例外で終わっていれば，"<コマンド名>: <原因のメッセージ> (pc 0x????????)"の1行を出力する(killで終わった場合は何も出力しない)
         if (result->termination == TERMINATION_EXCEPTION) {
@@ -378,7 +378,7 @@ static void exec_finish(int process, struct WaitResult *result, unsigned int exc
         return;
     }
 
-    // 親がこのプロセスの終わりを止まって待っていれば，終わり方を親へ渡してプロセステーブルから外す
+    // 親がこのプロセスの終わりを止まって待っていれば，終わり方を親へ渡してプロセステーブルから削除する
     if (
         // 親が子の終了待ちである
         process_table[parent].state == PROCESS_WAITING_CHILD
@@ -460,20 +460,20 @@ void exec_schedule(void) {
     exec_finish(process, &result, exec_exception_pc);
 }
 
-// プロセスの子孫をすべて，終わり方を伝えずにプロセステーブルから外す(領域は空きに戻る)
-// process: 子孫を外すプロセスのプロセステーブルでの位置(このプロセス自体は外さない)
+// プロセスの子孫をすべて，終わり方を伝えずにプロセステーブルから削除する(領域は空きに戻る)
+// process: 子孫を削除するプロセスのプロセステーブルでの位置(このプロセス自体は削除しない)
 static void exec_destroy_descendants(int process) {
-    // 子ごとに，その子孫を外してから子を外す
+    // 子ごとに，その子孫を削除してから子を削除する
     for (int i = 0; i < PROCESS_MAX; i++) {
         // このプロセスの子だけを扱う
         if (process_table[i].parent != process) {
             continue;
         }
 
-        // 子の子孫を外す
+        // 子の子孫を削除する
         exec_destroy_descendants(i);
 
-        // 子を外す
+        // 子を削除する
         process_destroy(i);
     }
 }
@@ -491,7 +491,7 @@ void exec_kill(int process) {
         return;
     }
 
-    // 子孫をすべて外す
+    // 子孫をすべて削除する
     // 子孫の終わり方は伝えない(伝える先の親も終わらせるため)
     exec_destroy_descendants(process);
 
@@ -536,7 +536,7 @@ int exec_spawn(char *line, unsigned int cwd_cluster, int *process) {
     // コマンド名と引数を領域の末尾に置き，プロセスへ入るときのSPを決める
     process_table[*process].sp = exec_place_args(*process, line);
 
-    // 読み込みに成功したプロセスへPIDを割り当てる(読み込みに失敗して外したプロセスにはPIDを使わず，PIDが飛ばないようにするため)
+    // 読み込みに成功したプロセスへPIDを割り当てる(読み込みに失敗して削除したプロセスにはPIDを使わず，PIDが飛ばないようにするため)
     process_assign_pid(*process);
 
     return FAT_OK;
@@ -634,13 +634,13 @@ void exec_wait(int process, struct WaitResult *result) {
     exec_continue_foreground();
 
     // 届いた文字を入力待ちのプロセスへ渡す処理と，動かせるプロセスを1つ選んで動かす処理を交互に行う
-    // 終わったプロセスを外す処理が，シェルが終わりを待つプロセスが無い状態に戻したら終える
-    // プロセステーブルの要素の状態では判定しないのは，外した要素を，ほかのプロセスが起動した子が使いうるため
+    // 終わったプロセスを処理する関数が，シェルが終わりを待つプロセスが無い状態に戻したら終える
+    // プロセステーブルの要素の状態では判定しないのは，削除した要素を，後で起動したプロセスが使いうるため
     while (exec_awaited != PROCESS_NONE) {
         exec_deliver_input();
         exec_schedule();
     }
 
-    // 終わったプロセスを外す処理が置いた終わり方を受け取る
+    // 終わったプロセスを処理する関数が置いた終わり方を受け取る
     *result = exec_awaited_result;
 }
