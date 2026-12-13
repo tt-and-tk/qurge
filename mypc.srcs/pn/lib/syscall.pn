@@ -135,3 +135,14 @@ int rename(char *old_name, char *new_name) {
     // 番号SYS_RENAMEのシステムコールを呼び出す
     return syscall(SYS_RENAME, (int)old_name, (int)new_name, 0, 0);
 }
+
+// 実行ファイルを子として起動し，終わりを待たずに子のPIDを返す
+// 子は，呼んだプロセスが終わりを待たない子としてバックグラウンドで動き，1行を求めると一時停止中になる
+// 子の終わり方は，呼んだプロセスへ伝わらない
+// 呼んだプロセスが子より先に終わっても，子は動き続ける
+// line: 関数spawnのlineと同じ形の1行
+// 戻り値: 子のPID(1以上) / エラー(関数spawnで子を起動できなかった場合と同じ値．Qosmosはエラーメッセージを出力しない)
+int spawn_nowait(char *line) {
+    // 番号SYS_SPAWN_NOWAITのシステムコールを呼び出す
+    return syscall(SYS_SPAWN_NOWAIT, (int)line, 0, 0, 0);
+}

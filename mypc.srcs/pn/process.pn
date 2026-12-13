@@ -37,7 +37,8 @@ const int PROCESS_NO_MEMORY = 2;   // 必要な大きさの領域が空きに収
 struct Process {
     enum ProcessState state;                         // 状態
     int pid;                                         // PID(プロセスを指す番号．読み込みに成功したプロセスに1から順に割り当て，使い回さない)
-    int parent;                                      // 親(このプロセスを起動し，終了を待つプロセス)のプロセステーブルでの位置．シェルが起動したプロセスは，どのプロセスも指さない位置
+    int parent;                                      // 親(このプロセスを起動したプロセス)のプロセステーブルでの位置．シェルが起動したプロセスと，親が先に終わったプロセスは，どのプロセスも指さない位置
+    int waited_by_parent;                            // 親が終わりを待つ子か(1: spawnで起動され，親が子の終了待ちである子 / 0: それ以外．親を持たないプロセスも0)
     unsigned int base;                               // 領域の先頭のメモリの番地
     unsigned int size;                               // 領域の大きさ(8の倍数)
     char name[PROCESS_NAME_SIZE];                    // コマンド名(起動を求める1行の先頭．psコマンドの表示と，例外で終わったこと・一時停止中になったことを伝える行に使う)
@@ -170,8 +171,10 @@ int process_create(unsigned int code_size, unsigned int reserve_size, unsigned i
     }
 
     // 空いている要素に，実行中のプロセスを親とする動かせるプロセスとして，領域を記録する
+    // 親が終わりを待つ子かは，子の終了待ちにするシステムコールの処理が決めるため，ここでは待たない子とする
     process_table[index].state = PROCESS_READY;
     process_table[index].parent = process_current;
+    process_table[index].waited_by_parent = 0;
     process_table[index].base = base;
     process_table[index].size = size;
 
@@ -216,12 +219,19 @@ int process_find_pid(int pid) {
     return PROCESS_NONE;
 }
 
-// プロセステーブルでの位置processのプロセスの子の位置を返す．子が無ければ，どのプロセスも指さない位置を返す
-// (親は子が終わるまで子の終了待ちのため，子は同時に1つまで)
-int process_find_child(int process) {
-    // 使っている要素から，親がprocessのものを探す(外した要素にも親の位置が残るため，使っている要素に限る)
+// プロセステーブルでの位置processのプロセスが終わりを待つ子の，プロセステーブルでの位置を返す
+// 終わりを待つ子は同時に1つまでである(親は，その子が終わるまで子の終了待ちのため)
+// 戻り値: 終わりを待つ子が無ければ，どのプロセスも指さない位置
+int process_find_waited_child(int process) {
+    // 使っている要素から，親がprocessで，親が終わりを待つ子であるものを探す(外した要素にも親の位置が残るため，使っている要素に限る)
     for (int i = 0; i < PROCESS_MAX; i++) {
-        if (process_table[i].state != PROCESS_UNUSED && process_table[i].parent == process) {
+        if (
+            // 要素を使っている
+            process_table[i].state != PROCESS_UNUSED
+            // かつ，親がprocessである
+            && process_table[i].parent == process
+            // かつ，親が終わりを待つ子である
+            && process_table[i].waited_by_parent) {
             return i;
         }
     }
@@ -250,9 +260,19 @@ int process_dir_in_use(unsigned int cluster) {
 }
 
 // プロセステーブルでの位置processのプロセスを，プロセステーブルから外す
+// 外したプロセスの子は，親を持たないプロセスになって動き続ける
 void process_destroy(int process) {
     // 要素を空ける(領域はどの要素からも指されなくなるため，空きに戻る)
     process_table[process].state = PROCESS_UNUSED;
+
+    // 外したプロセスを親とするプロセスを，親を持たないプロセスにする
+    // (外した要素はほかのプロセスが使いうるため，位置を残すと，そのプロセスを親と取り違える)
+    for (int i = 0; i < PROCESS_MAX; i++) {
+        if (process_table[i].state != PROCESS_UNUSED && process_table[i].parent == process) {
+            process_table[i].parent = PROCESS_NONE;
+            process_table[i].waited_by_parent = 0;
+        }
+    }
 }
 
 // すべてのプロセスをプロセステーブルから外し，実行中のプロセスが無い状態(シェルが動く状態)にして，PIDを1から割り当て直す

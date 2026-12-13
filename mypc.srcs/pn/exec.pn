@@ -326,14 +326,15 @@ static void exec_print_exception(struct ExecResult *result) {
     console_print(")\n");
 }
 
-// 終わったプロセスの終わり方を，起動した側へ伝え，プロセスをプロセステーブルから外す(領域は空きに戻る)
+// 終わったプロセスの終わり方を伝え，プロセスをプロセステーブルから外す(領域は空きに戻る)
+// 伝える先は，親が終わりを待つ子であれば親，それ以外であればシェルとする
 // process: 終わったプロセスのプロセステーブルでの位置
 // result: 終わり方
 static void exec_finish(int process, struct ExecResult *result) {
-    int parent = process_table[process].parent;  // 親のプロセステーブルでの位置(シェルが起動したプロセスは，どのプロセスも指さない位置)
+    int parent = process_table[process].parent;  // 親のプロセステーブルでの位置(親が終わりを待つ子の場合だけ使う)
 
-    // 終わり方を，親があれば親へ，親が無ければシェルへ伝える
-    if (parent != PROCESS_NONE) {
+    // 終わり方を，親が終わりを待つ子であれば親へ，それ以外であればシェルへ伝える
+    if (process_table[process].waited_by_parent) {
         // 終わり方の種類に応じて，親の領域の格納先へ書き込む(killで終わった場合は何も書き込まない)
         if (result->termination == TERMINATION_EXIT) {
             // 子の終了状態を書き込む
@@ -423,18 +424,19 @@ void exec_schedule(void) {
     exec_finish(process, &result);
 }
 
-// プロセステーブルでの位置processのプロセスと，その子孫をすべて終わらせ，プロセステーブルから外す(領域は空きに戻る)
-// processに親があれば，親のspawnへkillで終わったことを返し，親を動かせる状態に戻す
+// プロセステーブルでの位置processのプロセスと，そこから親が終わりを待つ子を順にたどった子孫を終わらせ，プロセステーブルから外す(領域は空きに戻る)
+// 終わらせたプロセスの，親が終わりを待たない子は終わらせず，親を持たないプロセスになって動き続ける
+// processが，親が終わりを待つ子であれば，親のspawnへkillで終わったことを返し，親を動かせる状態に戻す
 // 実行中のプロセスが無いとき(シェルが組み込みコマンドを実行する間)に呼ぶ
 void exec_kill(int process) {
-    int descendant = process_find_child(process);  // 外す子孫のプロセステーブルでの位置
-    int next;                                      // 次に外す子孫のプロセステーブルでの位置
-    struct ExecResult result;                      // processの終わり方
+    int descendant = process_find_waited_child(process);  // 外す子孫のプロセステーブルでの位置
+    int next;                                             // 次に外す子孫のプロセステーブルでの位置
+    struct ExecResult result;                             // processの終わり方
 
-    // 子から末端まで，子孫を順に外す
+    // 終わりを待つ子から末端まで，子孫を順に外す
     // 子孫の終わり方は伝えない(伝える先の親も終わらせるため)
     while (descendant != PROCESS_NONE) {
-        next = process_find_child(descendant);
+        next = process_find_waited_child(descendant);
         process_destroy(descendant);
         descendant = next;
     }
@@ -486,14 +488,20 @@ int exec_spawn(char *line, unsigned int cwd_cluster, int *process) {
     return FAT_OK;
 }
 
-// プロセステーブルでの位置processのプロセスが，フォアグラウンドのプロセス(シェルが終わりを待つプロセスか，その子孫)かを返す
+// プロセステーブルでの位置processのプロセスが，フォアグラウンドのプロセス(シェルが終わりを待つプロセスか，そこから親が終わりを待つ子を順にたどった子孫)かを返す
 // 戻り値: 1(フォアグラウンドのプロセス) / 0(バックグラウンドのプロセス)
 int exec_is_foreground(int process) {
-    // 親を順にたどり，シェルが終わりを待つプロセスに行き着けばフォアグラウンドのプロセスとする
-    // (親は子が終わるまで子の終了待ちのまま要素に残るため，たどる途中の要素は外れていない)
+    // 親が終わりを待つ子である間だけ親をたどり，シェルが終わりを待つプロセスに行き着けばフォアグラウンドのプロセスとする
+    // (親は終わりを待つ子が終わるまで子の終了待ちのまま要素に残るため，たどる途中の要素は外れていない)
     while (process != PROCESS_NONE) {
+        // シェルが終わりを待つプロセスに行き着いた
         if (process == exec_awaited) {
             return 1;
+        }
+
+        // 親が終わりを待たない子であれば，親がフォアグラウンドのプロセスでもバックグラウンドのプロセスとする
+        if (process_table[process].waited_by_parent == 0) {
+            return 0;
         }
         process = process_table[process].parent;
     }
@@ -539,8 +547,9 @@ static void exec_deliver_input(void) {
     process_wake(process, length);
 }
 
-// シェルが起動したプロセスの終わりを待ち，終わり方をresultへ書き込む．待つ間は，そのプロセスと子孫がフォアグラウンドのプロセスになり，そのうち一時停止中のプロセスは再開する
-// process: 待つプロセスのプロセステーブルでの位置(シェルが起動し，まだ終わっていないこと)
+// プロセスの終わりをシェルが待ち，終わり方をresultへ書き込む
+// 待つ間は，そのプロセスと，そこから親が終わりを待つ子を順にたどった子孫がフォアグラウンドのプロセスになり，そのうち一時停止中のプロセスは再開する
+// process: 待つプロセスのプロセステーブルでの位置(親が終わりを待つ子でなく，まだ終わっていないこと)
 void exec_wait(int process, struct ExecResult *result) {
     // 引数で受け取ったプロセスを，シェルが終わりを待つプロセスとして記録する
     exec_awaited = process;
