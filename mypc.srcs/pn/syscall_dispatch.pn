@@ -135,8 +135,8 @@ static int syscall_read(int a, int b) {
 static int syscall_write(int a, int b) {
     char *data = process_buffer(a, b);  // 出力するバイト列
 
-    // バイト列のポインタが無効であるか，出力するバイトが1つも無ければ出力できない
-    if (data == nullptr || b < 1) {
+    // バイト列のポインタが無効であれば出力できない
+    if (data == nullptr) {
         return SYSCALL_ERR_INVALID;
     }
 
