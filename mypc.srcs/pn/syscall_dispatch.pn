@@ -258,6 +258,7 @@ static int syscall_waitpid(int a, int b, int c) {
 
     // 実行中のプロセスの子から，待つ子として指定したものを探し，ゾンビがあれば回収する子とする
     for (int i = 0; i < PROCESS_MAX; i++) {
+        // 待つ子として指定したものに当たる子だけを扱う
         if (
             // 使っている要素である
             process_table[i].state != PROCESS_UNUSED
@@ -265,6 +266,7 @@ static int syscall_waitpid(int a, int b, int c) {
             && process_table[i].parent == process_current
             // かつ，どれか1つの子を待つか，PIDが指定したものである
             && (a == WAIT_ANY || process_table[i].pid == a)) {
+            // 指定したものが子にあったことを控える
             found = 1;
 
             // ゾンビであれば，回収する子とする
@@ -304,7 +306,8 @@ static int syscall_waitpid(int a, int b, int c) {
     process_table[process_current].waitpid_result = result;
     process_table[process_current].state = PROCESS_WAITING_CHILD;
 
-    // PIDを指定して待つと，子がフォアグラウンドのプロセスになりうるため，一時停止中であれば再開する
+    // フォアグラウンドのプロセスのうち一時停止中のものを再開する
+    // (PIDを指定して待つと，子がフォアグラウンドのプロセスになりうるため)
     exec_continue_foreground();
     return 0;
 }

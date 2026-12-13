@@ -86,11 +86,11 @@ int spawn(char *line) {
 // 呼んだプロセスの子の終わりを待ち，回収した子のPIDを返す
 // 呼んだプロセスがフォアグラウンドのプロセスでも，子がフォアグラウンドのプロセスになるのは，PIDを指定して止まって待つ間だけである
 //   それ以外の間に子が1行を受け取る関数readを呼ぶと，子は一時停止中になる
-//   一時停止中の子があるまま呼んだプロセスがWAIT_ANYで止まって待つと，どちらも動かず，シェルがコマンドを受け付けなくなる
+//   子が一時停止中の間に，呼んだプロセスがWAIT_ANYで止まって待つと，どちらも止まったままになり，シェルもコマンドを受け付けなくなる
 // pid: 待つ子のPID．WAIT_ANYならどれか1つの子を待つ(終わった子が複数あれば，どれを回収するかは決まっていない)
 // result: 回収した子の終わり方の格納先．nullptrなら書き込まない
 // options: 0なら子が終わるまで止まって待つ．WNOHANGなら止まらずに調べる
-// 戻り値: 回収した子のPID / 0(WNOHANGで，終わった子が無い) / エラー(指定したPIDが子でないか，子が無ければSYSCALL_ERR_NO_CHILD．引数の値が不正ならSYSCALL_ERR_INVALID)
+// 戻り値: 回収した子のPID / 0(WNOHANGで，終わった子が無い) / エラー(指定したものが子に見つからなければSYSCALL_ERR_NO_CHILD．引数の値が不正ならSYSCALL_ERR_INVALID)
 int waitpid(int pid, struct WaitResult *result, int options) {
     // 番号SYS_WAITPIDのシステムコールを呼び出す
     return syscall(SYS_WAITPID, pid, (int)result, options, 0);

@@ -348,7 +348,8 @@ static void exec_finish(int process, struct WaitResult *result, unsigned int exc
             continue;
         }
 
-        // ゾンビの子は，終わり方を回収する親が無くなるため外し，終わっていない子は親を持たないプロセスにする
+        // ゾンビの子は外し，終わっていない子は親を持たないプロセスにする
+        // (ゾンビは，終わり方を回収する親が無くなるため外す)
         if (process_table[i].state == PROCESS_ZOMBIE) {
             process_destroy(i);
         } else {
@@ -387,13 +388,13 @@ static void exec_finish(int process, struct WaitResult *result, unsigned int exc
             *process_table[parent].waitpid_result = *result;
         }
 
-        // 親のwaitpidの戻り値としてこのプロセスのPIDを書き込み，親を動かせる状態に戻す
+        // 親が呼んだ子の終わりを待つ機能の戻り値としてこのプロセスのPIDを書き込み，親を動かせる状態に戻す
         process_wake(parent, process_table[process].pid);
         process_destroy(process);
         return;
     }
 
-    // 親が待っていなければ，親がwaitpidで回収するまで，終わり方を持つゾンビとして残す(領域は空きに戻る)
+    // 親が待っていなければ，親が子の終わりを待つ機能で回収するまで，終わり方を持つゾンビとして残す(領域は空きに戻る)
     process_table[process].zombie_termination = result->termination;
     process_table[process].zombie_exit_status = result->exit_status;
     process_table[process].zombie_exception_cause = result->exception_cause;
@@ -443,7 +444,7 @@ void exec_schedule(void) {
         return;
     }
 
-    // 終わり方を，カーネルへ戻った理由から，終わり方の種類と，その種類で意味を持つ控えた値でまとめる
+    // カーネルへ戻った理由に応じて，終わり方の種類と控えた値を終わり方にまとめる
     if (reason == EXEC_REASON_EXCEPTION) {
         result.termination = TERMINATION_EXCEPTION;
         result.exit_status = 0;
@@ -463,16 +464,22 @@ void exec_schedule(void) {
 static void exec_destroy_descendants(int process) {
     // 子ごとに，その子孫を外してから子を外す
     for (int i = 0; i < PROCESS_MAX; i++) {
-        if (process_table[i].state != PROCESS_UNUSED && process_table[i].parent == process) {
-            exec_destroy_descendants(i);
-            process_destroy(i);
+        // 使っている要素のうち，このプロセスの子だけを扱う
+        if (process_table[i].state == PROCESS_UNUSED || process_table[i].parent != process) {
+            continue;
         }
+
+        // 子の子孫を外す
+        exec_destroy_descendants(i);
+
+        // 子を外す
+        process_destroy(i);
     }
 }
 
 // プロセスと，その子孫をすべて終わらせる(領域は空きに戻る)
-// 終わらせるプロセスの終わり方は，終わったプロセスと同じく，親かシェルへ伝える
 // ゾンビを指定すると，既に終わっているため何もしない
+// 終わらせるプロセスの終わり方は，終わったプロセスと同じく，親かシェルへ伝える
 // 実行中のプロセスが無いとき(シェルが組み込みコマンドを実行する間)に呼ぶ
 // process: 終わらせるプロセスのプロセステーブルでの位置
 void exec_kill(int process) {
@@ -543,6 +550,7 @@ int exec_is_foreground(int process) {
 
     // 子から親へたどり，シェルが終わりを待つプロセスに行き着けばフォアグラウンドのプロセスとする
     while (process != exec_awaited) {
+        // 調べているプロセスの親を求める
         parent = process_table[process].parent;
 
         // 親が，調べているプロセスをPIDで指定して止まって待っていなければ，バックグラウンドのプロセスとする
@@ -556,6 +564,7 @@ int exec_is_foreground(int process) {
             return 0;
         }
 
+        // 親へ移って調べ続ける
         process = parent;
     }
 
@@ -565,7 +574,8 @@ int exec_is_foreground(int process) {
 // フォアグラウンドのプロセスのうち一時停止中のものを，入力待ちへ移して1行を受け取らせる
 // フォアグラウンドのプロセスが変わったときに呼ぶ
 void exec_continue_foreground(void) {
-    // 一時停止中のときに格納先を控えてあるため，状態を移すだけで受け取れる
+    // 一時停止中のフォアグラウンドのプロセスを，入力待ちへ移す
+    // (一時停止中にしたときに1行の格納先を控えてあるため，状態を移すだけで受け取れる)
     for (int i = 0; i < PROCESS_MAX; i++) {
         if (
             // 一時停止中である
@@ -584,9 +594,8 @@ static void exec_deliver_input(void) {
     char *buf;                   // 1行の格納先
     int length = 0;              // 格納した文字数
 
-    // 入力待ちのプロセスを探す
-    // 最初に見つかった1つで探すのをやめる
-    // 入力待ちのプロセスは同時に1つまでのため(入力待ちになるのはフォアグラウンドのプロセスだけで，フォアグラウンドのプロセスは，親が止まって待つ子をたどる1本の列を成し，末端以外は子の終了待ちのため)
+    // 入力待ちのプロセスを探し，最初に見つかった1つで探すのをやめる
+    // (入力待ちになるのはフォアグラウンドのプロセスだけで，そのうち末端の1つを除くすべてが子の終了待ちのため，入力待ちのプロセスは同時に1つまでである)
     for (int i = 0; i < PROCESS_MAX; i++) {
         if (process_table[i].state == PROCESS_WAITING_INPUT) {
             process = i;

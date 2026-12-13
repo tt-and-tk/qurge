@@ -21,15 +21,14 @@ const int PROCESS_REGISTER_RSI = 16;    // RSIの位置
 const int PROCESS_REGISTER_RAX = 17;    // RAXの位置
 
 // プロセスの状態
-// 子の終了待ち・入力待ち・一時停止中を，システムコールの完了を待つ動かせない状態と呼ぶ
-// ゾンビは終わったプロセスで，システムコールの完了を待たないため，動かせない状態に含めない
+// 子の終了待ち・入力待ち・一時停止中を，システムコールの完了を待つ動かせない状態と呼ぶ(終わったプロセスであるゾンビは除く)
 enum ProcessState {
     PROCESS_UNUSED,         // 要素を使っていない(どのプロセスも表さない)
     PROCESS_READY,          // 動かせる
-    PROCESS_WAITING_CHILD,  // 子の終了待ち(waitpidで止まって，子が終わるのを待つ)
+    PROCESS_WAITING_CHILD,  // 子の終了待ち(子の終わりを待つ機能で止まって，子が終わるのを待つ)
     PROCESS_WAITING_INPUT,  // 入力待ち(フォアグラウンドのプロセスが求めた1行がそろうのを待つ)
     PROCESS_STOPPED,        // 一時停止中(バックグラウンドのプロセスが1行を求めて止まり，フォアグラウンドのプロセスになるのを待つ)
-    PROCESS_ZOMBIE,         // ゾンビ(終わったが，親がwaitpidで終わり方を回収していない．領域は空きに戻してある)
+    PROCESS_ZOMBIE,         // ゾンビ(終わった後，親が子の終わりを待つ機能で終わり方を回収するのを待つ．領域は空きに戻してある)
 };
 
 // プロセスを加える関数の結果
@@ -56,7 +55,7 @@ struct Process {
     struct WaitResult *waitpid_result;               // 子の終わり方の書き込み先．nullptrなら書き込まない(子の終了待ちの間だけ使う)
     char *read_buffer;                               // 1行の格納先(入力待ち・一時停止中の間だけ使う)
     int read_size;                                   // 1行の格納先の要素数(入力待ち・一時停止中の間だけ使う)
-    // ゾンビの終わり方(ゾンビの間だけ使い，親がwaitpidで回収するまで置く．構造体のメンバに構造体を置けないため，メンバごとに持つ)
+    // ゾンビの終わり方(ゾンビの間だけ使い，親が子の終わりを待つ機能で回収するまで置く．構造体のメンバに構造体を置けないため，メンバごとに持つ)
     enum Termination zombie_termination;             // 終わり方の種類
     int zombie_exit_status;                          // 終了状態
     int zombie_exception_cause;                      // 例外の原因の番号
