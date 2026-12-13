@@ -39,6 +39,7 @@ package alu_p;
     localparam machine_p::addr_t REGISTER_MAX_ADDR = 6'h34;   // レジスタ配列の最大有効番地(0x00〜この値が有効)
 
     // 関数
+
     // 番地が指すレジスタを，カーネルモードで読み込めるかを返す
     // addr: レジスタの番地
     function util_p::bool_t is_readable(
@@ -423,7 +424,7 @@ package alu_p;
                     unique case (func)
                         // ジャンプ・関数呼び出し: ジャンプ先をイミディエイトデータで指定しているか，読み出し元を読み込めるか
                         JMP, CALL: is_instruction_executable = imm[32] || is_readable_in_mode(kernel_mode, rs1);
-                        // 関数リターンは引数を使わないので，デコード時点では常に実行できる(実行時にも別途判定する)
+                        // 関数リターンは引数を使わないので，デコード時点では常に実行できる(戻り先を読み出すスタックの番地は実行時に判定する)
                         RET:       is_instruction_executable = util_p::TRUE;
                         // システムコールは引数を使わず，どちらの動作状態でも実行できる
                         SYSCALL:   is_instruction_executable = util_p::TRUE;
@@ -441,10 +442,10 @@ package alu_p;
                         // メモリ書き込み: 書き込むデータの読み出し元を読み込め，かつ書き込む番地を
                         // イミディエイトデータで指定しているか読み出し元を読み込めるか
                         WM:      is_instruction_executable = is_readable_in_mode(kernel_mode, rs2) && (imm[32] || is_readable_in_mode(kernel_mode, rs1));
-                        // レジスタ相対のメモリ読み込み: 書き込み先と番地の基準になる読み出し元を読み書きでき，
+                        // レジスタ相対のメモリ読み込み: 番地の基準になる読み出し元を読み込め，書き込み先へ書き込め，
                         // かつ番地に足すイミディエイトデータを指定しているか
                         RMR:     is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_writable_in_mode(kernel_mode, rd) && imm[32];
-                        // レジスタ相対のメモリ書き込み: 書き込むデータと番地の基準になる読み出し元を読み込め，
+                        // レジスタ相対のメモリ書き込み: 番地の基準になる読み出し元と，書き込むデータの読み出し元を読み込め，
                         // かつ番地に足すイミディエイトデータを指定しているか
                         WMR:     is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_readable_in_mode(kernel_mode, rs2) && imm[32];
                         // それ以外は不正な命令として実行できないものとする
