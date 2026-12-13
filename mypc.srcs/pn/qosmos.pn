@@ -505,6 +505,9 @@ static int handle_ps(int pos) {
         case PROCESS_STOPPED:
             console_print("stopped ");
             break;
+        case PROCESS_ZOMBIE:
+            console_print("zombie  ");
+            break;
         }
 
         // コマンド名を出力して行を終える
@@ -515,7 +518,7 @@ static int handle_ps(int pos) {
     return EXIT_SUCCESS;
 }
 
-// killコマンド: 引数のPIDのプロセスと，その子孫をすべて終わらせる(領域は空きに戻る)
+// killコマンド: 引数のPIDのプロセスと，その子孫をすべて終わらせる(領域は空きに戻る．ゾンビを指定すると何もしない)
 static int handle_kill(int pos) {
     int process;  // 終わらせるプロセスのプロセステーブルでの位置
 
@@ -539,9 +542,9 @@ static int handle_fg(int pos) {
         return EXIT_FAILURE;
     }
 
-    // シェルが起動したプロセスでなければ，シェルが終わりを待てないため何もしない(終わり方は親へ伝わるため)
+    // 親を持つプロセスであれば，シェルが終わりを待てないため何もしない(終わり方は親へ伝わるため)
     if (process_table[process].parent != PROCESS_NONE) {
-        print_error("not started by shell\n");
+        print_error("has a parent\n");
         return EXIT_FAILURE;
     }
 
@@ -769,12 +772,12 @@ static void handle_unknown(void) {
     print_error("unknown command\n");
 }
 
-// シェルが起動したプロセスをフォアグラウンドのプロセスにして，終わるまで待ち，終了状態を返す
+// 親を持たないプロセスをフォアグラウンドのプロセスにして，終わるまで待ち，終了状態を返す
 // 例外で終われば，statusコマンドで確かめられるよう例外の原因の番号を残す
-// process: 待つプロセスのプロセステーブルでの位置(シェルが起動し，まだ終わっていないこと)
+// process: 待つプロセスのプロセステーブルでの位置(親を持たず，まだ終わっていないこと)
 // 戻り値: 終了のシステムコールで伝えた終了状態 / EXIT_FAILURE(例外で終わった)
 static int wait_foreground(int process) {
-    struct ExecResult result;  // 待ったプロセスの終わり方
+    struct WaitResult result;  // 待ったプロセスの終わり方
 
     // プロセスが終わるまで，届いた文字を入力待ちのプロセスへ渡しながら，動かせるプロセスを動かす
     exec_wait(process, &result);
