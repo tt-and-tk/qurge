@@ -335,10 +335,10 @@ package alu_p;
     endfunction
 
     // デコードした命令を，指定した動作状態で実行できるかを返す
-    // レジスタの値で決まる例外(割り算の除数が0，メモリを読み書きする番地が範囲外など)は判定しない
     // kernel_mode: 命令を実行する動作状態がカーネルモードか(0ならユーザーモード)
     // pc_valid: 命令を，命令を置ける番地から取り出せたか
     // m_type, func, rs1, rs2, rd, imm: デコードした命令の各フィールド
+    // 戻り値: 命令のフィールドと動作状態から見て実行できれば真．レジスタの値で決まる例外(割り算の除数が0，メモリを読み書きする番地が範囲外など)は判定しない
     function util_p::bool_t is_instruction_executable(
         logic             kernel_mode,
         logic             pc_valid,
