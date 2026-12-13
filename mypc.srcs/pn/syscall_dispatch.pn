@@ -156,9 +156,11 @@ static int syscall_write(int a, int b) {
     // コンソールへ出力する
     // telnetでの接続が切れたことは送るときに分かり，そのときまでにためていたtelnetで接続した端末への出力と，分かった後のtelnetで接続した端末への出力は失われる
     console_write(data, b);
+
     // TCPの出力バッファの中身をtelnetで接続した端末へ送る(送れなければ，この中で接続が閉じる)
     // TCPの出力バッファの中身はプロセスが動く間は送られないため，プロセスが出力の後に長く計算すると表示が遅れる
     console_tcp_flush();
+
     return 0;
 }
 
