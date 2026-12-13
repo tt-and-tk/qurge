@@ -38,7 +38,8 @@ static int exec_header_valid(struct ExecHeader *header, unsigned int file_size) 
         && (header->code_size & (INSTRUCTION_SIZE - 1)) == 0);
 }
 
-// 実行ファイルentryのプロセスをプロセステーブルに加え，その領域へ命令列を読み込む(entryの大きさはヘッダと1命令の合計以上であること)
+// 実行ファイルのプロセスをプロセステーブルに加え，その領域へ命令列を読み込む
+// entry: 実行ファイルのエントリ．大きさがヘッダと1命令の合計以上であること
 // process: 加えたプロセスのプロセステーブルでの位置の書き込み先(読み込めた場合だけ，プロセスをプロセステーブルに加えたまま返す)
 // 戻り値: FAT_OK / 読み込めなかった理由(EXEC_INVALID・EXEC_NO_MEMORY・EXEC_TOO_MANY_PROCESSES・FAT32の各関数が返した失敗)
 static int exec_load_file(struct FatEntry *entry, int *process) {
@@ -120,7 +121,9 @@ static int exec_load_file(struct FatEntry *entry, int *process) {
     }
 }
 
-// 既定のディレクトリ/binの実行ファイルnameを，プロセスとしてメモリへ読み込む(nameは空でないこと．実行中のプロセスがあれば，そのプロセスを親とする)
+// 既定のディレクトリ/binの実行ファイルを，プロセスとしてメモリへ読み込む
+// 実行中のプロセスがあれば，そのプロセスを読み込んだプロセスの親とする
+// name: 実行ファイルの名前．空でないこと
 // process: 読み込んだプロセスのプロセステーブルでの位置の書き込み先(読み込めた場合だけ，プロセスをプロセステーブルに加えたまま返す)
 // 戻り値: FAT_OK / FAT_ERR_NOT_FOUND(名前が'.'を含むか，/binか実行ファイルが無い) / FAT_ERR_IS_DIR(名前がディレクトリを指す) /
 //         EXEC_INVALID / EXEC_NO_MEMORY / EXEC_TOO_MANY_PROCESSES / FAT32の各関数が返したそのほかの失敗

@@ -64,10 +64,12 @@ unsigned int shell_cwd_cluster;
 // 次に割り当てるPID
 static int process_next_pid = 1;
 
-// 先頭のメモリの番地baseから大きさsizeの候補の範囲に，領域を割り振れるかを返す(baseはプロセス用の範囲の中にあること)
+// 候補の範囲に，領域を割り振れるかを返す
+// base: 候補の範囲の先頭のメモリの番地．プロセス用の範囲の中にあること
+// size: 候補の範囲のバイト数
 // 戻り値: 1(割り振れる) / 0(割り振れない)
 static int process_fits(unsigned int base, unsigned int size) {
-    // 候補の範囲が，プロセス用の範囲の末尾を超えれば収まらない(baseはプロセス用の範囲の中にあるため，残りの大きさと比べれば桁あふれしない)
+    // 候補の範囲が，プロセス用の範囲の末尾を超えれば収まらない(候補の範囲の先頭はプロセス用の範囲の中にあるため，残りの大きさと比べれば桁あふれしない)
     if (PROCESS_MEMORY_END - base < size) {
         return 0;
     }
@@ -89,7 +91,9 @@ static int process_fits(unsigned int base, unsigned int size) {
     return 1;
 }
 
-// 大きさsizeの領域を割り振る位置を空きから選び，その先頭のメモリの番地を返す．空きに収まらなければ0を返す(0はプロセス用の範囲の外のため，選んだ番地と区別できる)
+// 領域を割り振る位置を空きから選び，その先頭のメモリの番地を返す
+// size: 割り振る領域のバイト数
+// 戻り値: 選んだ位置の先頭のメモリの番地 / 0(空きに収まらない．0はプロセス用の範囲の外のため，選んだ番地と区別できる)
 static unsigned int process_find_free(unsigned int size) {
     unsigned int found = 0;  // 見つかった位置のうち番地の最も小さい先頭(見つかっていなければ0)
     unsigned int end;        // 調べている領域の直後のメモリの番地
@@ -123,7 +127,8 @@ static unsigned int process_find_free(unsigned int size) {
     return found;
 }
 
-// 実行ファイルのプロセスをプロセステーブルに加え，領域を割り振る(実行中のプロセスがあれば，そのプロセスを親とする)
+// 実行ファイルのプロセスをプロセステーブルに加え，領域を割り振る
+// 実行中のプロセスがあれば，そのプロセスを加えたプロセスの親とする
 // code_size・reserve_size・stack_size: 実行ファイルのヘッダに書かれた，命令列・命令列の直後に確保する範囲・スタックの量のバイト数(以下，3つの大きさ)
 // process: 加えたプロセスのプロセステーブルでの位置の書き込み先
 // 戻り値: PROCESS_CREATED / PROCESS_TABLE_FULL / PROCESS_NO_MEMORY(3つの大きさがプロセス用の範囲全体にも収まらない場合を含む)
@@ -187,8 +192,9 @@ int process_create(unsigned int code_size, unsigned int reserve_size, unsigned i
     return PROCESS_CREATED;
 }
 
-// プロセステーブルでの位置processのプロセスへ，完了を待つシステムコールの戻り値resultを書き込み，動かせる状態に戻す
-// processは，システムコールの完了を待つ，動かせない状態のプロセスであること
+// システムコールの完了を待つプロセスへ戻り値を書き込み，動かせる状態に戻す
+// process: 戻すプロセスのプロセステーブルでの位置．システムコールの完了を待つ，動かせない状態のプロセスであること
+// result: 書き込むシステムコールの戻り値
 void process_wake(int process, int result) {
     // 控えた書き込み先へ戻り値を書き込む
     *process_table[process].syscall_result = result;
@@ -197,14 +203,16 @@ void process_wake(int process, int result) {
     process_table[process].state = PROCESS_READY;
 }
 
-// プロセステーブルでの位置processのプロセスへ，次のPIDを割り当てる
+// プロセスへ，次のPIDを割り当てる
+// process: 割り当てるプロセスのプロセステーブルでの位置
 void process_assign_pid(int process) {
     // 次のPIDを割り当て，その次のPIDへ進める
     process_table[process].pid = process_next_pid;
     process_next_pid++;
 }
 
-// PIDがpidのプロセスのプロセステーブルでの位置を返す．該当するプロセスが無ければ，どのプロセスも指さない位置を返す
+// 指定したPIDのプロセスのプロセステーブルでの位置を返す
+// 戻り値: 見つかったプロセスの位置 / どのプロセスも指さない位置(該当するプロセスが無い)
 int process_find_pid(int pid) {
     // 使っている要素からPIDが一致するものを探す
     for (int i = 0; i < PROCESS_MAX; i++) {
@@ -216,10 +224,12 @@ int process_find_pid(int pid) {
     return PROCESS_NONE;
 }
 
-// プロセステーブルでの位置processのプロセスの子の位置を返す．子が無ければ，どのプロセスも指さない位置を返す
-// (親は子が終わるまで子の終了待ちのため，子は同時に1つまで)
+// プロセスの子のプロセステーブルでの位置を返す
+// 子は同時に1つまで(親は子が終わるまで子の終了待ちのため)
+// process: 親のプロセステーブルでの位置
+// 戻り値: 子の位置 / どのプロセスも指さない位置(子が無い)
 int process_find_child(int process) {
-    // 使っている要素から，親がprocessのものを探す(外した要素にも親の位置が残るため，使っている要素に限る)
+    // 使っている要素から，親が指定したプロセスであるものを探す(外した要素にも親の位置が残るため，使っている要素に限る)
     for (int i = 0; i < PROCESS_MAX; i++) {
         if (process_table[i].state != PROCESS_UNUSED && process_table[i].parent == process) {
             return i;
@@ -230,8 +240,8 @@ int process_find_child(int process) {
 }
 
 // ディレクトリが，シェルかいずれかのプロセスのカレントディレクトリかを返す
-// cluster: 調べるディレクトリの開始クラスタ
 // カレントディレクトリになっているディレクトリは削除しないこと(開始クラスタが空きに戻り，別のファイルに確保された後にそのディレクトリをカレントディレクトリとして書き込むと，そのファイルを壊すため)
+// cluster: 調べるディレクトリの開始クラスタ
 // 戻り値: 1(カレントディレクトリである) / 0(どのカレントディレクトリでもない)
 int process_dir_in_use(unsigned int cluster) {
     // シェルのカレントディレクトリであれば，使用中である
@@ -249,7 +259,8 @@ int process_dir_in_use(unsigned int cluster) {
     return 0;
 }
 
-// プロセステーブルでの位置processのプロセスを，プロセステーブルから外す
+// プロセスを，プロセステーブルから外す
+// process: 外すプロセスのプロセステーブルでの位置
 void process_destroy(int process) {
     // 要素を空ける(領域はどの要素からも指されなくなるため，空きに戻る)
     process_table[process].state = PROCESS_UNUSED;
@@ -290,7 +301,9 @@ char *process_buffer(unsigned int addr, int size) {
     return (char *)(UBASE + addr);
 }
 
-// 実行中のプロセスの領域の中の番地addrを，メモリの番地を指すポインタへ変換する．addrから始まる文字列が，ヌル終端まで領域に収まらなければnullptrを返す
+// 実行中のプロセスの領域の中の文字列を，メモリの番地を指すポインタへ変換して返す
+// addr: 文字列の先頭の，領域の中の番地
+// 戻り値: 文字列の先頭を指すポインタ / 文字列がヌル終端まで領域に収まらなければnullptr
 char *process_string(unsigned int addr) {
     char *text = process_buffer(addr, 1);  // 文字列の先頭
 

@@ -10,10 +10,10 @@
 #include "lib/syscall_number.pn"
 #include "process.pn"
 
-// FAT32の各関数が返した失敗を，プロセスへ返すエラーの値に変換する
-// プロセスへはFAT32の内部の区別を見せず，プロセスが対処を変えうる種類だけに分けて返す
+// FAT32の各関数が返した失敗を，プロセスへ返すエラーの値に変換して返す
+// status: FAT32の各関数が返した，FAT_OK以外の値
 static int syscall_fat_error(int status) {
-    // 失敗の理由ごとに対応する値を返す
+    // 失敗の理由ごとに対応する値を返す(FAT32の内部の区別はプロセスへ見せず，プロセスが対処を変えうる種類だけに分ける)
     switch (status) {
         case FAT_ERR_TOO_LARGE:
             return SYSCALL_ERR_TOO_LARGE;
@@ -34,11 +34,14 @@ static int syscall_fat_error(int status) {
         case FAT_ERR_NOT_EMPTY:
             return SYSCALL_ERR_NOT_EMPTY;
     }
+
     // 残りはマウントしていない・読み書きできない・記録が壊れているなど，SDカードを使えない場合にまとめる(想定外の値も成功と誤解されないようここに含める)
     return SYSCALL_ERR_IO;
 }
 
-// 領域の中の番地aにある名前のファイルを実行中のプロセスのカレントディレクトリから探し，その大きさ(バイト数)を返す
+// 実行中のプロセスのカレントディレクトリにあるファイルの大きさ(バイト数)を返す
+// a: ファイルの名前の，領域の中の番地
+// 戻り値: ファイルの大きさ / 大きさを求められなかった理由のエラー
 static int syscall_filesize(int a) {
     char *name = process_string(a);  // ファイル名
     struct FatEntry entry;           // 見つかったファイルのエントリ
@@ -62,7 +65,10 @@ static int syscall_filesize(int a) {
     return entry.size;
 }
 
-// 領域の中の番地aにある名前のファイルを実行中のプロセスのカレントディレクトリから探し，その内容を，領域の中の番地bからcバイトの読み込み先へ丸ごと読み込み，そのバイト数を返す
+// 実行中のプロセスのカレントディレクトリにあるファイルの内容を丸ごと読み込み，そのバイト数を返す
+// a: ファイルの名前の，領域の中の番地
+// b・c: 読み込み先の，領域の中の番地とバイト数
+// 戻り値: 読み込んだバイト数 / 読み込めなかった理由のエラー
 static int syscall_fread(int a, int b, int c) {
     char *name = process_string(a);    // ファイル名
     char *buf = process_buffer(b, c);  // 読み込み先
@@ -82,7 +88,10 @@ static int syscall_fread(int a, int b, int c) {
     return length;
 }
 
-// 領域の中の番地aにある名前のファイルを実行中のプロセスのカレントディレクトリから探し，その内容を，領域の中の番地bからのcバイトで丸ごと置き換え(無ければ作成し)，0を返す
+// 実行中のプロセスのカレントディレクトリにあるファイルの内容を丸ごと置き換える(ファイルが無ければ作成する)
+// a: ファイルの名前の，領域の中の番地
+// b・c: 書き込む内容の，領域の中の番地とバイト数
+// 戻り値: 0(置き換えた) / 置き換えられなかった理由のエラー
 static int syscall_fwrite(int a, int b, int c) {
     char *name = process_string(a);     // ファイル名
     char *data = process_buffer(b, c);  // 書き込む内容
@@ -101,9 +110,11 @@ static int syscall_fwrite(int a, int b, int c) {
     return 0;
 }
 
-// コンソールから1行を受け取るため，領域の中の番地aからのbバイトの格納先を控え，実行中のプロセスを動かせない状態にする
-// フォアグラウンドのプロセスは入力待ちにする．1行がそろうと，入力待ちのプロセスへ1行を渡す処理が，格納先へヌル終端付きで格納し，格納した文字数を戻り値として書き込む
+// コンソールから1行を受け取るため，格納先を控え，実行中のプロセスを動かせない状態にする
+// フォアグラウンドのプロセスは入力待ちにする
+//   1行がそろうと，格納先へヌル終端付きで1行が格納され，格納した文字数がプロセスへの戻り値になる
 // バックグラウンドのプロセスは一時停止中にし，"<コマンド名>: stopped"の1行を出力する
+// a・b: 1行の格納先の，領域の中の番地とバイト数
 // 戻り値: 0(動かせない状態にした) / 受け取れない理由のエラー
 static int syscall_read(int a, int b) {
     char *buf = process_buffer(a, b);  // 格納先(1行を渡すときには領域の設定が別のプロセスのものへ変わっているため，メモリの番地へ変換して控える)
@@ -131,7 +142,9 @@ static int syscall_read(int a, int b) {
     return 0;
 }
 
-// 領域の中の番地aからのbバイトをコンソールへ出力し，0を返す
+// バイト列をコンソールへ出力する
+// a・b: 出力するバイト列の，領域の中の番地とバイト数
+// 戻り値: 0(出力した) / 出力できなかった理由のエラー
 static int syscall_write(int a, int b) {
     char *data = process_buffer(a, b);  // 出力するバイト列
 
@@ -225,7 +238,8 @@ static int syscall_spawn(int a, int b, int c) {
     return 0;
 }
 
-// 実行中のプロセスのカレントディレクトリを，領域の中の番地aにある名前のディレクトリへ変更する
+// 実行中のプロセスのカレントディレクトリを変更する
+// a: 変更先のディレクトリの名前の，領域の中の番地
 // 戻り値: 0(変更した) / 変更できなかった理由のエラー
 static int syscall_chdir(int a) {
     char *name = process_string(a);  // 変更先のディレクトリの名前
@@ -260,7 +274,8 @@ static int syscall_chdir(int a) {
     return 0;
 }
 
-// 実行中のプロセスのカレントディレクトリの絶対パスを，領域の中の番地aからのbバイトの格納先へヌル終端付きで格納する
+// 実行中のプロセスのカレントディレクトリの絶対パスを，ヌル終端付きで格納する
+// a・b: 格納先の，領域の中の番地とバイト数
 // 戻り値: 格納した文字数(ヌル終端を含まない) / 格納できなかった理由のエラー(格納先は書き換えない)
 static int syscall_getcwd(int a, int b) {
     char *buf = process_buffer(a, b);  // 格納先
@@ -357,7 +372,9 @@ static int syscall_readdir(int a, int b, int c) {
     return ENTRY_FILE;
 }
 
-// 領域の中の番地aにある名前で，実行中のプロセスのカレントディレクトリの直下に空のディレクトリを作成し，0を返す
+// 実行中のプロセスのカレントディレクトリの直下に，空のディレクトリを作成する
+// a: 作成するディレクトリの名前の，領域の中の番地
+// 戻り値: 0(作成した) / 作成できなかった理由のエラー
 static int syscall_mkdir(int a) {
     char *name = process_string(a);  // ディレクトリ名
     int status;                      // 作成の結果
