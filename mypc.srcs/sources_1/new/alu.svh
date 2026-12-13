@@ -13,16 +13,6 @@ package alu_p;
     import machine_p::*;
 
     // 列挙体
-    typedef enum type_t {      // 機械語の命令タイプ
-        N_TYPE,                // 処理を実行しない
-        P_TYPE,                // 演算系
-        S_TYPE,                // シフト系
-        A_TYPE,                // 代入系
-        F_TYPE,                // 分岐系
-        J_TYPE,                // ジャンプ系
-        M_TYPE                 // メモリ系
-    } type_enum;
-
     typedef enum logic [2:0] {         // 例外の原因の番号．ユーザーモードで例外ハンドラへ飛ぶときに，例外の原因のレジスタへ書き込む
         EXCEPTION_NONE        = 3'd0,  // 例外ではなく，リセット直後の初期値(ユーザーモードでまだ例外が起きていない状態)を表す
         EXCEPTION_FETCH       = 3'd1,  // 命令を取り出す番地が範囲外である

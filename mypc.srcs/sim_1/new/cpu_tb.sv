@@ -701,7 +701,7 @@ module cpu_tb;
 
         // N系で未定義のfuncを持つ命令を実行する
         `BEGIN_TEST("N系で未定義のfuncは停止する");
-        run('{nop(), raw(3'h0, 6'h01, 0, 0, 0, NO_IMM)});
+        run('{nop(), raw(N_TYPE, 6'h01, 0, 0, 0, NO_IMM)});
 
         // その命令の番地で停止する
         expect_halt(1);
@@ -842,7 +842,7 @@ module cpu_tb;
 
         // P系で未定義のfuncを持つ命令を実行する
         `BEGIN_TEST("P系で未定義のfuncは停止する");
-        run('{movi(3, 32'h77), raw(3'h1, 6'h0a, 1, 2, 3, NO_IMM)});
+        run('{movi(3, 32'h77), raw(P_TYPE, 6'h0a, 1, 2, 3, NO_IMM)});
 
         // その命令の番地で停止し，書き込み先は元の値のまま
         expect_halt(1);
@@ -924,7 +924,7 @@ module cpu_tb;
 
         // S系で未定義のfuncを持つ命令を実行する
         `BEGIN_TEST("S系で未定義のfuncは停止する");
-        run('{raw(3'h2, 6'h04, 1, 0, 2, im(1))});
+        run('{raw(S_TYPE, 6'h04, 1, 0, 2, im(1))});
 
         // その命令の番地で停止する
         expect_halt(0);
@@ -994,7 +994,7 @@ module cpu_tb;
 
         // A系で未定義のfuncを持つ命令を実行する
         `BEGIN_TEST("A系で未定義のfuncは停止する");
-        run('{raw(3'h3, 6'h01, 0, 0, 1, im(1))});
+        run('{raw(A_TYPE, 6'h01, 0, 0, 1, im(1))});
 
         // その命令の番地で停止する
         expect_halt(0);
@@ -1079,7 +1079,7 @@ module cpu_tb;
 
             // r1・r2を比較し，成立すれば2つ先の番地へ分岐し，不成立ならr3へ1を代入する命令を通る
             run('{movi(1, cases[i].rs1), movi(2, cases[i].rs2),
-                  raw(3'h4, cases[i].func, 1, 2, 0, im(2)), movi(3, 32'd1)});
+                  raw(F_TYPE, cases[i].func, 1, 2, 0, im(2)), movi(3, 32'd1)});
 
             // 分岐した場合だけr3が0のまま残る
             expect_end();
@@ -1112,7 +1112,7 @@ module cpu_tb;
 
         // F系で未定義のfuncを持つ命令を実行する
         `BEGIN_TEST("F系で未定義のfuncは停止する");
-        run('{raw(3'h4, 6'h0a, 0, 0, 0, im(2))});
+        run('{raw(F_TYPE, 6'h0a, 0, 0, 0, im(2))});
 
         // その命令の番地で停止する
         expect_halt(0);
@@ -1265,7 +1265,7 @@ module cpu_tb;
 
         // J系で未定義のfuncを持つ命令を実行する
         `BEGIN_TEST("J系で未定義のfuncは停止する");
-        run('{raw(3'h5, 6'h05, 0, 0, 0, im(1))});
+        run('{raw(J_TYPE, 6'h05, 0, 0, 0, im(1))});
 
         // その命令の番地で停止する
         expect_halt(0);
@@ -1435,7 +1435,7 @@ module cpu_tb;
 
         // M系で未定義のfuncを持つ命令を実行する
         `BEGIN_TEST("M系で未定義のfuncは停止する");
-        run('{raw(3'h6, 6'h06, 0, 0, 1, im(0))});
+        run('{raw(M_TYPE, 6'h06, 0, 0, 1, im(0))});
 
         // その命令の番地で停止する
         expect_halt(0);
@@ -1600,11 +1600,11 @@ module cpu_tb;
         operand_case_t cases[$] = '{
             '{$sformatf("即値を使うMOVはrs1が読み込み不可でも停止しない"),       mov(4'hf, 6'h1b, 1, im(5)),                   1'b0},
             '{$sformatf("即値でシフト量を指定するとrs2が読み込み不可でも停止しない"), sll(1, 6'h1b, 3, im(1)),                  1'b0},
-            '{$sformatf("NOTはrs2が読み込み不可でも停止しない"),                   raw(3'h1, NOT, 1, 6'h1b, 3, NO_IMM),          1'b0},
+            '{$sformatf("NOTはrs2が読み込み不可でも停止しない"),                   raw(P_TYPE, NOT, 1, 6'h1b, 3, NO_IMM),          1'b0},
             '{$sformatf("imm未使用のDIVは余りの格納先が書き込み不可でも停止しない"), div(1, 2, 3, {1'b0, 26'h0, PC_ADDR}),       1'b0},
             '{$sformatf("即値の番地へのJMPはrs1が読み込み不可でも停止しない"),     jmp(6'h1b, im(2)),                            1'b0},
             '{$sformatf("即値の番地のRMはrs1が読み込み不可でも停止しない"),       rm(4'hf, 6'h1b, 3, im(32'h100)),              1'b0},
-            '{$sformatf("WMは使わないrdが書き込み不可でも停止しない"),             raw(3'h6, WM, 0, 2, PC_ADDR, im(32'h100)),    1'b0},
+            '{$sformatf("WMは使わないrdが書き込み不可でも停止しない"),             raw(M_TYPE, WM, 0, 2, PC_ADDR, im(32'h100)),    1'b0},
             '{$sformatf("rs2でシフト量を指定するとrs2が読み込み不可なら停止する"), sll(1, 6'h1b, 3, NO_IMM),                   1'b1},
             '{$sformatf("imm使用のDIVは余りの格納先が書き込み不可なら停止する"),   div(1, 2, 3, im(PC_ADDR)),                    1'b1},
             '{$sformatf("imm使用のDIVは余りの格納先が番地の上限を超えると停止する"), div(1, 2, 3, im(REGISTER_MAX_ADDR + 1)),       1'b1},
@@ -1637,7 +1637,7 @@ module cpu_tb;
 
         // immを扱わないADDで，imm[32](即値使用フラグの位置)を1にして3+4を計算する
         `BEGIN_TEST("ADDはimm[32]が1でもrs1とrs2を足す");
-        run('{movi(1, 32'd3), movi(2, 32'd4), raw(3'h1, ADD, 1, 2, 3, im(32'd100))});
+        run('{movi(1, 32'd3), movi(2, 32'd4), raw(P_TYPE, ADD, 1, 2, 3, im(32'd100))});
 
         // 即値は無視され，rs1とrs2の和になる
         expect_end();
@@ -2251,7 +2251,7 @@ module cpu_tb;
 
         // 命令タイプに定義されていないfuncの命令を実行する
         `BEGIN_TEST("ユーザーモードで定義されていないfuncの命令は，不正な命令の例外を起こす");
-        user_code = '{nop(), raw(3'h1, 6'h3f, 1, 2, 3, NO_IMM)};
+        user_code = '{nop(), raw(P_TYPE, 6'h3f, 1, 2, 3, NO_IMM)};
         run(enter_user_mode());
 
         // その命令のPCで例外を起こす
@@ -3126,7 +3126,7 @@ module cpu_tb;
     task automatic test_common();
         // 使わないフィールド(NOPのrs1)にレジスタ番地の上限を超える値を入れる
         `BEGIN_TEST("使わないフィールドでもレジスタ番地の上限を超えると停止する");
-        run('{nop(), raw(3'h0, NOP, REGISTER_MAX_ADDR + 1, 0, 0, NO_IMM)});
+        run('{nop(), raw(N_TYPE, NOP, REGISTER_MAX_ADDR + 1, 0, 0, NO_IMM)});
 
         // その命令の番地で停止する
         expect_halt(1);
@@ -3134,7 +3134,7 @@ module cpu_tb;
         // 複数サイクルかかるDIVの直後に，未定義のfuncの命令を置く．DIVの実行中にその命令を先読みし，
         // 実行できないと判定する経路を通る
         `BEGIN_TEST("先読みした命令が実行できない場合もその番地で停止する");
-        run('{movi(1, 32'd9), movi(2, 32'd4), div(1, 2, 3, NO_IMM), raw(3'h1, 6'h0a, 1, 2, 4, NO_IMM)});
+        run('{movi(1, 32'd9), movi(2, 32'd4), div(1, 2, 3, NO_IMM), raw(P_TYPE, 6'h0a, 1, 2, 4, NO_IMM)});
 
         // 先読みした命令の番地で停止し，DIVの商は書き込まれ，停止した命令の書き込み先は書き換わらない
         expect_halt(3);
@@ -3579,7 +3579,7 @@ module cpu_tb;
 
         // 成立する分岐の直後に，N系で未定義のfuncを持つ命令を置き，分岐でそれを飛び越える
         `BEGIN_TEST("成立した分岐で飛び越えた実行できない命令では停止しない");
-        run('{eq(0, 0, im(2)), raw(3'h0, 6'h01, 0, 0, 0, NO_IMM), movi(1, 32'd1)});
+        run('{eq(0, 0, im(2)), raw(N_TYPE, 6'h01, 0, 0, 0, NO_IMM), movi(1, 32'd1)});
 
         // 停止せずに飛び先の命令が実行される
         expect_end();
@@ -3587,7 +3587,7 @@ module cpu_tb;
 
         // JMPの直後に，N系で未定義のfuncを持つ命令を置き，JMPでそれを飛び越える
         `BEGIN_TEST("JMPで飛び越えた実行できない命令では停止しない");
-        run('{jmp(6'h00, im(2)), raw(3'h0, 6'h01, 0, 0, 0, NO_IMM), movi(1, 32'd1)});
+        run('{jmp(6'h00, im(2)), raw(N_TYPE, 6'h01, 0, 0, 0, NO_IMM), movi(1, 32'd1)});
 
         // 停止せずに飛び先の命令が実行される
         expect_end();
@@ -3595,7 +3595,7 @@ module cpu_tb;
 
         // 成立しない分岐の直後に，N系で未定義のfuncを持つ命令を置く
         `BEGIN_TEST("成立しない分岐の直後の実行できない命令では停止する");
-        run('{ne(0, 0, im(2)), raw(3'h0, 6'h01, 0, 0, 0, NO_IMM), movi(1, 32'd1)});
+        run('{ne(0, 0, im(2)), raw(N_TYPE, 6'h01, 0, 0, 0, NO_IMM), movi(1, 32'd1)});
 
         // 分岐の次の命令の番地で停止する
         expect_halt(1);
@@ -3646,7 +3646,7 @@ module cpu_tb;
 
         // 代入の後に，N系で未定義のfuncを持つ命令を置く
         `BEGIN_TEST("2番目が実行できなければ同時実行されず，先頭の実行後にその番地で停止する");
-        run('{movi(1, 32'd1), raw(3'h0, 6'h01, 0, 0, 0, NO_IMM)});
+        run('{movi(1, 32'd1), raw(N_TYPE, 6'h01, 0, 0, 0, NO_IMM)});
 
         // 先頭の代入は実行され，2番目の番地で停止する
         expect_halt(1);
