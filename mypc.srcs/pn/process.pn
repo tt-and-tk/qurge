@@ -276,7 +276,7 @@ void process_destroy_all(void) {
 // size: 範囲のバイト数
 // 戻り値: 範囲の先頭を指すポインタ / 範囲が領域に収まらないか，バイト数が負であればnullptr
 char *process_buffer(unsigned int addr, int size) {
-    // 範囲が領域に収まらなければ，nullptrを返す
+    // 範囲が領域に収まらないか，バイト数が負であれば，nullptrを返す
     if (
         // 先頭が領域の外にある(プロセスがintで渡した負の番地は，符号なしの値として領域の大きさを超えるため，ここに当たる)
         addr >= USIZE
