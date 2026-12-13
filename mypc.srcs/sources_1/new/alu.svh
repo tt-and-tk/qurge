@@ -45,7 +45,7 @@ package alu_p;
     );
         // 番地が指すレジスタの種類ごとに，カーネルモードで読み込めるかを決める
         unique case (addr) inside
-            // CPU内のレジスタ
+            // 汎用レジスタ
             [6'h00:6'h0f]: is_readable = util_p::TRUE;
             // スタックポインタ
             6'h10:         is_readable = util_p::TRUE;
@@ -116,7 +116,7 @@ package alu_p;
     );
         // 番地が指すレジスタの種類ごとに，カーネルモードで書き込めるかを決める
         unique case (addr) inside
-            // CPU内のレジスタ
+            // 汎用レジスタ
             [6'h00:6'h0f]: is_writable = util_p::TRUE;
             // スタックポインタ
             6'h10:         is_writable = util_p::TRUE;
@@ -187,7 +187,7 @@ package alu_p;
     );
         // 番地が指すレジスタの種類ごとに，使うビットを決める
         unique case (addr) inside
-            // CPU内のレジスタ
+            // 汎用レジスタ
             [6'h00:6'h0f]: used_bits = '1;
             // スタックポインタ
             6'h10:         used_bits = '1;
