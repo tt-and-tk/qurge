@@ -188,7 +188,7 @@ package alu_p;
         endcase
     endfunction
 
-    // 番地が指すレジスタで，レジスタ配列が値を保持するビットを1にした値を返す
+    // 番地が指すレジスタで使うビット(レジスタ配列が値を保持するビット)を1にした値を返す
     // addr: レジスタの番地
     function register_t used_bits(
         machine_p::addr_t addr
@@ -303,7 +303,7 @@ package alu_p;
             || addr == 6'h18
             // または，タイマーが数えたサイクル数(ユーザーモードのプログラムに，次の割り込みまでの時間を変えさせない)
             || addr == 6'h19
-            // または，周辺機器のレジスタ(OSが状態を持つため，ユーザーモードのプログラムに書き換えさせない)
+            // または，周辺機器のレジスタ以降の番地(OSが状態を持つため，ユーザーモードのプログラムに書き換えさせない)
             || addr >= 6'h20;
     endfunction
 
@@ -317,7 +317,7 @@ package alu_p;
         is_readable_in_mode =
             // カーネルモードで読み込める
             is_readable(addr)
-            // かつ，カーネルモードであるか，カーネルモードでだけ読み書きできるレジスタではない
+            // かつ，カーネルモードであるか，ユーザーモードで読み書きを禁じる番地ではない
             && (kernel_mode || !is_kernel_only(addr));
     endfunction
 
@@ -331,7 +331,7 @@ package alu_p;
         is_writable_in_mode =
             // カーネルモードで書き込める
             is_writable(addr)
-            // かつ，カーネルモードであるか，カーネルモードでだけ読み書きできるレジスタではない
+            // かつ，カーネルモードであるか，ユーザーモードで読み書きを禁じる番地ではない
             && (kernel_mode || !is_kernel_only(addr));
     endfunction
 
