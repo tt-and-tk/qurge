@@ -277,7 +277,8 @@ package machine_p;
     endfunction
 
     // ジャンプ系(J系)
-    // ジャンプ(rs1かイミディエイトデータの値が示す番地へ飛ぶ)
+
+    // ジャンプ(戻り先を保存せずに飛ぶ)
     function machine_t jmp(
         input addr_t rs1,
         input imm_t imm
