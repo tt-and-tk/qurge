@@ -150,7 +150,8 @@ static int sd_init_commands(void) {
     }
 
     // 上限まで送り直しても通らなければ，最後に返った応答で失敗の理由を判定する
-    // 無応答(0xff)はカードが差さっていない場合に起きるため，他の応答と分けて伝える
+    // 無応答(0xff)であれば，失敗の行を出力して止める
+    // 無応答はカードが差さっていない場合に起きるため，他の応答と分けて伝える
     if (response == 0xff) {
         console_print("[FAIL] SD card: reset (CMD0): no response");
         print_response(response);
@@ -193,8 +194,8 @@ static int sd_init_commands(void) {
         // カードから1バイトを受け取る
         received = spi_transfer(0xff);
 
-        // 受け取ったバイトを下位へ積む
-        echoed = ((echoed << 8) | received) & 0xffff;  // 末尾2バイトだけを残す
+        // 受け取ったバイトを下位へ積み，末尾2バイトだけを残す
+        echoed = ((echoed << 8) | received) & 0xffff;
     }
 
     // R1がアイドル状態(0x01)でなければ，失敗の行を出力して止める
@@ -305,11 +306,11 @@ static int sd_init_commands(void) {
 int sd_init(void) {
     int ready;  // 初期化コマンド列の結果
 
-    // カードは自前の発振器を持たずSCKで内部回路を動かすため，電源投入後に74クロック以上を与える必要がある
     // SSを非選択(High)にする．カードはSSがHighの間に送ったクロックをコマンドと解釈しない
     spi_ss = 1;
 
     // ダミーを10バイト送り，80クロックを与える
+    // カードは自前の発振器を持たずSCKで内部回路を動かすため，電源投入後に74クロック以上を与える必要がある
     for (int i = 0; i < 10; i++) {
         spi_transfer(0xff);
     }
@@ -334,7 +335,7 @@ int sd_init(void) {
 // カードの初期化が完了しているかを返す
 // 戻り値: 1(完了) / 0(未完了)
 int sd_is_ready(void) {
-    // 控えている状態をそのまま返す
+    // 記録した状態をそのまま返す
     return sd_ready;
 }
 
