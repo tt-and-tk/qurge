@@ -4,7 +4,7 @@
 // CPU本体(cpu_sv)とメインメモリ(ram_sv)は実物を使い，ROM・除算IP・UARTの橋渡し回路をテストベンチ用のモデルに差し替える．
 // テストケースごとにmachine.svhの関数で組んだ命令列をROMへ書き込んで実行し，実行後のレジスタ・メモリ・
 // 停止・ハンドラへ飛んだことの有無と番地を期待値と比較する．
-// カーネルモードでメインメモリから命令を取得しないことは，すべてのテストケースで確かめる．
+// カーネルモードでメインメモリから命令をフェッチしないことは，すべてのテストケースで確かめる．
 // 最後に合否の件数を表示し，失敗があれば$fatalで終了する．
 //
 // 日本語の文字列リテラルは，すべて$sformatfの書式として渡す．
@@ -17,9 +17,9 @@
 // - タイマー割り込み: タイマーの数えたサイクル数(TCOUNT)が割り込み周期(TINTERVALに書き込んだサイクル数)に達するたびに，CPUがユーザーモードの実行を止める仕組み
 // - 停止: カーネルモードで例外を検出したCPUが実行を止めること
 // - 例外ハンドラへ飛ぶ: ユーザーモードで例外を検出したCPUが，例外を起こした命令のPCと原因を書き込み，カーネルモードで例外ハンドラの番地へ飛ぶこと
-// - 割り込みハンドラへ飛ぶ: ユーザーモードで割り込み周期が0以外のときに，割り込みが保留中のままパイプラインが空になったCPUが，取得しようとした命令のPCを書き込み，カーネルモードで割り込みハンドラの番地へ飛ぶこと
+// - 割り込みハンドラへ飛ぶ: ユーザーモードで割り込み周期が0以外のときに，割り込みが保留中のままパイプラインが空になったCPUが，フェッチしようとした命令のPCを書き込み，カーネルモードで割り込みハンドラの番地へ飛ぶこと
 // - ハンドラへ飛ぶ: 例外ハンドラへ飛ぶことと，割り込みハンドラへ飛ぶことの総称
-// - 先読み: CPUが命令を実行している間に，次の命令をROMから取得しておくこと
+// - プリフェッチ: CPUが命令を実行している間に，次の命令をROMからフェッチしておくこと
 // - カーネル用の範囲: メインメモリの0番地から始まり，カーネルモードのプログラムが変数とスタックを置く範囲．カーネルモードのCALL/RETは，この範囲にだけ戻り先を積み下ろしする
 // - 領域: ユーザーモードのプログラムが使うメインメモリの範囲．先頭の番地と大きさをカーネルモードでUBASE・USIZEへ書き込んで決める．
 //   ユーザーモードの番地(領域の中の番地)は領域の先頭を0とするバイト単位の番地である．ユーザーモードのPCも領域の先頭の命令を0として数え，
@@ -237,13 +237,13 @@ module cpu_tb;
 
     outcome_enum    outcome;                          // 直前の実行の終わり方
     int             cycles;                           // 直前の実行の所要サイクル数
-    bit             redirect_met_early_jump;          // 直前の実行で，実行段が分岐・ジャンプで取得し直すサイクルに，先行取得する即値のジャンプがROMから届いたことがあるか
+    bit             redirect_met_early_jump;          // 直前の実行で，実行段が分岐・ジャンプでフェッチし直すサイクルに，飛び先をプリフェッチする即値のジャンプがROMから届いたことがあるか
     register_t      regs[0:REGISTER_MAX_ADDR];        // 直前の実行を終えた時点のレジスタの値
     bit             kernel_mode;                      // 直前の実行を終えた時点で，動作状態がカーネルモードか(0ならユーザーモード)
     bit             jumped_by_interrupt;              // 直前の実行で，割り込みハンドラへ飛んだか(0なら例外ハンドラへ飛んだ．ハンドラへ飛んで終わった場合だけ意味を持つ)
-    int             jump_pc;                          // 直前の実行でハンドラへ飛んだときに戻り先として書き込むPC(例外を起こした命令か，割り込みで取得しようとした命令のPC．同上)
+    int             jump_pc;                          // 直前の実行でハンドラへ飛んだときに戻り先として書き込むPC(例外を起こした命令か，割り込みでフェッチしようとした命令のPC．同上)
     register_t      handler_pc;                       // 直前の実行でハンドラへ飛んだときの，飛び先のハンドラの番地のレジスタの値(同上)
-    bit             handler_redirected;               // 直前の実行でハンドラへ飛んだ次のサイクルに，ハンドラの番地から取得し直すと決まっていたか(同上)
+    bit             handler_redirected;               // 直前の実行でハンドラへ飛んだ次のサイクルに，ハンドラの番地からフェッチし直すと決まっていたか(同上)
     int             end_pc;                           // 正常終了を表す命令の番地
     machine_queue_t rom_tail;                         // 実行前にROMの末尾(最後の命令をROMの命令数の上限の直前の番地に揃える位置)へ置く命令列
     machine_queue_t user_code;                        // 実行前に領域の先頭へ直接置く，ユーザーモードの命令列(空なら置かない)
@@ -315,7 +315,7 @@ module cpu_tb;
     // ROMの先頭へ置く命令列と領域の先頭へ置く命令列の末尾には，それぞれの中で自分自身へジャンプし続ける，正常終了を表す命令を付ける．
     // 実行の終わり方と，終えた時点のレジスタの値を残す．停止した場合のレジスタの値は，停止を検出した
     // 時点のもの(初期値へ戻る前)になる．ハンドラへ飛んで終わった場合のレジスタの値は，ハンドラへ飛んだ直後(ハンドラの命令を実行する前)のものになる．
-    // 実行中にカーネルモードでメインメモリから命令を取得した場合は，不一致として表示する．
+    // 実行中にカーネルモードでメインメモリから命令をフェッチした場合は，不一致として表示する．
     // 末尾に正常終了を表す命令を付けない場合(命令を置けない番地へ進む場合の検証)は2番目の引数を0に，
     // 前の実行でメモリへ書いた値を残す場合は3番目の引数を1に，
     // ハンドラへ飛んだところで終わらせずに，ハンドラから実行を続ける場合は4番目の引数を0にする
@@ -324,7 +324,7 @@ module cpu_tb;
         bit        unreachable_halt;                         // このサイクルに，命令を置けない番地へ進んだことで停止するか
         int        unreachable_pc;                           // その停止で停止する番地
         bit        handler_jumped;                           // このサイクルに，例外ハンドラか割り込みハンドラへ飛ぶか
-        bit        fetched_from_ram_in_kernel_mode = 1'b0;   // 実行中に，カーネルモードでメインメモリから命令を取得したか
+        bit        fetched_from_ram_in_kernel_mode = 1'b0;   // 実行中に，カーネルモードでメインメモリから命令をフェッチしたか
 
         // ROMの命令列の直後の番地を正常終了を表す命令の番地とし，そこに自分自身へジャンプする命令を置く
         end_pc = body.size();
@@ -366,13 +366,13 @@ module cpu_tb;
         end
         resetn = 1'b1;
 
-        // 実行段が取得し直すサイクルに先行取得する即値のジャンプが届いたかを，まだ届いていない状態から数え始める
+        // 実行段がフェッチし直すサイクルに飛び先をプリフェッチする即値のジャンプが届いたかを，まだ届いていない状態から数え始める
         redirect_met_early_jump = 1'b0;
 
         // 停止・ハンドラへ飛ぶ・正常終了・打ち切りのいずれかに至るまで1サイクルずつ進める
         for (int cycle = 0; ; cycle++) begin
             // カーネルモードで命令を置けない番地(ROMへ渡せる幅に収まらない番地)へ進んで停止する場合は，CPUがその番地をどこにも残さないため，
-            // 停止する前のこのサイクルのうちに，停止するかとその番地(取得用のプログラムカウンタ)を控える
+            // 停止する前のこのサイクルのうちに，停止するかとその番地(フェッチ用のプログラムカウンタ)を控える
             unreachable_halt =
                 // カーネルモードである
                 dut.alu_sv_0.kernel_mode
@@ -391,12 +391,12 @@ module cpu_tb;
                 // 割り込みハンドラへ飛ぶかを控える(割り込みと例外は同じサイクルに起きない)
                 jumped_by_interrupt = dut.alu_sv_0.interrupt_jump;
 
-                // 割り込みなら取得しようとした命令のPCと割り込みハンドラの番地，例外なら例外を起こした命令のPCと例外ハンドラの番地
+                // 割り込みならフェッチしようとした命令のPCと割り込みハンドラの番地，例外なら例外を起こした命令のPCと例外ハンドラの番地
                 jump_pc    = jumped_by_interrupt ? dut.alu_sv_0.fetch_pc : dut.alu_sv_0.exception_pc;
                 handler_pc = dut.alu_sv_0.register[jumped_by_interrupt ? IENTRY_ADDR : EENTRY_ADDR];
             end
 
-            // 実行段が取得し直すと決まったサイクルに，先行取得する即値のジャンプが届いたかを控える
+            // 実行段がフェッチし直すと決まったサイクルに，飛び先をプリフェッチする即値のジャンプが届いたかを控える
             if (dut.alu_sv_0.ex_redirects && dut.alu_sv_0.push_early_jump) begin
                 redirect_met_early_jump = 1'b1;
             end
@@ -408,8 +408,8 @@ module cpu_tb;
             // ここまでに経たサイクル数を，所要サイクル数として控える
             cycles = cycle + 1;
 
-            // カーネルモードでメインメモリから命令を取得しているかを控える
-            // (取得を始めたサイクルに停止などでループを抜けても見逃さないよう，抜けるかを判定する前に控える)
+            // カーネルモードでメインメモリから命令をフェッチしているかを控える
+            // (フェッチを始めたサイクルに停止などでループを抜けても見逃さないよう，抜けるかを判定する前に控える)
             if (dut.alu_sv_0.fetching_from_ram && dut.alu_sv_0.kernel_mode) begin
                 fetched_from_ram_in_kernel_mode = 1'b1;
             end
@@ -429,7 +429,7 @@ module cpu_tb;
                 // かつ，ハンドラへ飛んだところで終わらせる
                 && stop_at_handler_jump
             ) begin
-                // ハンドラの番地から取得し直すと決まったかを控える
+                // ハンドラの番地からフェッチし直すと決まったかを控える
                 handler_redirected = dut.alu_sv_0.redirect_pending && dut.alu_sv_0.redirect_pc == handler_pc;
 
                 // ハンドラへ飛んだところで終わる
@@ -465,9 +465,9 @@ module cpu_tb;
             #1;
         end
 
-        // カーネルモードでメインメモリから命令を取得していれば，不一致として表示する(カーネルモードの命令はROMからだけ取得する)
+        // カーネルモードでメインメモリから命令をフェッチしていれば，不一致として表示する(カーネルモードの命令はROMからだけフェッチする)
         if (fetched_from_ram_in_kernel_mode) begin
-            fail($sformatf("カーネルモードでメインメモリから命令を取得した"));
+            fail($sformatf("カーネルモードでメインメモリから命令をフェッチした"));
         end
 
         // 実行を終えた時点のレジスタの値を写し取る
@@ -582,7 +582,7 @@ module cpu_tb;
     endfunction
 
     // 直前の実行が，指定したPCの命令で指定した原因の例外を起こし，例外ハンドラへ飛んで終わったことを確かめる．
-    // 戻り先・原因のレジスタ，カーネルモードへの切り替え，例外ハンドラの番地からの取得し直しを確かめる
+    // 戻り先・原因のレジスタ，カーネルモードへの切り替え，例外ハンドラの番地からのフェッチし直しを確かめる
     function automatic void expect_exception_jump(input int pc, input exception_cause_enum cause);
         // 例外ハンドラへ飛んで終わっていない
         if (
@@ -609,13 +609,13 @@ module cpu_tb;
         // カーネルモードに切り替わる
         expect_kernel_mode(1'b1);
 
-        // 例外ハンドラの番地から取得し直す
+        // 例外ハンドラの番地からフェッチし直す
         if (!handler_redirected) begin
-            fail($sformatf("例外ハンドラの番地(%0d)から取得し直していない", handler_pc));
+            fail($sformatf("例外ハンドラの番地(%0d)からフェッチし直していない", handler_pc));
         end
     endfunction
 
-    // 直前の実行が，指定したPCの命令を取得する前に割り込みハンドラへ飛んで終わったことを確かめる
+    // 直前の実行が，指定したPCの命令をフェッチする前に割り込みハンドラへ飛んで終わったことを確かめる
     function automatic void expect_interrupt_jump(
         input int                  pc,                      // 割り込みで止めた命令のPC
         input exception_cause_enum cause = EXCEPTION_NONE   // 割り込みハンドラへ飛ぶ前の例外の原因
@@ -632,12 +632,12 @@ module cpu_tb;
             return;
         end
 
-        // 取得しようとした命令のPCが違う
+        // フェッチしようとした命令のPCが違う
         if (regs[PC_ADDR] != pc) begin
             fail($sformatf("割り込みで止めた命令のPC: 期待値%0d，実際%0d", pc, regs[PC_ADDR]));
         end
 
-        // 戻り先に，取得しようとした命令のPCが入る
+        // 戻り先に，フェッチしようとした命令のPCが入る
         expect_reg(KRET_ADDR, pc);
 
         // 例外の原因のレジスタは割り込みでは書き換わらず，割り込みハンドラへ飛ぶ前の値のまま残る
@@ -646,9 +646,9 @@ module cpu_tb;
         // カーネルモードに切り替わる
         expect_kernel_mode(1'b1);
 
-        // 割り込みハンドラの番地から取得し直す
+        // 割り込みハンドラの番地からフェッチし直す
         if (!handler_redirected) begin
-            fail($sformatf("割り込みハンドラの番地(%0d)から取得し直していない", handler_pc));
+            fail($sformatf("割り込みハンドラの番地(%0d)からフェッチし直していない", handler_pc));
         end
     endfunction
 
@@ -958,8 +958,8 @@ module cpu_tb;
         expect_end();
         expect_reg(1, 32'd2);
 
-        // DIV・RMの直後(先読みされる番地)のMOVでPCをr4・r6へ代入する
-        `BEGIN_TEST("先読みされた命令がPCを読むとその命令の番地が読める");
+        // DIV・RMの直後(プリフェッチされる番地)のMOVでPCをr4・r6へ代入する
+        `BEGIN_TEST("プリフェッチされた命令がPCを読むとその命令の番地が読める");
         run('{movi(1, 32'd9), movi(2, 32'd4), div(1, 2, 3, NO_IMM), movr(4, PC_ADDR),
               rm(4'hf, 6'h00, 5, im(32'h100)), movr(6, PC_ADDR)});
 
@@ -969,7 +969,7 @@ module cpu_tb;
         expect_reg(6, 32'd5);
 
         // DIVの直後のADDで，rs1・rs2のそれぞれにPCを指定してr0(値0)と足す
-        `BEGIN_TEST("先読みされた命令がrs1・rs2のどちらでPCを読んでもその命令の番地が読める");
+        `BEGIN_TEST("プリフェッチされた命令がrs1・rs2のどちらでPCを読んでもその命令の番地が読める");
         run('{movi(1, 32'd9), movi(2, 32'd4), div(1, 2, 3, NO_IMM), add(PC_ADDR, 0, 4),
               div(1, 2, 3, NO_IMM), add(0, PC_ADDR, 5)});
 
@@ -1094,8 +1094,8 @@ module cpu_tb;
         expect_end();
         expect_reg(1, 32'd5);
 
-        // メモリへ書いた5をRMでr1へ読み戻し，直後(先読みされる番地)のEQでr2の5と比較して2つ先へ分岐する
-        `BEGIN_TEST("先読みされた分岐は直前のRMで読んだ値を比較し，自身の番地から分岐する");
+        // メモリへ書いた5をRMでr1へ読み戻し，直後(プリフェッチされる番地)のEQでr2の5と比較して2つ先へ分岐する
+        `BEGIN_TEST("プリフェッチされた分岐は直前のRMで読んだ値を比較し，自身の番地から分岐する");
         run('{movi(2, 32'd5), movi(4, 32'd5), wm(4'hf, 6'h00, 4, im(32'h100)),
               rm(4'hf, 6'h00, 1, im(32'h100)), eq(1, 2, im(2)), movi(3, 32'd1)});
 
@@ -1161,8 +1161,8 @@ module cpu_tb;
         expect_reg(5, 32'h8000);
         expect_mem32(32'h7ffc, 32'd2);
 
-        // DIVで求めた6番地の関数を直後(先読みされる番地)のCALLで呼び，関数の中はRMの直後のRETで戻る
-        `BEGIN_TEST("先読みされたCALL・RETもスタックを読み書きして呼び出し・復帰する");
+        // DIVで求めた6番地の関数を直後(プリフェッチされる番地)のCALLで呼び，関数の中はRMの直後のRETで戻る
+        `BEGIN_TEST("プリフェッチされたCALL・RETもスタックを読み書きして呼び出し・復帰する");
         run('{movi(1, 32'd24), movi(2, 32'd4), div(1, 2, 3, NO_IMM), call(3, NO_IMM), movr(5, SP_ADDR),
               jmp(6'h00, im(8)), rm(4'hf, 6'h00, 7, im(32'h100)), ret()});
 
@@ -1451,7 +1451,7 @@ module cpu_tb;
         expect_halt(0);
     endtask
 
-    // 仕様で定めた読み書きの可否に基づき，その番地のレジスタをカーネルモードで命令のオペランドとして読めるかを返す
+    // 仕様で定めた読み書きの可否に基づき，そのレジスタ番号のレジスタをカーネルモードで命令のオペランドとして読めるかを返す
     function automatic bit spec_readable(input addr_t addr);
         case (addr) inside
             [6'h00:6'h19], [6'h1c:6'h21], 6'h26, 6'h2a, 6'h31: return 1'b1;
@@ -1459,7 +1459,7 @@ module cpu_tb;
         endcase
     endfunction
 
-    // 仕様で定めた読み書きの可否に基づき，その番地のレジスタをカーネルモードで命令のオペランドとして書けるかを返す
+    // 仕様で定めた読み書きの可否に基づき，そのレジスタ番号のレジスタをカーネルモードで命令のオペランドとして書けるかを返す
     function automatic bit spec_writable(input addr_t addr);
         case (addr) inside
             [6'h00:6'h15], [6'h17:6'h19], 6'h1d, 6'h1e, [6'h22:6'h28], 6'h2a, [6'h2d:6'h31]: return 1'b1;
@@ -1467,8 +1467,8 @@ module cpu_tb;
         endcase
     endfunction
 
-    // 仕様で定めた読み書きの可否に基づき，その番地のレジスタがユーザーモードでも読み書きの対象にできるかを返す．
-    // できる番地の読み書きの可否は，カーネルモードと同じになる
+    // 仕様で定めた読み書きの可否に基づき，そのレジスタ番号のレジスタがユーザーモードでも読み書きの対象にできるかを返す．
+    // できるレジスタ番号のレジスタの読み書きの可否は，カーネルモードと同じになる
     function automatic bit spec_user_accessible(input addr_t addr);
         case (addr) inside
             KENTRY_ADDR, KRET_ADDR, UBASE_ADDR, USIZE_ADDR, EENTRY_ADDR, ECAUSE_ADDR, IENTRY_ADDR, TINTERVAL_ADDR, TCOUNT_ADDR, [6'h20:6'h3f]: return 1'b0;
@@ -1487,7 +1487,7 @@ module cpu_tb;
         return {set_user_region(), movi(KRET_ADDR, start_pc), sysret()};
     endfunction
 
-    // 全番地のレジスタの，カーネルモード・ユーザーモードそれぞれでの読み書き可否
+    // 全レジスタ番号のレジスタの，カーネルモード・ユーザーモードそれぞれでの読み書き可否
     task automatic test_register_access();
         for (int addr = 0; addr <= REGISTER_MAX_ADDR; addr++) begin
             bit                  user_readable;  // ユーザーモードで読み出せるか
@@ -1511,7 +1511,7 @@ module cpu_tb;
                 begin_test($sformatf("レジスタ0x%02hをカーネルモードで読み出すと停止する", addr));
             end
 
-            // その番地のレジスタをMOVでr2へ読み出す
+            // そのレジスタ番号のレジスタをMOVでr2へ読み出す
             run('{movi(1, 32'h77), movr(2, addr)});
 
             // 読み出せるなら正常終了し，読み出せないならMOVの番地で停止してr2は書き換わらない
@@ -1531,7 +1531,7 @@ module cpu_tb;
                 begin_test($sformatf("レジスタ0x%02hへカーネルモードで書き込むと停止する", addr));
             end
 
-            // その番地のレジスタへMOVで0を書き込む
+            // そのレジスタ番号のレジスタへMOVで0を書き込む
             run('{nop(), movi(addr, 32'h0)});
 
             // 書き込めるなら正常終了し，書き込めないならMOVの番地で停止する
@@ -1550,7 +1550,7 @@ module cpu_tb;
                 begin_test($sformatf("レジスタ0x%02hをユーザーモードで読み出すと例外を起こす", addr));
             end
 
-            // ユーザーモードへ移ってから，その番地のレジスタをMOVでr2へ読み出す
+            // ユーザーモードへ移ってから，そのレジスタ番号のレジスタをMOVでr2へ読み出す
             user_code = '{movi(1, 32'h77), movr(2, addr)};
             run(enter_user_mode());
 
@@ -1572,7 +1572,7 @@ module cpu_tb;
                 begin_test($sformatf("レジスタ0x%02hへユーザーモードで書き込むと例外を起こす", addr));
             end
 
-            // ユーザーモードへ移ってから，その番地のレジスタへMOVで0を書き込む
+            // ユーザーモードへ移ってから，そのレジスタ番号のレジスタへMOVで0を書き込む
             user_code = '{nop(), movi(addr, 32'h0)};
             run(enter_user_mode());
 
@@ -1596,27 +1596,27 @@ module cpu_tb;
 
     // 命令の種類ごとに，実際に使うオペランドだけが読み書き可否の判定対象になるか
     task automatic test_operand_checks();
-        // 読み込み不可の番地として0x1b，書き込み不可の番地としてPCを，使うオペランド・使わないオペランドに入れた命令
+        // 読み出し不可のレジスタ番号として0x1b，書き込み不可のレジスタ番号としてPCを，使うオペランド・使わないオペランドに入れた命令
         operand_case_t cases[$] = '{
-            '{$sformatf("即値を使うMOVはrs1が読み込み不可でも停止しない"),       mov(4'hf, 6'h1b, 1, im(5)),                   1'b0},
-            '{$sformatf("即値でシフト量を指定するとrs2が読み込み不可でも停止しない"), sll(1, 6'h1b, 3, im(1)),                  1'b0},
-            '{$sformatf("NOTはrs2が読み込み不可でも停止しない"),                   raw(P_TYPE, NOT, 1, 6'h1b, 3, NO_IMM),        1'b0},
+            '{$sformatf("即値を使うMOVはrs1が読み出し不可でも停止しない"),       mov(4'hf, 6'h1b, 1, im(5)),                   1'b0},
+            '{$sformatf("即値でシフト量を指定するとrs2が読み出し不可でも停止しない"), sll(1, 6'h1b, 3, im(1)),                  1'b0},
+            '{$sformatf("NOTはrs2が読み出し不可でも停止しない"),                   raw(P_TYPE, NOT, 1, 6'h1b, 3, NO_IMM),        1'b0},
             '{$sformatf("imm未使用のDIVは余りの格納先が書き込み不可でも停止しない"), div(1, 2, 3, {1'b0, 26'h0, PC_ADDR}),       1'b0},
-            '{$sformatf("即値の番地へのJMPはrs1が読み込み不可でも停止しない"),     jmp(6'h1b, im(2)),                            1'b0},
-            '{$sformatf("即値の番地のRMはrs1が読み込み不可でも停止しない"),       rm(4'hf, 6'h1b, 3, im(32'h100)),              1'b0},
+            '{$sformatf("即値の番地へのJMPはrs1が読み出し不可でも停止しない"),     jmp(6'h1b, im(2)),                            1'b0},
+            '{$sformatf("即値の番地のRMはrs1が読み出し不可でも停止しない"),       rm(4'hf, 6'h1b, 3, im(32'h100)),              1'b0},
             '{$sformatf("WMは使わないrdが書き込み不可でも停止しない"),             raw(M_TYPE, WM, 0, 2, PC_ADDR, im(32'h100)),  1'b0},
-            '{$sformatf("rs2でシフト量を指定するとrs2が読み込み不可なら停止する"), sll(1, 6'h1b, 3, NO_IMM),                   1'b1},
+            '{$sformatf("rs2でシフト量を指定するとrs2が読み出し不可なら停止する"), sll(1, 6'h1b, 3, NO_IMM),                   1'b1},
             '{$sformatf("imm使用のDIVは余りの格納先が書き込み不可なら停止する"),   div(1, 2, 3, im(PC_ADDR)),                    1'b1},
-            '{$sformatf("imm使用のDIVは余りの格納先が番地の上限を超えると停止する"), div(1, 2, 3, im(REGISTER_MAX_ADDR + 1)),       1'b1},
+            '{$sformatf("imm使用のDIVは余りの格納先がレジスタ番号の上限を超えると停止する"), div(1, 2, 3, im(REGISTER_MAX_ADDR + 1)),       1'b1},
             '{$sformatf("imm使用のDIVは余りの格納先の上位ビットが立つと停止する"),  div(1, 2, 3, im(32'h41)),                     1'b1},
             '{$sformatf("imm使用のDIVは余りの格納先の最上位ビットが立つと停止する"), div(1, 2, 3, im(32'h8000_0001)),              1'b1},
-            '{$sformatf("レジスタの番地へのJMPはrs1が読み込み不可なら停止する"),   jmp(6'h1b, NO_IMM),                           1'b1},
-            '{$sformatf("レジスタの番地へのCALLはrs1が読み込み不可なら停止する"),  call(6'h1b, NO_IMM),                          1'b1},
-            '{$sformatf("分岐はrs1が読み込み不可なら停止する"),                   eq(6'h1b, 0, im(1)),                          1'b1},
+            '{$sformatf("レジスタの番地へのJMPはrs1が読み出し不可なら停止する"),   jmp(6'h1b, NO_IMM),                           1'b1},
+            '{$sformatf("レジスタの番地へのCALLはrs1が読み出し不可なら停止する"),  call(6'h1b, NO_IMM),                          1'b1},
+            '{$sformatf("分岐はrs1が読み出し不可なら停止する"),                   eq(6'h1b, 0, im(1)),                          1'b1},
             '{$sformatf("RMは書き込み先が書き込み不可なら停止する"),               rm(4'hf, 6'h00, PC_ADDR, im(32'h100)),        1'b1},
-            '{$sformatf("WMは書き込むデータのrs2が読み込み不可なら停止する"),     wm(4'hf, 6'h00, 6'h1b, im(32'h100)),          1'b1},
-            '{$sformatf("RMRは番地の基準のrs1が読み込み不可なら停止する"),       rmr(4'hf, 6'h1b, 3, im(0)),                   1'b1},
-            '{$sformatf("WMRは書き込むデータのrs2が読み込み不可なら停止する"),   wmr(4'hf, 2, 6'h1b, im(0)),                   1'b1}
+            '{$sformatf("WMは書き込むデータのrs2が読み出し不可なら停止する"),     wm(4'hf, 6'h00, 6'h1b, im(32'h100)),          1'b1},
+            '{$sformatf("RMRは番地の基準のrs1が読み出し不可なら停止する"),       rmr(4'hf, 6'h1b, 3, im(0)),                   1'b1},
+            '{$sformatf("WMRは書き込むデータのrs2が読み出し不可なら停止する"),   wmr(4'hf, 2, 6'h1b, im(0)),                   1'b1}
         };
 
         foreach (cases[i]) begin
@@ -1961,7 +1961,7 @@ module cpu_tb;
         expect_reg(1, 32'd1);
 
         // 領域の大きさを0のままユーザーモードへ移る
-        `BEGIN_TEST("ユーザーモードで領域の大きさが0なら，最初の命令の取得で例外を起こす");
+        `BEGIN_TEST("ユーザーモードで領域の大きさが0なら，最初の命令のフェッチで例外を起こす");
         user_size = 0;
         user_code = '{movi(1, 32'd1)};
         run(enter_user_mode());
@@ -1987,7 +1987,7 @@ module cpu_tb;
         expect_exception_jump(32'h2000_0000, EXCEPTION_FETCH);
 
         // 領域の先頭をメモリの末尾の近くにし，領域の大きさをメモリの末尾より先まで広げて，メモリの番地が容量と同じになる番地へジャンプする
-        `BEGIN_TEST("ユーザーモードで，命令を取り出すメモリの番地が容量以上になると例外を起こす");
+        `BEGIN_TEST("ユーザーモードで，命令をフェッチするメモリの番地が容量以上になると例外を起こす");
         user_base = ram_p::RAM_SIZE - 32'h1000;
         user_size = 32'h2000;
         user_code = '{jmp(6'h00, im(32'h1000 / 8))};
@@ -1997,7 +1997,7 @@ module cpu_tb;
         expect_exception_jump(32'h1000 / 8, EXCEPTION_FETCH);
 
         // 領域の先頭をメモリの末尾の近くにし，領域の大きさを持てる最大の値にして，メモリの番地が容量の2倍になる番地へジャンプする
-        `BEGIN_TEST("ユーザーモードで，命令を取り出すメモリの番地が容量の2倍以上になると例外を起こす");
+        `BEGIN_TEST("ユーザーモードで，命令をフェッチするメモリの番地が容量の2倍以上になると例外を起こす");
         user_base = ram_p::RAM_SIZE - 32'h1000;
         user_size = ram_p::RAM_SIZE * 2 - 8;
         user_code = '{jmp(6'h00, im((ram_p::RAM_SIZE + 32'h1000) / 8))};
@@ -2051,7 +2051,7 @@ module cpu_tb;
 
         // 領域の大きさ・戻り先を設定した後，領域の先頭の番地を1本目のパイプラインで書き換えてすぐにSYSRETを実行する．
         // 書き換える前の番地は命令を置かない0番地とし，書き換えた後の番地にはr2への代入を置く
-        `BEGIN_TEST("直前に1本目で書き込んだ領域の先頭の番地でユーザーモードの命令を取得する");
+        `BEGIN_TEST("直前に1本目で書き込んだ領域の先頭の番地でユーザーモードの命令をフェッチする");
         user_code = '{movi(2, 32'd2)};
         run('{movi(USIZE_ADDR, USER_SIZE_DEFAULT), movi(KRET_ADDR, 32'd0), movi(UBASE_ADDR, 32'd0),
               movi(UBASE_ADDR, USER_BASE_DEFAULT), sysret()});
@@ -2061,7 +2061,7 @@ module cpu_tb;
         expect_reg(2, 32'd2);
 
         // 領域の先頭の番地を命令を置かない0番地にした後，NOPを先頭とする同時実行の2番目で書き換えてすぐにSYSRETを実行する
-        `BEGIN_TEST("直前に2本目で書き込んだ領域の先頭の番地でユーザーモードの命令を取得する");
+        `BEGIN_TEST("直前に2本目で書き込んだ領域の先頭の番地でユーザーモードの命令をフェッチする");
         user_code = '{movi(2, 32'd2)};
         run('{movi(USIZE_ADDR, USER_SIZE_DEFAULT), movi(KRET_ADDR, 32'd0), movi(UBASE_ADDR, 32'd0),
               nop(), movi(UBASE_ADDR, USER_BASE_DEFAULT), sysret()});
@@ -2071,7 +2071,7 @@ module cpu_tb;
         expect_reg(2, 32'd2);
 
         // 領域の大きさを0にした後，NOPを先頭とする同時実行の2番目で書き換えてすぐにSYSRETを実行する
-        `BEGIN_TEST("直前に2本目で書き込んだ領域の大きさでユーザーモードの命令を取得する");
+        `BEGIN_TEST("直前に2本目で書き込んだ領域の大きさでユーザーモードの命令をフェッチする");
         user_code = '{movi(2, 32'd2)};
         run('{movi(UBASE_ADDR, USER_BASE_DEFAULT), movi(KRET_ADDR, 32'd0), movi(USIZE_ADDR, 32'd0),
               nop(), movi(USIZE_ADDR, USER_SIZE_DEFAULT), sysret()});
@@ -2081,7 +2081,7 @@ module cpu_tb;
         expect_reg(2, 32'd2);
 
         // メモリから領域の先頭の番地へ読み込んだ直後にSYSRETを実行する
-        `BEGIN_TEST("直前にメモリから読み込んだ領域の先頭の番地でユーザーモードの命令を取得する");
+        `BEGIN_TEST("直前にメモリから読み込んだ領域の先頭の番地でユーザーモードの命令をフェッチする");
         user_code = '{movi(2, 32'd2)};
         run('{movi(USIZE_ADDR, USER_SIZE_DEFAULT), movi(KRET_ADDR, 32'd0), movi(1, USER_BASE_DEFAULT),
               wm(4'hf, 6'h00, 1, im(32'h100)), rm(4'hf, 6'h00, UBASE_ADDR, im(32'h100)), sysret()});
@@ -2189,12 +2189,12 @@ module cpu_tb;
         expect_end();
         expect_reg(1, 32'h8765_4321);
 
-        // 取得段で検出する例外として，領域の外の番地へジャンプする
-        `BEGIN_TEST("命令を取り出す番地が範囲外の例外から，例外ハンドラへ飛んで戻り先と原因を読める");
+        // フェッチ段で検出する例外として，領域の外の番地へジャンプする
+        `BEGIN_TEST("命令をフェッチする番地が範囲外の例外から，例外ハンドラへ飛んで戻り先と原因を読める");
         user_code = '{jmp(6'h00, im(USER_SIZE_DEFAULT / 8))};
         run_to_exception_handler();
 
-        // ジャンプ先のPCと，命令の取得の原因が読める
+        // ジャンプ先のPCと，命令のフェッチの原因が読める
         expect_exception_handler(USER_SIZE_DEFAULT / 8, EXCEPTION_FETCH);
 
         // 確認段で検出する例外として，どの命令タイプにも割り当てていない命令コードの命令を実行する
@@ -2241,12 +2241,12 @@ module cpu_tb;
         expect_exception_handler(1, EXCEPTION_MEMORY);
         expect_mem32(USER_BASE_DEFAULT + USER_SIZE_DEFAULT, 32'h0);
 
-        // ユーザーモードで読めないタクトスイッチを読み，書き込み先をレジスタ番地の上限より大きくする
+        // ユーザーモードで読めないタクトスイッチを読み，書き込み先をレジスタ番号の上限より大きくする
         `BEGIN_TEST("ユーザーモードで読めないレジスタを使い，ほかの条件にも当たる命令は，不正な命令の例外を起こす");
         user_code = '{nop(), movr(REGISTER_MAX_ADDR + 1, BTN_ADDR)};
         run(enter_user_mode());
 
-        // 書き込み先がレジスタ番地の上限を超えるため，カーネルモードでも実行できない命令として扱う
+        // 書き込み先がレジスタ番号の上限を超えるため，カーネルモードでも実行できない命令として扱う
         expect_exception_jump(1, EXCEPTION_ILLEGAL);
 
         // 命令タイプに定義されていないfuncの命令を実行する
@@ -2394,8 +2394,8 @@ module cpu_tb;
     task automatic test_interrupt();
         int timer_reads[$];          // TCOUNTを読み出す前のNOPの数を変えながら実行したときの，各実行で読み出したTCOUNT
         bit tcount_write_from_memory[2] = '{1'b0, 1'b1};  // TCOUNTへ書き込む命令の種類(0: 即値の代入，1: メモリからの読み込み)
-        int interrupted_after_div;   // 割り込み周期を変えながら実行したうち，割り算の次の命令を取得する前に割り込まれた回数
-        int interrupted_after_jump;  // 割り込み周期を変えながら実行したうち，ジャンプの飛び先の命令を取得する前に割り込まれた回数
+        int interrupted_after_div;   // 割り込み周期を変えながら実行したうち，割り算の次の命令をフェッチする前に割り込まれた回数
+        int interrupted_after_jump;  // 割り込み周期を変えながら実行したうち，ジャンプの飛び先の命令をフェッチする前に割り込まれた回数
         int stop_pc;                 // 割り算・ジャンプを含む命令列を割り込み周期を変えながら実行するテストケースで，割り込みで止めた命令のPC(割り込まれずに正常終了した場合は，正常終了を表す命令のPC)
 
         // 0以外を書き込んで実行した後に，リセットしてから読み出す(リセットで0に戻ることを確かめるため)．
@@ -2476,7 +2476,7 @@ module cpu_tb;
         expect_numbered_movs_until(15, 15);
 
         // 割り込みハンドラをROMのPC 6に置き，ユーザーモードで15命令を実行し続ける間にタイマーが割り込み周期に達するようにする
-        `BEGIN_TEST("ユーザーモードの実行はタイマーが割り込み周期に達すると割り込まれ，取得しようとした命令より前の命令だけを実行して割り込みハンドラへ飛ぶ");
+        `BEGIN_TEST("ユーザーモードの実行はタイマーが割り込み周期に達すると割り込まれ，フェッチしようとした命令より前の命令だけを実行して割り込みハンドラへ飛ぶ");
         user_code = numbered_movs(15);
         run({movi(IENTRY_ADDR, 32'd6), movi(TINTERVAL_ADDR, 32'd60), enter_user_mode()});
 
@@ -2563,7 +2563,7 @@ module cpu_tb;
 
         // 割り算の実行中にタイマーが割り込み周期に達する場合を含むよう，割り込み周期を変えながら，割り算を含む命令列をユーザーモードで実行する．割り込みハンドラはROMのPC 6に置く．
         // 長い割り込み周期では，割り込まれる前に正常終了する
-        `BEGIN_TEST("割り算の実行中にタイマーが割り込み周期に達しても，割り算を完了してから，次の命令を取得する前に割り込みハンドラへ飛ぶ");
+        `BEGIN_TEST("割り算の実行中にタイマーが割り込み周期に達しても，割り算を完了してから，次の命令をフェッチする前に割り込みハンドラへ飛ぶ");
         interrupted_after_div = 0;
 
         // 割り込み周期を2サイクルずつ長くしながら実行する
@@ -2595,9 +2595,9 @@ module cpu_tb;
             end
         end
 
-        // 割り算は30サイクル以上かかり，その間にタイマーが割り込み周期に達しやすいため，多くの割り込み周期で，割り算の次の命令を取得する前に割り込まれる
+        // 割り算は30サイクル以上かかり，その間にタイマーが割り込み周期に達しやすいため，多くの割り込み周期で，割り算の次の命令をフェッチする前に割り込まれる
         if (interrupted_after_div < 10) begin
-            fail($sformatf("割り算の次の命令を取得する前に割り込まれた回数が少ない(%0d)", interrupted_after_div));
+            fail($sformatf("割り算の次の命令をフェッチする前に割り込まれた回数が少ない(%0d)", interrupted_after_div));
         end
 
         // ジャンプの直後にタイマーが割り込み周期に達する場合を含むよう，割り込み周期を変えながら，PC 1でPC 3へジャンプする命令列をユーザーモードで実行する．
@@ -2640,13 +2640,13 @@ module cpu_tb;
             end
         end
 
-        // ジャンプの飛び先を取得する前に割り込まれる割り込み周期がある
+        // ジャンプの飛び先をフェッチする前に割り込まれる割り込み周期がある
         if (interrupted_after_jump == 0) begin
-            fail($sformatf("ジャンプの飛び先の命令を取得する前に割り込まれた回数が0である"));
+            fail($sformatf("ジャンプの飛び先の命令をフェッチする前に割り込まれた回数が0である"));
         end
 
         // 割り込み周期を2サイクルにしてから，カーネルモードで数命令を実行し，ユーザーモードへ移る．割り込みハンドラはROMのPC 9に置く
-        `BEGIN_TEST("カーネルモードの間にタイマーが割り込み周期に達しても割り込みハンドラへ飛ばず，SYSRETでユーザーモードへ戻った直後，戻り先の命令を取得する前に飛ぶ");
+        `BEGIN_TEST("カーネルモードの間にタイマーが割り込み周期に達しても割り込みハンドラへ飛ばず，SYSRETでユーザーモードへ戻った直後，戻り先の命令をフェッチする前に飛ぶ");
         user_code = '{movi(1, 32'd1)};
         run({movi(IENTRY_ADDR, 32'd9), movi(TINTERVAL_ADDR, 32'd2), nop(), nop(), movi(5, 32'd5), enter_user_mode()});
 
@@ -2657,18 +2657,18 @@ module cpu_tb;
 
         // ユーザーモードのPC 0でシステムコールを呼ぶ．システムコールハンドラ(ROMのPC 6)は，割り込み周期を2サイクルにし，数命令を実行してからSYSRETで戻る．
         // 割り込みハンドラはROMのPC 11(正常終了を表す命令)に置く
-        `BEGIN_TEST("システムコールハンドラの実行中にタイマーが割り込み周期に達すると，SYSRETで戻った直後，戻り先の命令を取得する前に割り込みハンドラへ飛ぶ");
+        `BEGIN_TEST("システムコールハンドラの実行中にタイマーが割り込み周期に達すると，SYSRETで戻った直後，戻り先の命令をフェッチする前に割り込みハンドラへ飛ぶ");
         user_code = '{syscall(), movi(1, 32'd1)};
         run({movi(KENTRY_ADDR, 32'd6), movi(IENTRY_ADDR, 32'd11), enter_user_mode(),
              movi(TINTERVAL_ADDR, 32'd2), nop(), nop(), nop(), sysret()});
 
-        // システムコールの戻り先(PC 1)の命令を取得する前に割り込まれ，その命令は実行しない
+        // システムコールの戻り先(PC 1)の命令をフェッチする前に割り込まれ，その命令は実行しない
         expect_interrupt_jump(1);
         expect_reg(1, 32'd0);
 
         // 割り込み周期を1サイクルにして割り込みを保留中にしたまま，領域の外のPCへSYSRETで移る．
         // 割り込みハンドラ(ROMのPC 7)は，割り込み周期を0にし，戻り先をRAXへ控えてSYSRETで戻る．例外ハンドラ(ROMのPC 10)は戻り先と原因を読む
-        `BEGIN_TEST("命令を取り出す番地が範囲外の例外より先に割り込みハンドラへ飛び，割り込みハンドラから戻った後にその例外を起こす");
+        `BEGIN_TEST("命令をフェッチする番地が範囲外の例外より先に割り込みハンドラへ飛び，割り込みハンドラから戻った後にその例外を起こす");
         run({movi(EENTRY_ADDR, 32'd10), movi(IENTRY_ADDR, 32'd7), movi(TINTERVAL_ADDR, 32'd1), enter_user_mode(USER_SIZE_DEFAULT / 8),
              movi(TINTERVAL_ADDR, 32'd0), movr(RAX_ADDR, KRET_ADDR), sysret(),
              movr(1, KRET_ADDR), movr(2, ECAUSE_ADDR)}, 1'b1, 1'b0, 1'b0);
@@ -2722,7 +2722,7 @@ module cpu_tb;
         user_code = '{movi(1, 32'd1)};
         run({movi(IENTRY_ADDR, 32'd10), movi(TINTERVAL_ADDR, 32'd1), nop(), nop(), movi(TINTERVAL_ADDR, 32'd0), movi(TINTERVAL_ADDR, 32'd1000), enter_user_mode()});
 
-        // ユーザーモードの最初の命令を取得する前に割り込む
+        // ユーザーモードの最初の命令をフェッチする前に割り込む
         expect_interrupt_jump(0);
         expect_reg(1, 32'd0);
 
@@ -2731,7 +2731,7 @@ module cpu_tb;
         user_code = '{movi(1, 32'd1)};
         run({movi(IENTRY_ADDR, 32'd9), movi(TINTERVAL_ADDR, 32'd1), nop(), nop(), movi(TINTERVAL_ADDR, 32'd1000), enter_user_mode()});
 
-        // ユーザーモードの最初の命令を取得する前に割り込む
+        // ユーザーモードの最初の命令をフェッチする前に割り込む
         expect_interrupt_jump(0);
         expect_reg(1, 32'd0);
 
@@ -2840,7 +2840,7 @@ module cpu_tb;
         user_code = '{movi(1, 32'd1)};
         run({movi(IENTRY_ADDR, 32'd7), movi(TINTERVAL_ADDR, 32'd1000), movi(TCOUNT_ADDR, 32'hffff_0000), enter_user_mode()});
 
-        // ユーザーモードの最初の命令を取得する前に割り込む
+        // ユーザーモードの最初の命令をフェッチする前に割り込む
         expect_interrupt_jump(0);
         expect_reg(1, 32'd0);
 
@@ -2849,7 +2849,7 @@ module cpu_tb;
         user_code = '{movi(1, 32'd1)};
         run({movi(IENTRY_ADDR, 32'd12), movi(TINTERVAL_ADDR, 32'd1000), kernel_busy_loop(40), movi(TINTERVAL_ADDR, 32'd100), enter_user_mode()});
 
-        // ユーザーモードの最初の命令を取得する前に割り込む
+        // ユーザーモードの最初の命令をフェッチする前に割り込む
         expect_interrupt_jump(0);
         expect_reg(1, 32'd0);
 
@@ -2859,7 +2859,7 @@ module cpu_tb;
         user_code = '{movi(1, 32'd1)};
         run({movi(IENTRY_ADDR, 32'd17), movi(TINTERVAL_ADDR, 32'd300), kernel_busy_loop(40), nop(), kernel_busy_loop(40), enter_user_mode()});
 
-        // 2つ目のループの間にタイマーが割り込み周期に達し，ユーザーモードの最初の命令を取得する前に割り込む
+        // 2つ目のループの間にタイマーが割り込み周期に達し，ユーザーモードの最初の命令をフェッチする前に割り込む
         expect_interrupt_jump(0);
 
         // 割り込み周期を300サイクルにしてから，40回繰り返すループを2つ実行し，2つのループの間でTCOUNTへ0を書き込んでユーザーモードへ移る．
@@ -3124,19 +3124,19 @@ module cpu_tb;
 
     // 命令の種類によらない停止の条件と，停止後の挙動
     task automatic test_common();
-        // 使わないフィールド(NOPのrs1)にレジスタ番地の上限を超える値を入れる
-        `BEGIN_TEST("使わないフィールドでもレジスタ番地の上限を超えると停止する");
+        // 使わないフィールド(NOPのrs1)にレジスタ番号の上限を超える値を入れる
+        `BEGIN_TEST("使わないフィールドでもレジスタ番号の上限を超えると停止する");
         run('{nop(), raw(N_TYPE, NOP, REGISTER_MAX_ADDR + 1, 0, 0, NO_IMM)});
 
         // その命令の番地で停止する
         expect_halt(1);
 
-        // 複数サイクルかかるDIVの直後に，未定義のfuncの命令を置く．DIVの実行中にその命令を先読みし，
+        // 複数サイクルかかるDIVの直後に，未定義のfuncの命令を置く．DIVの実行中にその命令をプリフェッチし，
         // 実行できないと判定する経路を通る
-        `BEGIN_TEST("先読みした命令が実行できない場合もその番地で停止する");
+        `BEGIN_TEST("プリフェッチした命令が実行できない場合もその番地で停止する");
         run('{movi(1, 32'd9), movi(2, 32'd4), div(1, 2, 3, NO_IMM), raw(P_TYPE, 6'h0a, 1, 2, 4, NO_IMM)});
 
-        // 先読みした命令の番地で停止し，DIVの商は書き込まれ，停止した命令の書き込み先は書き換わらない
+        // プリフェッチした命令の番地で停止し，DIVの商は書き込まれ，停止した命令の書き込み先は書き換わらない
         expect_halt(3);
         expect_reg(3, 32'd2);
         expect_reg(4, 32'd0);
@@ -3157,7 +3157,7 @@ module cpu_tb;
         expect_halt(2);
 
         // 正常終了を表す命令を付けずに，最後に複数サイクルかかるWMを実行する．WMの実行中に
-        // ROMの範囲外の番地を先読みする経路を通る
+        // ROMの範囲外の番地をプリフェッチする経路を通る
         `BEGIN_TEST("複数サイクルかかる最後の命令の次へ進むと停止する");
         run('{movi(1, 32'h1), wm(4'hf, 6'h00, 1, im(32'h100))}, 1'b0);
 
@@ -3208,7 +3208,7 @@ module cpu_tb;
         expect_mem32(32'h100, 32'd2);
     endtask
 
-    // カーネルモードでの，ROMの範囲の外への命令の取得
+    // カーネルモードでの，ROMの範囲の外への命令のフェッチ
     task automatic test_rom_boundary();
         // ROMへ渡せる幅に収まらない最初のPCへジャンプする
         `BEGIN_TEST("カーネルモードではメインメモリの命令を実行せず，ROMへ渡せる幅に収まらないPCで停止する");
@@ -3233,7 +3233,7 @@ module cpu_tb;
         expect_halt(rom_p::MAX_LINE_NUM);
         expect_reg(1, 32'd1);
 
-        // ROMの最後の番地に複数サイクルかかるRMを置き，そこへジャンプする．RMの実行中に次の番地を先読みしない経路を通る
+        // ROMの最後の番地に複数サイクルかかるRMを置き，そこへジャンプする．RMの実行中に次の番地をプリフェッチしない経路を通る
         `BEGIN_TEST("ROMの命令数の上限まで格納したROMの，複数サイクルかかる最後の命令の次へ進むと停止する");
         rom_tail = '{rm(4'hf, 6'h00, 1, im(32'h100))};
         run('{movi(3, 32'h55), wm(4'hf, 6'h00, 3, im(32'h100)), jmp(6'h00, im(rom_p::MAX_LINE_NUM - 1))});
@@ -3242,7 +3242,7 @@ module cpu_tb;
         expect_halt(rom_p::MAX_LINE_NUM);
         expect_reg(1, 32'h55);
 
-        // ROMの最後の3番地にDIVと2つの代入を置き，そこへジャンプする．DIVの実行中に後の2命令を取得し終え，
+        // ROMの最後の3番地にDIVと2つの代入を置き，そこへジャンプする．DIVの実行中に後の2命令をフェッチし終え，
         // 命令キューに命令を残したままROMの範囲を出る
         `BEGIN_TEST("命令キューに命令を残したままROMの範囲を出ると，残りの命令を実行してから停止する");
         rom_tail = '{div(1, 2, 3, NO_IMM), movi(4, 32'd4), movi(5, 32'd5)};
@@ -3354,7 +3354,7 @@ module cpu_tb;
         expect_cycles(base + 3);
 
         // r1への代入だけの命令列と，その後に次の番地へ分岐する成立する分岐を3個並べた命令列を実行する
-        `BEGIN_TEST("成立する分岐は飛び先から取得し直すため4サイクルかかる");
+        `BEGIN_TEST("成立する分岐は飛び先からフェッチし直すため4サイクルかかる");
         run('{movi(1, 32'd1)});
         base = cycles;
         run('{movi(1, 32'd1), eq(0, 0, im(1)), eq(0, 0, im(1)), eq(0, 0, im(1))});
@@ -3364,7 +3364,7 @@ module cpu_tb;
         expect_cycles(base + 12);
 
         // r1への代入だけの命令列と，その後に次の番地への即値のJMPを3個並べた命令列を実行する
-        `BEGIN_TEST("即値のJMPは届いた時点で飛び先から取得するため2サイクルで実行される");
+        `BEGIN_TEST("即値のJMPは届いた時点で飛び先からフェッチするため2サイクルで実行される");
         run('{movi(1, 32'd1)});
         base = cycles;
         run('{movi(1, 32'd1), jmp(6'h00, im(2)), jmp(6'h00, im(3)), jmp(6'h00, im(4))});
@@ -3404,7 +3404,7 @@ module cpu_tb;
         expect_cycles(base + 1);
 
         // 奇数番地へ飛ぶ即値のJMPを置き，飛び先の直前(同じ組の偶数番地)には，飛び先の次の代入を飛び越える即値のJMPを置く
-        `BEGIN_TEST("飛び先が奇数番地なら，同じ組の偶数番地の命令は実行も先行取得もされない");
+        `BEGIN_TEST("飛び先が奇数番地なら，同じ組の偶数番地の命令は実行も，飛び先のプリフェッチもされない");
         run('{jmp(6'h00, im(3)), movi(1, 32'd1), jmp(6'h00, im(5)), movi(2, 32'd1), movi(3, 32'd1), movi(4, 32'd1)});
 
         // 飛び先から順に実行され，偶数番地のJMPの飛び先へは進まない
@@ -3449,7 +3449,7 @@ module cpu_tb;
         expect_mem32(32'h100, 32'd0);
 
         // r1への代入だけの命令列と，その後にr1が指す次の番地へのJMPを置いた命令列を実行する
-        `BEGIN_TEST("レジスタの番地へのJMPは実行段で取得し直すため4サイクルかかる");
+        `BEGIN_TEST("レジスタの番地へのJMPは実行段でフェッチし直すため4サイクルかかる");
         run('{movi(1, 32'd2)});
         base = cycles;
         run('{movi(1, 32'd2), jmp(1, NO_IMM)});
@@ -3464,7 +3464,7 @@ module cpu_tb;
         base = cycles;
         run('{movi(1, 32'd2), call(6'h00, im(2))});
 
-        // 呼び出しが正しく行われる．即値のCALLはスタックへの書き込みを待つ間に飛び先を取得し終え，
+        // 呼び出しが正しく行われる．即値のCALLはスタックへの書き込みを待つ間に飛び先をフェッチし終え，
         // 完了の次のサイクルに飛び先を実行できる．レジスタの番地へのCALLは完了後に4サイクルかかるため，3サイクル早い
         expect_end();
         expect_reg(SP_ADDR, 32'h7ffc);
@@ -3533,7 +3533,7 @@ module cpu_tb;
         expect_reg(8, 32'd1);
 
         // 成立する分岐の直後に，分岐先の代入を飛び越える即値のJMPを置く
-        // (分岐とJMPが同じ組で届き，分岐が実行段で完了する前にJMPの飛び先を取得し始める)
+        // (分岐とJMPが同じ組で届き，分岐が実行段で完了する前にJMPの飛び先をフェッチし始める)
         `BEGIN_TEST("成立した分岐で飛び越えた即値のJMPの飛び先へは進まない");
         run('{eq(0, 0, im(2)), jmp(6'h00, im(3)), movi(1, 32'd1), movi(2, 32'd1)});
 
@@ -3554,7 +3554,7 @@ module cpu_tb;
         expect_reg(3, 32'd0);
 
         // 2つのNOPに続けて成立する分岐を置き，その2つ後(次の組の偶数番地)に，分岐先の代入を飛び越える即値のJMPを置く．
-        // 命令キューに命令が溜まって組の取得が2サイクルに1回になるため，分岐の実行段と同じサイクルにJMPが届く
+        // 命令キューに命令が溜まって組のフェッチが2サイクルに1回になるため，分岐の実行段と同じサイクルにJMPが届く
         `BEGIN_TEST("成立した分岐の実行と同じサイクルに届いた即値のJMPの飛び先へは進まない");
         run('{nop(), nop(), eq(0, 0, im(3)), nop(), jmp(6'h00, im(6)), movi(1, 32'd1), movi(2, 32'd1)});
 
@@ -3565,7 +3565,7 @@ module cpu_tb;
 
         // 命令の配置が意図どおり，分岐の実行と同じサイクルにJMPを届かせている(命令キューの深さなどが変わると届く時機がずれるため確かめる)
         if (!redirect_met_early_jump) begin
-            fail($sformatf("分岐で取得し直すサイクルに即値のJMPが届いていない"));
+            fail($sformatf("分岐でフェッチし直すサイクルに即値のJMPが届いていない"));
         end
 
         // 即値のJMPの直後に，WM・MOVを置き，JMPでそれを飛び越える
@@ -3696,7 +3696,7 @@ module cpu_tb;
         expect_cycles(pair);
 
         // WM(書き込み先レジスタのフィールドは0)の後に，r0を読むADDとNOPをそれぞれ置く
-        `BEGIN_TEST("先頭がレジスタへ書き込まない命令なら，そのrdのフィールドの番地を2番目が読んでも同時実行される");
+        `BEGIN_TEST("先頭がレジスタへ書き込まない命令なら，そのrdのフィールドのレジスタ番号のレジスタを2番目が読んでも同時実行される");
         run('{wm(4'hf, 6'h00, 0, im(32'h100)), nop()});
         base = cycles;
         run('{wm(4'hf, 6'h00, 0, im(32'h100)), add(0, 0, 2)});

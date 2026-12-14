@@ -100,7 +100,7 @@ module mother_board_sv(
     ram_read_if  ram_read();
     ram_write_if ram_write();
 
-    // ROM読み込みインターフェース．1サイクルに2つの番地の命令を読むため2つ持つ
+    // ROM読み出しインターフェース．1サイクルに2つの番地の命令を読むため2つ持つ
     rom_read_if rom_read1();
     rom_read_if rom_read2();
 
@@ -124,7 +124,7 @@ module mother_board_sv(
     // CPU
     cpu_sv cpu_sv_0 (
         .clk(clk), .resetn(resetn),
-        // プログラムデータ読み込み
+        // プログラムデータ読み出し
         .rom_read1(rom_read1),
         .rom_read2(rom_read2),
         // メモリデータ読み書き
@@ -209,7 +209,7 @@ module mother_board_sv(
     // プログラムメモリ
     rom_sv rom_sv_0 (
         .clk(clk),
-        // プログラムデータ読み込み
+        // プログラムデータ読み出し
         .rom_read1(rom_read1),
         .rom_read2(rom_read2)
     );

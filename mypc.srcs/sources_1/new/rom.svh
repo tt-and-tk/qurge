@@ -1,5 +1,5 @@
 /**
- * ROMから命令を読み込むための型・定数・インターフェース
+ * ROMから命令を読み出すための型・定数・インターフェース
  */
 
 `ifndef ROM_SVH
@@ -13,7 +13,7 @@ package rom_p;
 endpackage
 
 // インターフェース定義
-interface rom_read_if;  // ROM読み込みインターフェース
+interface rom_read_if;  // ROM読み出しインターフェース
     rom_p::pc_bus_t      pc;
     machine_p::machine_t machine;
     logic                valid;  // pcがROMの命令数に収まっているか

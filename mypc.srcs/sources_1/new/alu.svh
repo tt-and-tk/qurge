@@ -15,7 +15,7 @@ package alu_p;
     // 列挙体
     typedef enum logic [2:0] {         // 例外の原因の番号．ユーザーモードで例外ハンドラへ飛ぶときに，例外の原因のレジスタへ書き込む
         EXCEPTION_NONE        = 3'd0,  // 例外ではなく，リセット直後の初期値(ユーザーモードでまだ例外が起きていない状態)を表す
-        EXCEPTION_FETCH       = 3'd1,  // 命令を取り出す番地が範囲外である
+        EXCEPTION_FETCH       = 3'd1,  // 命令をフェッチする番地が範囲外である
         EXCEPTION_ILLEGAL     = 3'd2,  // 不正な命令である
         EXCEPTION_PRIVILEGED  = 3'd3,  // カーネルモードでだけ許される操作を，ユーザーモードで行おうとした命令である
         EXCEPTION_DIVIDE_ZERO = 3'd4,  // 割り算の除数が0である
@@ -26,16 +26,16 @@ package alu_p;
     typedef logic [31:0] register_t;   // レジスタサイズ
 
     // 定数
-    localparam machine_p::addr_t REGISTER_MAX_ADDR = 6'h34;   // レジスタ配列の最大有効番地(0x00〜この値が有効)
+    localparam machine_p::addr_t REGISTER_MAX_ADDR = 6'h34;   // レジスタ番号の上限(0x00〜この値が有効)
 
     // 関数
 
-    // 番地が指すレジスタを，カーネルモードで読み込めるかを返す
-    // addr: レジスタの番地
+    // レジスタ番号が指すレジスタを，カーネルモードで読み出せるかを返す
+    // addr: レジスタ番号
     function util_p::bool_t is_readable(
         machine_p::addr_t addr
     );
-        // 番地が指すレジスタの種類ごとに，カーネルモードで読み込めるかを決める
+        // レジスタ番号が指すレジスタの種類ごとに，カーネルモードで読み出せるかを決める
         unique case (addr) inside
             // 汎用レジスタ
             [6'h00:6'h0f]: is_readable = util_p::TRUE;
@@ -104,12 +104,12 @@ package alu_p;
         endcase
     endfunction
 
-    // 番地が指すレジスタへ，カーネルモードで書き込めるかを返す
-    // addr: レジスタの番地
+    // レジスタ番号が指すレジスタへ，カーネルモードで書き込めるかを返す
+    // addr: レジスタ番号
     function util_p::bool_t is_writable(
         machine_p::addr_t addr
     );
-        // 番地が指すレジスタの種類ごとに，カーネルモードで書き込めるかを決める
+        // レジスタ番号が指すレジスタの種類ごとに，カーネルモードで書き込めるかを決める
         unique case (addr) inside
             // 汎用レジスタ
             [6'h00:6'h0f]: is_writable = util_p::TRUE;
@@ -178,12 +178,12 @@ package alu_p;
         endcase
     endfunction
 
-    // 番地が指すレジスタで使うビット(レジスタ配列が値を保持するビット)を1にした値を返す
-    // addr: レジスタの番地
+    // レジスタ番号が指すレジスタで使うビット(レジスタ配列が値を保持するビット)を1にした値を返す
+    // addr: レジスタ番号
     function register_t used_bits(
         machine_p::addr_t addr
     );
-        // 番地が指すレジスタの種類ごとに，使うビットを決める
+        // レジスタ番号が指すレジスタの種類ごとに，使うビットを決める
         unique case (addr) inside
             // 汎用レジスタ
             [6'h00:6'h0f]: used_bits = '1;
@@ -261,13 +261,13 @@ package alu_p;
         endcase
     endfunction
 
-    // 番地が指すレジスタが，読み書きの両方ができ，書き込んだ値の一部のビットだけが反映されるレジスタかを返す
-    // addr: レジスタの番地
+    // レジスタ番号が指すレジスタが，読み書きの両方ができ，書き込んだ値の一部のビットだけが反映されるレジスタかを返す
+    // addr: レジスタ番号
     function util_p::bool_t is_partially_reflected(
         machine_p::addr_t addr
     );
         is_partially_reflected =
-            // 読み込める
+            // 読み出せる
             is_readable(addr)
             // かつ，書き込める
             && is_writable(addr)
@@ -275,8 +275,8 @@ package alu_p;
             && used_bits(addr) != '1;
     endfunction
 
-    // 番地が，ユーザーモードで読み書きを禁じる番地かを返す
-    // addr: レジスタの番地
+    // レジスタ番号が，ユーザーモードで読み書きを禁じるレジスタ番号かを返す
+    // addr: レジスタ番号
     function util_p::bool_t is_kernel_only(
         machine_p::addr_t addr
     );
@@ -293,27 +293,27 @@ package alu_p;
             || addr == 6'h18
             // または，タイマーが数えたサイクル数(ユーザーモードのプログラムに，次の割り込みまでの時間を変えさせない)
             || addr == 6'h19
-            // または，周辺機器のレジスタ以降の番地(OSが状態を持つため，ユーザーモードのプログラムに書き換えさせない)
+            // または，周辺機器のレジスタ以降のレジスタ番号(OSが状態を持つため，ユーザーモードのプログラムに書き換えさせない)
             || addr >= 6'h20;
     endfunction
 
-    // 番地が指すレジスタを，指定した動作状態で読み込めるかを返す
+    // レジスタ番号が指すレジスタを，指定した動作状態で読み出せるかを返す
     // kernel_mode: カーネルモードか(0ならユーザーモード)
-    // addr: レジスタの番地
+    // addr: レジスタ番号
     function util_p::bool_t is_readable_in_mode(
         logic             kernel_mode,
         machine_p::addr_t addr
     );
         is_readable_in_mode =
-            // カーネルモードで読み込める
+            // カーネルモードで読み出せる
             is_readable(addr)
-            // かつ，カーネルモードであるか，ユーザーモードで読み書きを禁じる番地ではない
+            // かつ，カーネルモードであるか，ユーザーモードで読み書きを禁じるレジスタ番号ではない
             && (kernel_mode || !is_kernel_only(addr));
     endfunction
 
-    // 番地が指すレジスタへ，指定した動作状態で書き込めるかを返す
+    // レジスタ番号が指すレジスタへ，指定した動作状態で書き込めるかを返す
     // kernel_mode: カーネルモードか(0ならユーザーモード)
-    // addr: レジスタの番地
+    // addr: レジスタ番号
     function util_p::bool_t is_writable_in_mode(
         logic             kernel_mode,
         machine_p::addr_t addr
@@ -321,13 +321,13 @@ package alu_p;
         is_writable_in_mode =
             // カーネルモードで書き込める
             is_writable(addr)
-            // かつ，カーネルモードであるか，ユーザーモードで読み書きを禁じる番地ではない
+            // かつ，カーネルモードであるか，ユーザーモードで読み書きを禁じるレジスタ番号ではない
             && (kernel_mode || !is_kernel_only(addr));
     endfunction
 
     // デコードした命令を，指定した動作状態で実行できるかを返す
     // kernel_mode: 命令を実行する動作状態がカーネルモードか(0ならユーザーモード)
-    // pc_valid: 命令を，命令を置ける番地から取り出せたか
+    // pc_valid: 命令を，命令を置ける番地からフェッチできたか
     // m_type, func, rs1, rs2, rd, imm: デコードした命令の各フィールド
     // 戻り値: 実行できれば真．実行時に確かめる例外(割り算の除数が0，メモリを読み書きする番地が範囲外など)は判定しない
     function util_p::bool_t is_instruction_executable(
@@ -340,15 +340,15 @@ package alu_p;
         machine_p::addr_t rd,
         machine_p::imm_t  imm
     );
-        // 命令の取り出し元，レジスタの番地の範囲，命令の種類の順に，実行できるかを判定する
+        // 命令のフェッチ元，レジスタ番号の範囲，命令の種類の順に，実行できるかを判定する
         if (!pc_valid) begin
-            // 範囲外から取り出した命令は，中身がNOPであっても実行できないものとする
+            // 範囲外からフェッチした命令は，中身がNOPであっても実行できないものとする
             is_instruction_executable = util_p::FALSE;
         end else if (rs1 > REGISTER_MAX_ADDR || rs2 > REGISTER_MAX_ADDR || rd > REGISTER_MAX_ADDR) begin
             // rs1・rs2・rdは命令の種類によらず機械語中に必ず存在するフィールドのため，命令が
-            // 実際には使わない番地であっても，レジスタ配列の宣言範囲を超えていれば無条件に
-            // 実行できないものとする(範囲外番地を読み出さないようにするため)
-            // immが番地を表すのは割り算の余りの書き込み先だけのため，immの番地の範囲は割り算の判定で確かめる
+            // 実際には使わないレジスタ番号であっても，レジスタ番号の上限を超えていれば無条件に
+            // 実行できないものとする(範囲外のレジスタ番号のレジスタを読み出さないようにするため)
+            // immがレジスタ番号を表すのは割り算の余りの書き込み先だけのため，immのレジスタ番号の範囲は割り算の判定で確かめる
             is_instruction_executable = util_p::FALSE;
         end else begin
             // 命令タイプとfuncごとに，命令を実行できるかを判定する
@@ -359,21 +359,21 @@ package alu_p;
                 end
                 P_TYPE: begin
                     unique case (func)
-                        // 単項演算: 読み出し元1つを読み込め，書き込み先へ書き込めるか
+                        // 単項演算: 読み出し元1つから読み出せ，書き込み先へ書き込めるか
                         NOT:
                             is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_writable_in_mode(kernel_mode, rd);
-                        // 二項演算: 読み出し元2つを読み込め，書き込み先へ書き込めるか
+                        // 二項演算: 読み出し元2つから読み出せ，書き込み先へ書き込めるか
                         AND, OR, XOR, NAND, ADD, SUB, MUL:
                             is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_readable_in_mode(kernel_mode, rs2) && is_writable_in_mode(kernel_mode, rd);
-                        // 割り算: 読み出し元2つを読み込め，書き込み先(イミディエイトデータ使用時は余りの書き込み先も)へ書き込めるか
+                        // 割り算: 読み出し元2つから読み出せ，書き込み先(イミディエイトデータ使用時は余りの書き込み先も)へ書き込めるか
                         DIV, DIVU:
                             is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_readable_in_mode(kernel_mode, rs2) && is_writable_in_mode(kernel_mode, rd)
                                 // イミディエイトデータを使わないなら，余りを書き込まないため判定しない
                                 && (!imm[32]
-                                    // 余りの書き込み先の番地が，イミディエイトデータ全体で上限以下である
-                                    // (下位6ビットだけで判定すると，上限を超える番地が下位6ビットで折り返した番地として通るため)
+                                    // 余りの書き込み先のレジスタ番号が，イミディエイトデータ全体で上限以下である
+                                    // (下位6ビットだけで判定すると，上限を超えるレジスタ番号が下位6ビットで折り返したレジスタ番号として通るため)
                                     || (imm[31:0] <= REGISTER_MAX_ADDR
-                                        // かつ，その番地へ書き込める(上限以下のため下位6ビットで表せる)
+                                        // かつ，そのレジスタ番号のレジスタへ書き込める(上限以下のため下位6ビットで表せる)
                                         && is_writable_in_mode(kernel_mode, imm[5:0])));
                         // それ以外は不正な命令として実行できないものとする
                         default: is_instruction_executable = util_p::FALSE;
@@ -381,7 +381,7 @@ package alu_p;
                 end
                 S_TYPE: begin
                     unique case (func)
-                        // シフト系: 読み出し元(イミディエイトデータ使用時は1つ，未使用時は2つ)を読み込め，書き込み先へ書き込めるか
+                        // シフト系: 読み出し元(イミディエイトデータ使用時は1つ，未使用時は2つ)から読み出せ，書き込み先へ書き込めるか
                         SLL, SRL, SLA, SRA:
                             is_instruction_executable = imm[32]
                                 ? (is_readable_in_mode(kernel_mode, rs1) && is_writable_in_mode(kernel_mode, rd))
@@ -392,7 +392,7 @@ package alu_p;
                 end
                 A_TYPE: begin
                     unique case (func)
-                        // 代入系: 書き込み先へ書き込め，イミディエイトデータ未使用時は読み出し元も読み込めるか
+                        // 代入系: 書き込み先へ書き込め，イミディエイトデータ未使用時は読み出し元からも読み出せるか
                         MOV:
                             is_instruction_executable = imm[32]
                                 ? is_writable_in_mode(kernel_mode, rd)
@@ -403,7 +403,7 @@ package alu_p;
                 end
                 F_TYPE: begin
                     unique case (func)
-                        // 分岐系: 読み出し元2つを読み込め，かつ分岐先をイミディエイトデータで指定しているか
+                        // 分岐系: 読み出し元2つから読み出せ，かつ分岐先をイミディエイトデータで指定しているか
                         EQ, NE, LT, GT, ELT, EGT, LTU, GTU, ELTU, EGTU:
                             is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_readable_in_mode(kernel_mode, rs2) && imm[32];
                         // それ以外は不正な命令として実行できないものとする
@@ -412,7 +412,7 @@ package alu_p;
                 end
                 J_TYPE: begin
                     unique case (func)
-                        // ジャンプ・関数呼び出し: ジャンプ先をイミディエイトデータで指定しているか，読み出し元を読み込めるか
+                        // ジャンプ・関数呼び出し: ジャンプ先をイミディエイトデータで指定しているか，読み出し元から読み出せるか
                         JMP, CALL: is_instruction_executable = imm[32] || is_readable_in_mode(kernel_mode, rs1);
                         // 関数リターンは引数を使わないので，デコード時点では常に実行できる(戻り先を読み出すスタックの番地は実行時に判定する)
                         RET:       is_instruction_executable = util_p::TRUE;
@@ -427,15 +427,15 @@ package alu_p;
                 M_TYPE: begin
                     unique case (func)
                         // メモリ読み込み: 書き込み先へ書き込め，かつ読み込む番地をイミディエイトデータで
-                        // 指定しているか読み出し元を読み込めるか
+                        // 指定しているか読み出し元から読み出せるか
                         RM:      is_instruction_executable = is_writable_in_mode(kernel_mode, rd) && (imm[32] || is_readable_in_mode(kernel_mode, rs1));
-                        // メモリ書き込み: 書き込むデータの読み出し元を読み込め，かつ書き込む番地を
-                        // イミディエイトデータで指定しているか読み出し元を読み込めるか
+                        // メモリ書き込み: 書き込むデータの読み出し元から読み出せ，かつ書き込む番地を
+                        // イミディエイトデータで指定しているか読み出し元から読み出せるか
                         WM:      is_instruction_executable = is_readable_in_mode(kernel_mode, rs2) && (imm[32] || is_readable_in_mode(kernel_mode, rs1));
-                        // レジスタ相対のメモリ読み込み: 番地の基準になる読み出し元を読み込め，書き込み先へ書き込め，
+                        // レジスタ相対のメモリ読み込み: 番地の基準になる読み出し元から読み出せ，書き込み先へ書き込め，
                         // かつ番地に足すイミディエイトデータを指定しているか
                         RMR:     is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_writable_in_mode(kernel_mode, rd) && imm[32];
-                        // レジスタ相対のメモリ書き込み: 番地の基準になる読み出し元と，書き込むデータの読み出し元を読み込め，
+                        // レジスタ相対のメモリ書き込み: 番地の基準になる読み出し元と，書き込むデータの読み出し元から読み出せ，
                         // かつ番地に足すイミディエイトデータを指定しているか
                         WMR:     is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_readable_in_mode(kernel_mode, rs2) && imm[32];
                         // それ以外は不正な命令として実行できないものとする
