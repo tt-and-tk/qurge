@@ -1465,7 +1465,7 @@ module alu_sv (
             (command.m_type == J_TYPE && func_r == CALL && ram_write_state == IDLE)
             // 戻り先の読み出しを要求する前のRET
          || (command.m_type == J_TYPE && func_r == RET && ram_read_state == IDLE)
-            // 読み込みを要求する前のRM・RMR
+            // 読み出しを要求する前のRM・RMR
          || (command.m_type == M_TYPE && (func_r == RM || func_r == RMR) && ram_read_state == IDLE)
             // 書き込みを要求する前のWM・WMR
          || (command.m_type == M_TYPE && (func_r == WM || func_r == WMR) && ram_write_state == IDLE)
@@ -1799,7 +1799,7 @@ module alu_sv (
             divu_dividend_tvalid <= 1'b0;
             div_state <= IDLE;
 
-            // メモリの読み込み・書き出し状態をリセット
+            // メモリの読み出し・書き込み状態をリセット
             ram_read_state <= IDLE;
             ram_write_state <= IDLE;
 
@@ -2200,7 +2200,7 @@ module alu_sv (
 
                                     // メモリ読み込み実行
                                     EXECUTE: begin
-                                        // 読み込みが完了したなら(読んだ値は共通の処理で書き込む)
+                                        // 読み出しが完了したなら(読んだ値は共通の処理で書き込む)
                                         if (ram_read.ready) begin
                                             // 待機状態に遷移
                                             ram_read_state <= IDLE;
