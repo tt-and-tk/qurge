@@ -177,7 +177,7 @@ static int handle_cat(int pos) {
                 console_print("\n");
             }
 
-            // 失敗の理由を出力して終える
+            // 理由を表すエラーメッセージを出力し，失敗の終了状態を返す
             print_fat_error(status);
             return EXIT_FAILURE;
         }
@@ -519,7 +519,7 @@ static void print_ps_pid(int pid) {
         length++;
     }
 
-    // 右に揃えるため，列の幅に足りない分の空白を出力する
+    // 列の幅に足りない分の空白を出力し，数字を右に揃える
     print_ps_padding(length);
 
     // PIDを10進数で出力する
