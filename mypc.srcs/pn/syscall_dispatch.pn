@@ -141,7 +141,7 @@ static int syscall_read(int a, int b) {
     process_table[process_current].read_buffer = buf;
     process_table[process_current].read_size = b;
 
-    // フォアグラウンドのプロセスであれば，入力待ちにする
+    // フォアグラウンドのプロセスであれば，入力待ちにして戻る
     if (exec_is_foreground(process_current)) {
         // 入力待ちにする
         process_table[process_current].state = PROCESS_WAITING_INPUT;
@@ -150,7 +150,8 @@ static int syscall_read(int a, int b) {
         return 0;
     }
 
-    // バックグラウンドのプロセスであれば，一時停止中にする
+    // バックグラウンドのプロセスであれば，一時停止中にして，止まったことを出力する
+    // 一時停止中にする
     process_table[process_current].state = PROCESS_STOPPED;
 
     // コンソールの入力を受け取れずに止まったことを，コマンド名に続けて出力する
@@ -282,10 +283,12 @@ static int syscall_chdir(int a) {
         if (fat_is_mounted() == 0) {
             status = FAT_ERR_NOT_MOUNTED;
         } else {
+            // ルートディレクトリの開始クラスタを求める
             cluster = fat_get_root_cluster();
             status = FAT_OK;
         }
     } else {
+        // 実行中のプロセスのカレントディレクトリから探す
         status = fat_find_dir(process_table[process_current].cwd_cluster, name, &cluster);
     }
 
