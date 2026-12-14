@@ -54,6 +54,8 @@ static int syscall_filesize(int a) {
 
     // 名前からファイルを探す
     status = fat_find_file(process_table[process_current].cwd_cluster, name, &entry);
+
+    // 探せなければ，失敗を返す
     if (status != FAT_OK) {
         return syscall_fat_error(status);
     }
@@ -62,6 +64,8 @@ static int syscall_filesize(int a) {
     if ((int)entry.size < 0) {
         return SYSCALL_ERR_TOO_LARGE;
     }
+
+    // ファイルの大きさを返す
     return entry.size;
 }
 
@@ -82,9 +86,13 @@ static int syscall_fread(int a, int b, int c) {
 
     // 内容を丸ごと読み込む
     status = fat_read_file(process_table[process_current].cwd_cluster, name, buf, c, &length);
+
+    // 読み込めなければ，失敗を返す
     if (status != FAT_OK) {
         return syscall_fat_error(status);
     }
+
+    // 読み込んだバイト数を返す
     return length;
 }
 
@@ -104,9 +112,13 @@ static int syscall_fwrite(int a, int b, int c) {
 
     // 内容を丸ごと置き換える
     status = fat_write_file(process_table[process_current].cwd_cluster, name, data, c);
+
+    // 置き換えられなければ，失敗を返す
     if (status != FAT_OK) {
         return syscall_fat_error(status);
     }
+
+    // 置き換えたことを返す
     return 0;
 }
 
@@ -131,14 +143,21 @@ static int syscall_read(int a, int b) {
 
     // フォアグラウンドのプロセスであれば，入力待ちにする
     if (exec_is_foreground(process_current)) {
+        // 入力待ちにする
         process_table[process_current].state = PROCESS_WAITING_INPUT;
+
+        // 動かせない状態にしたことを返す
         return 0;
     }
 
-    // バックグラウンドのプロセスであれば，一時停止中にし，コンソールの入力を受け取れずに止まったことを出力する
+    // バックグラウンドのプロセスであれば，一時停止中にする
     process_table[process_current].state = PROCESS_STOPPED;
+
+    // コンソールの入力を受け取れずに止まったことを，コマンド名に続けて出力する
     console_print(process_table[process_current].name);
     console_print(": stopped\n");
+
+    // 動かせない状態にしたことを返す
     return 0;
 }
 
@@ -161,6 +180,7 @@ static int syscall_write(int a, int b) {
     // TCPの出力バッファの中身はプロセスが動く間は送られないため，プロセスが出力の後に長く計算すると表示が遅れる
     console_tcp_flush();
 
+    // 出力したことを返す
     return 0;
 }
 
@@ -180,7 +200,6 @@ static int syscall_spawn(int a, int b, int c) {
 
     // 子を加える前に，引数をすべて確かめる
     // 子を加えた後に引数の誤りを返すと，子の処理だけが残るため
-
     // 1行か2つの格納先を受け取れなければ起動しない
     if (
         // 1行のポインタが無効である
@@ -233,10 +252,14 @@ static int syscall_spawn(int a, int b, int c) {
         return syscall_fat_error(status);
     }
 
-    // 子の終了状態と例外の原因の番号の書き込み先を親の要素に控え，親を子の終了待ちにする
+    // 子の終了状態と例外の原因の番号の書き込み先を，親の要素に控える
     process_table[process_current].spawn_exit_status = exit_status;
     process_table[process_current].spawn_exception_cause = exception_cause;
+
+    // 親を子の終了待ちにする
     process_table[process_current].state = PROCESS_WAITING_CHILD;
+
+    // 子を加えたことを返す
     return 0;
 }
 
@@ -273,6 +296,8 @@ static int syscall_chdir(int a) {
 
     // 実行中のプロセスのカレントディレクトリを，求めたディレクトリへ変更する(書き換えるのは実行中のプロセスの要素だけのため，シェルとほかのプロセスのカレントディレクトリは変わらない)
     process_table[process_current].cwd_cluster = cluster;
+
+    // 変更したことを返す
     return 0;
 }
 
@@ -290,9 +315,11 @@ static int syscall_getcwd(int a, int b) {
         return SYSCALL_ERR_INVALID;
     }
 
-    // 絶対パスを組み立て，組み立てられなければ失敗を返す
+    // 絶対パスを組み立てる
     // (組み立ててから格納先へ写すのは，失敗したときに格納先を元のまま残すため)
     status = fat_get_path(process_table[process_current].cwd_cluster, path, PATH_SIZE);
+
+    // 組み立てられなければ，失敗を返す
     if (status != FAT_OK) {
         return syscall_fat_error(status);
     }
@@ -311,6 +338,8 @@ static int syscall_getcwd(int a, int b) {
     for (int i = 0; i <= length; i++) {
         buf[i] = path[i];
     }
+
+    // 格納した文字数を返す
     return length;
 }
 
@@ -388,9 +417,13 @@ static int syscall_mkdir(int a) {
 
     // `.`・`..`のエントリを持つ空のディレクトリを作成する(同じ名前のファイル・ディレクトリが既にあれば，何も作らずに失敗する)
     status = fat_mkdir(process_table[process_current].cwd_cluster, name);
+
+    // 作成できなければ，失敗を返す
     if (status != FAT_OK) {
         return syscall_fat_error(status);
     }
+
+    // 作成したことを返す
     return 0;
 }
 
@@ -409,6 +442,8 @@ static int syscall_rmdir(int a) {
 
     // 名前から対象のエントリを探す
     status = fat_find(process_table[process_current].cwd_cluster, name, &entry);
+
+    // 探せなければ，失敗を返す
     if (status != FAT_OK) {
         return syscall_fat_error(status);
     }
@@ -420,9 +455,13 @@ static int syscall_rmdir(int a) {
 
     // 空のディレクトリを削除する(ファイルを指すか，中身が残っていれば，何もせずに失敗する)
     status = fat_rmdir(&entry);
+
+    // 削除できなければ，失敗を返す
     if (status != FAT_OK) {
         return syscall_fat_error(status);
     }
+
+    // 削除したことを返す
     return 0;
 }
 
@@ -441,15 +480,21 @@ static int syscall_unlink(int a) {
 
     // 名前から対象のエントリを探す
     status = fat_find(process_table[process_current].cwd_cluster, name, &entry);
+
+    // 探せなければ，失敗を返す
     if (status != FAT_OK) {
         return syscall_fat_error(status);
     }
 
     // ファイルを削除する(ディレクトリを指せば，何もせずに失敗する)
     status = fat_remove(&entry);
+
+    // 削除できなければ，失敗を返す
     if (status != FAT_OK) {
         return syscall_fat_error(status);
     }
+
+    // 削除したことを返す
     return 0;
 }
 
@@ -470,6 +515,8 @@ static int syscall_rename(int a, int b) {
 
     // 変更する名前から対象のエントリを探す
     status = fat_find(process_table[process_current].cwd_cluster, old_name, &entry);
+
+    // 探せなければ，失敗を返す
     if (status != FAT_OK) {
         return syscall_fat_error(status);
     }
@@ -477,9 +524,13 @@ static int syscall_rename(int a, int b) {
     // 名前を変更する(ほかのファイル・ディレクトリが既に新しい名前であれば，何もせずに失敗する)
     // カレントディレクトリは開始クラスタで持ち名前に依らないため，対象がシェルかいずれかのプロセスのカレントディレクトリやその祖先のディレクトリであっても，名前を変更する
     status = fat_rename(process_table[process_current].cwd_cluster, &entry, new_name);
+
+    // 変更できなければ，失敗を返す
     if (status != FAT_OK) {
         return syscall_fat_error(status);
     }
+
+    // 変更したことを返す
     return 0;
 }
 
@@ -519,58 +570,75 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
         case SYS_FILESIZE:
             result = syscall_filesize(a);
             break;
+
         // ファイルの内容を丸ごと読み込む
         case SYS_FREAD:
             result = syscall_fread(a, b, c);
             break;
+
         // ファイルの内容を丸ごと書き込む
         case SYS_FWRITE:
             result = syscall_fwrite(a, b, c);
             break;
+
         // コンソールから1行を受け取る(受け取れる場合，戻り値は1行がそろったときに書き込まれる)
         case SYS_READ:
             result = syscall_read(a, b);
             break;
+
         // コンソールへ出力する
         case SYS_WRITE:
             result = syscall_write(a, b);
             break;
+
         // プロセスを終える(戻り値は書き込まない)
         case SYS_EXIT:
+            // 終了状態を書き込み先へ書き込む
             *exit_status = a;
+
+            // プロセスが終了を求めたことを返す
             return EXEC_REASON_EXIT;
+
         // 実行ファイルを子として起動する(起動できた場合，戻り値は子が終わったときに書き込まれる)
         case SYS_SPAWN:
             result = syscall_spawn(a, b, c);
             break;
+
         // 実行中のプロセスのカレントディレクトリを変更する
         case SYS_CHDIR:
             result = syscall_chdir(a);
             break;
+
         // 実行中のプロセスのカレントディレクトリの絶対パスを格納する
         case SYS_GETCWD:
             result = syscall_getcwd(a, b);
             break;
+
         // 実行中のプロセスのカレントディレクトリにあるファイル・ディレクトリの名前と種類を，番号で指定して1件格納する
         case SYS_READDIR:
             result = syscall_readdir(a, b, c);
             break;
+
         // 実行中のプロセスのカレントディレクトリの直下に空のディレクトリを作成する
         case SYS_MKDIR:
             result = syscall_mkdir(a);
             break;
+
         // 実行中のプロセスのカレントディレクトリの直下から空のディレクトリを削除する
         case SYS_RMDIR:
             result = syscall_rmdir(a);
             break;
+
         // 実行中のプロセスのカレントディレクトリの直下からファイルを削除する
         case SYS_UNLINK:
             result = syscall_unlink(a);
             break;
+
         // 実行中のプロセスのカレントディレクトリの直下にあるファイル・ディレクトリの名前を変更する
         case SYS_RENAME:
             result = syscall_rename(a, b);
             break;
+
         // どの番号とも一致しなければ，未定義の番号としてエラーを返す
         default:
             result = SYSCALL_ERR_UNKNOWN;
@@ -584,5 +652,7 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
 
     // 戻り値を置き場へ書き込む
     args[SYSCALL_ARG_RESULT] = result;
+
+    // システムコールを終えたことを返す
     return EXEC_REASON_SYSCALL_DONE;
 }
