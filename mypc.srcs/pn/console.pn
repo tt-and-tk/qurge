@@ -124,7 +124,7 @@ static void console_tcp_disconnect(void) {
     console_tcp_input_position = 0;
     console_tcp_after_cr = 0;
 
-    // 受信の区切りをまたいで途中まで受け取ったtelnetのコマンドも捨てる
+    // 受信の区切りをまたいで途中まで受け取ったtelnetのコマンドを捨てる
     console_telnet_state = TELNET_STATE_DATA;
 }
 
@@ -237,7 +237,7 @@ void console_print(char *text) {
         length++;
     }
 
-    // 数えたバイト数を出力する
+    // 数えたバイト数だけ文字列を出力する
     console_write(text, length);
 }
 
@@ -597,7 +597,7 @@ static int console_skip_after_cr(int *after_cr, int c) {
         // 改行かNULである
         && (c == '\n' || c == '\0')
     ) {
-        // 次の文字を読み捨てないよう，直前に受け取った文字が復帰ではないとする
+        // 直前に受け取った文字を復帰以外とする
         *after_cr = 0;
 
         // 読み捨てることを返す
@@ -624,7 +624,7 @@ static int console_receive_char(void) {
         // UARTで接続した端末から受信したバイトを1つ取り出す(無ければ負の値になる)
         c = uart_receive();
 
-        // 受信していれば，読み捨てる文字でない限り受け取る
+        // 受信していれば，その文字を受け取るか読み捨てる
         if (c >= 0) {
             // 読み捨てる文字でなければ，受け取った文字とする
             if (console_skip_after_cr(&console_uart_after_cr, c) == 0) {
@@ -647,7 +647,7 @@ static int console_receive_char(void) {
         // telnetで接続した端末から受信したバイトを1つ取り出す
         b = console_receive_tcp_byte();
 
-        // 取り出せなければ，どちらの端末からも文字が届いていないことを返す
+        // 受信したバイトが無いときは，その旨を返す
         if (b < 0) {
             return CONSOLE_NO_CHAR;
         }

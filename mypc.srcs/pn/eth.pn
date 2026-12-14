@@ -191,13 +191,13 @@ int eth_configure(unsigned int mac_high, unsigned int mac_low, unsigned int ip, 
         // ゲートウェイ
         && eth_read_bytes(ETH_GAR, 4) == gateway;
 
-    // 記録した，通信に使える状態かを返す
+    // 通信に使える状態かを返す
     return eth_ready;
 }
 
 // リセットからネットワークの設定までを終え，通信に使える状態かを返す
 // 戻り値: 1(使える) / 0(使えない)
 int eth_is_ready(void) {
-    // 控えている状態をそのまま返す
+    // 記録した状態をそのまま返す
     return eth_ready;
 }

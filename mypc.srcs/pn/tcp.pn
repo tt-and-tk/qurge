@@ -178,7 +178,7 @@ int tcp_accept(void) {
         return TCP_CLOSED;
     }
 
-    // どちらでもなければ，まだ確立していない
+    // どちらでもなければ，確立を待っている途中であることを返す
     return TCP_PENDING;
 }
 
