@@ -30,15 +30,19 @@ static void print_error_head(void) {
 
 // エラーを"<コマンド名>: <msg>"の形式で出力する(msgは末尾の改行まで含めて渡す)
 static void print_error(char *msg) {
-    // 前置きに続けてメッセージを出力する
+    // エラーの前置きを出力する
     print_error_head();
+
+    // 前置きに続けてメッセージを出力する
     console_print(msg);
 }
 
 // FAT32の各関数が返した失敗を，実行中のコマンドのエラーとして出力する
 static void print_fat_error(int status) {
-    // 前置きに続けて，失敗の理由のメッセージを出力する
+    // エラーの前置きを出力する
     print_error_head();
+
+    // 前置きに続けて，失敗の理由のメッセージを出力する
     fat_print_error(status);
 }
 
@@ -48,16 +52,20 @@ static void print_fat_error(int status) {
 static int extract_only_arg(int pos, char *arg) {
     // 直後の引数を取り出す
     pos = extract_arg(input, pos, arg, INPUT_SIZE);
+
     // 引数が指定されていなければ何もしない
     if (arg[0] == '\0') {
         print_error("missing argument\n");
         return 0;
     }
+
     // 引数の後に余分な引数があれば何もしない
     if (has_extra_args(input, pos)) {
         print_error("too many arguments\n");
         return 0;
     }
+
+    // 引数を1つだけ取り出せたことを返す
     return 1;
 }
 
@@ -65,10 +73,15 @@ static int extract_only_arg(int pos, char *arg) {
 // 以降の組み込みコマンドの処理は，いずれも終了状態を返す(保持している値をそのまま返すstatusを除き，EXIT_SUCCESSかEXIT_FAILURE)
 static int handle_echo(int pos) {
     char args[INPUT_SIZE];  // コマンド名を除いた引数部分
-    // コマンド名より後ろを丸ごと取り出し，改行を付けて出力する
+
+    // コマンド名より後ろを丸ごと取り出す
     extract_text_arg(input, pos, args, INPUT_SIZE);
+
+    // 取り出した引数部分に改行を付けて出力する
     console_print(args);
     console_print("\n");
+
+    // 成功の終了状態を返す
     return EXIT_SUCCESS;
 }
 
@@ -76,15 +89,21 @@ static int handle_echo(int pos) {
 // fat_walkへ渡す関数は走査を打ち切るかどうかを戻り値で伝える決まりのため，常に続ける場合もvoidにはしない
 static int print_entry(struct FatEntry *entry) {
     char text[FAT_NAME_TEXT_SIZE];  // 表示用の名前
-    // エントリの名前を"NAME.EXT"形式に整えて出力する
+
+    // エントリの名前を"NAME.EXT"形式に整える
     fat_format_name(entry, text);
+
+    // 整えた名前を出力する
     console_print(text);
+
     // ディレクトリであれば，ファイルと見分けられるよう末尾に'/'を付ける
     if ((entry->attr & ATTR_DIRECTORY) != 0) {
         console_print("/");
     }
+
     // 1エントリを1行とする
     console_print("\n");
+
     // 全エントリを出力するため，走査は打ち切らない
     return 0;
 }
@@ -99,13 +118,16 @@ static int handle_ls(int pos) {
         return EXIT_FAILURE;
     }
 
-    // シェルのカレントディレクトリを走査して各エントリの名前を出力し，走査に失敗すればその理由を出力する
+    // シェルのカレントディレクトリを走査して，各エントリの名前を出力する
     status = fat_walk(shell_cwd_cluster, print_entry);
+
+    // 走査できなければ，その理由を出力して失敗を返す
     if (status != FAT_OK) {
         print_fat_error(status);
         return EXIT_FAILURE;
     }
 
+    // 成功の終了状態を返す
     return EXIT_SUCCESS;
 }
 
@@ -124,11 +146,15 @@ static int handle_cat(int pos) {
         return EXIT_FAILURE;
     }
 
-    // ファイル名から対象のエントリを探して開く
+    // ファイル名から対象のエントリを探す
     status = fat_find(shell_cwd_cluster, name, &entry);
+
+    // 見つかれば，そのファイルを開く
     if (status == FAT_OK) {
         status = fat_open(&entry, &file);
     }
+
+    // 探せないか開けなければ，その理由を出力して失敗を返す
     if (status != FAT_OK) {
         print_fat_error(status);
         return EXIT_FAILURE;
@@ -136,8 +162,10 @@ static int handle_cat(int pos) {
 
     // 1セクタずつ読み込んで出力する
     while (1) {
-        // 次の1セクタを読み込む．全て読み終えていれば出力を終える
+        // 次の1セクタを読み込む
         status = fat_read(&file, &data, &length);
+
+        // 全て読み終えていれば出力を終える
         if (status == FAT_END) {
             break;
         }
@@ -148,6 +176,8 @@ static int handle_cat(int pos) {
             if (last != '\n') {
                 console_print("\n");
             }
+
+            // 失敗の理由を出力して終える
             print_fat_error(status);
             return EXIT_FAILURE;
         }
@@ -164,6 +194,7 @@ static int handle_cat(int pos) {
         console_print("\n");
     }
 
+    // 成功の終了状態を返す
     return EXIT_SUCCESS;
 }
 
@@ -178,13 +209,16 @@ static int handle_touch(int pos) {
         return EXIT_FAILURE;
     }
 
-    // ファイルを作成し，失敗すればその理由を出力する(同名のファイルが既にある場合も失敗になる)
+    // ファイルを作成する
     status = fat_create(shell_cwd_cluster, name, &entry);
+
+    // 作成できなければ，その理由を出力して失敗を返す(同名のファイルが既にある場合も作成できない)
     if (status != FAT_OK) {
         print_fat_error(status);
         return EXIT_FAILURE;
     }
 
+    // 成功の終了状態を返す
     return EXIT_SUCCESS;
 }
 
@@ -204,19 +238,24 @@ static int handle_write(int pos) {
         return EXIT_FAILURE;
     }
 
-    // ファイル名以降の引数部分を丸ごと書き込む内容として取り出し，その長さを数える
+    // ファイル名以降の引数部分を丸ごと，書き込む内容として取り出す
     extract_text_arg(input, pos, content, INPUT_SIZE);
+
+    // 書き込む内容の長さを数える
     while (content[length] != '\0') {
         length++;
     }
 
-    // ファイルの内容を丸ごと置き換え(無ければ作成し)，失敗すればその理由を出力する
+    // ファイルの内容を丸ごと置き換える(無ければ作成する)
     status = fat_write_file(shell_cwd_cluster, name, content, length);
+
+    // 書き込めなければ，その理由を出力して失敗を返す
     if (status != FAT_OK) {
         print_fat_error(status);
         return EXIT_FAILURE;
     }
 
+    // 成功の終了状態を返す
     return EXIT_SUCCESS;
 }
 
@@ -231,16 +270,21 @@ static int handle_rm(int pos) {
         return EXIT_FAILURE;
     }
 
-    // ファイル名から対象のエントリを探して削除し，失敗すればその理由を出力する
+    // ファイル名から対象のエントリを探す
     status = fat_find(shell_cwd_cluster, name, &entry);
+
+    // 見つかれば，そのファイルを削除する
     if (status == FAT_OK) {
         status = fat_remove(&entry);
     }
+
+    // 探せないか削除できなければ，その理由を出力して失敗を返す
     if (status != FAT_OK) {
         print_fat_error(status);
         return EXIT_FAILURE;
     }
 
+    // 成功の終了状態を返す
     return EXIT_SUCCESS;
 }
 
@@ -267,16 +311,21 @@ static int handle_mv(int pos) {
         return EXIT_FAILURE;
     }
 
-    // 旧ファイル名から対象のエントリを探して名前を変更し，失敗すればその理由を出力する
+    // 旧ファイル名から対象のエントリを探す
     status = fat_find(shell_cwd_cluster, old_name, &entry);
+
+    // 見つかれば，その名前を新ファイル名へ変更する
     if (status == FAT_OK) {
         status = fat_rename(shell_cwd_cluster, &entry, new_name);
     }
+
+    // 探せないか名前を変更できなければ，その理由を出力して失敗を返す
     if (status != FAT_OK) {
         print_fat_error(status);
         return EXIT_FAILURE;
     }
 
+    // 成功の終了状態を返す
     return EXIT_SUCCESS;
 }
 
@@ -290,13 +339,16 @@ static int handle_mkdir(int pos) {
         return EXIT_FAILURE;
     }
 
-    // ディレクトリを作成し，失敗すればその理由を出力する(同名のファイル・ディレクトリが既にある場合も失敗になる)
+    // ディレクトリを作成する
     status = fat_mkdir(shell_cwd_cluster, name);
+
+    // 作成できなければ，その理由を出力して失敗を返す(同名のファイル・ディレクトリが既にある場合も作成できない)
     if (status != FAT_OK) {
         print_fat_error(status);
         return EXIT_FAILURE;
     }
 
+    // 成功の終了状態を返す
     return EXIT_SUCCESS;
 }
 
@@ -320,15 +372,18 @@ static int handle_rmdir(int pos) {
         return EXIT_FAILURE;
     }
 
-    // 見つかったディレクトリを削除し，失敗すればその理由を出力する(中身が残っている場合も失敗になる)
+    // 見つかれば，そのディレクトリを削除する
     if (status == FAT_OK) {
         status = fat_rmdir(&entry);
     }
+
+    // 探せないか削除できなければ，その理由を出力して失敗を返す(中身が残っている場合も削除できない)
     if (status != FAT_OK) {
         print_fat_error(status);
         return EXIT_FAILURE;
     }
 
+    // 成功の終了状態を返す
     return EXIT_SUCCESS;
 }
 
@@ -368,6 +423,8 @@ static int handle_cd(int pos) {
 
     // シェルのカレントディレクトリを，求めたディレクトリへ変更する
     shell_cwd_cluster = cluster;
+
+    // 成功の終了状態を返す
     return EXIT_SUCCESS;
 }
 
@@ -382,14 +439,20 @@ static int handle_pwd(int pos) {
         return EXIT_FAILURE;
     }
 
-    // パスを組み立てて1行で出力し，失敗すればその理由を出力する
+    // シェルのカレントディレクトリの絶対パスを組み立てる
     status = fat_get_path(shell_cwd_cluster, path, PATH_SIZE);
+
+    // 組み立てられなければ，その理由を出力して失敗を返す
     if (status != FAT_OK) {
         print_fat_error(status);
         return EXIT_FAILURE;
     }
+
+    // 組み立てたパスを1行で出力する
     console_print(path);
     console_print("\n");
+
+    // 成功の終了状態を返す
     return EXIT_SUCCESS;
 }
 
@@ -407,6 +470,7 @@ static int extract_pid_arg(int pos, int *process) {
 
     // 上の桁から順に，10進の数字をPIDの値へ加える
     for (int i = 0; arg[i] != '\0'; i++) {
+        // 見ている桁の文字を，数字の値へ変換する
         digit = arg[i] - '0';
 
         // どのプロセスのPIDにもならない引数は，該当するプロセスが無いものとする．次のいずれかの場合が当たる
@@ -419,16 +483,20 @@ static int extract_pid_arg(int pos, int *process) {
             return 0;
         }
 
+        // それまでの値を1桁上げて，見ている桁の数字の値を加える
         pid = pid * 10 + digit;
     }
 
-    // PIDからプロセスを探し，無ければエラーにする
+    // PIDからプロセスを探す
     *process = process_find_pid(pid);
+
+    // 該当するプロセスが無ければエラーにする
     if (*process == PROCESS_NONE) {
         print_error("no such process\n");
         return 0;
     }
 
+    // 取り出せたことを返す
     return 1;
 }
 
@@ -451,8 +519,10 @@ static void print_ps_pid(int pid) {
         length++;
     }
 
-    // 右に揃えて出力する
+    // 右に揃えるため，列の幅に足りない分の空白を出力する
     print_ps_padding(length);
+
+    // PIDを10進数で出力する
     console_print_decimal(pid);
 }
 
@@ -479,16 +549,22 @@ static int handle_ps(int pos) {
 
         // PIDを出力する
         print_ps_pid(process_table[i].pid);
+
+        // 次の列との区切りの空白を出力する
         console_print(" ");
 
-        // 親のPIDを出力する(親が無ければ'-'を出力する)
+        // 親のプロセステーブルでの位置を得る
         parent = process_table[i].parent;
+
+        // 親のPIDを出力する(親が無ければ'-'を出力する)
         if (parent == PROCESS_NONE) {
             print_ps_padding(1);
             console_print("-");
         } else {
             print_ps_pid(process_table[parent].pid);
         }
+
+        // 次の列との区切りの空白を出力する
         console_print(" ");
 
         // 状態を，最も長い"stopped"の7文字に揃えて出力する
@@ -512,6 +588,7 @@ static int handle_ps(int pos) {
         console_print("\n");
     }
 
+    // 成功の終了状態を返す
     return EXIT_SUCCESS;
 }
 
@@ -526,6 +603,8 @@ static int handle_kill(int pos) {
 
     // プロセスと子孫を終わらせる
     exec_kill(process);
+
+    // 成功の終了状態を返す
     return EXIT_SUCCESS;
 }
 
@@ -562,18 +641,24 @@ static int init_storage(void) {
         return 0;
     }
 
-    // 初期化できたカードのファイルシステムをマウントし，その成否を出力する
-    // コマンド名を前置するエラーの出力を使わないのは，起動時はコマンド名が入っていないため
+    // 初期化できたカードのファイルシステムをマウントする
     status = fat_mount();
+
+    // マウントできなければ，その理由を添えて失敗の行を出力する
+    // コマンド名を前置するエラーの出力を使わないのは，起動時はコマンド名が入っていないため
     if (status != FAT_OK) {
         console_print("[FAIL] FAT32: mount: ");
         fat_print_error(status);
         return 0;
     }
+
+    // マウントの成功の行を出力する
     console_print("[ OK ] FAT32: mount\n");
 
     // シェルのカレントディレクトリをルートディレクトリにする(rebootでやり直したときも，ルートディレクトリから始めるため)
     shell_cwd_cluster = fat_get_root_cluster();
+
+    // マウントまで成功したことを返す
     return 1;
 }
 
@@ -581,7 +666,9 @@ static int init_storage(void) {
 static void print_ipv4(unsigned int address) {
     // 上位のバイトから順に10進数で出力し，間を'.'で区切る
     for (int i = 3; i >= 0; i--) {
+        // 見ているバイトを10進数で出力する
         console_print_decimal((address >> (i << 3)) & 0xff);
+
         // 最後のバイトの後には区切りを付けない
         if (i > 0) {
             console_print(".");
@@ -596,18 +683,22 @@ static int init_network(void) {
 
     // モジュールをリセットし，ネットワークの設定を書き込む
     status = network_setup();
+
     // リセットの後にモジュールが応答しなければ，読み出した値を添えてリセットの段階の失敗を出力する
     if (status == NETWORK_NO_RESPONSE) {
         console_print("[FAIL] Ethernet: reset: no response");
         print_response(network_get_version());
         return 0;
     }
+
     // 応答したバージョンがW5100Sのものでなければ，読み出した値を添えてリセットの段階の失敗を出力する
     if (status == NETWORK_BAD_VERSION) {
         console_print("[FAIL] Ethernet: reset: unexpected version");
         print_response(network_get_version());
         return 0;
     }
+
+    // リセットの段階の成功を出力する
     console_print("[ OK ] Ethernet: reset\n");
 
     // 書き込んだ設定が読み出した値と食い違えば，設定の段階の失敗を出力する
@@ -615,10 +706,13 @@ static int init_network(void) {
         console_print("[FAIL] Ethernet: network settings: mismatch\n");
         return 0;
     }
-    // 設定したIPアドレスを添えて成功を出力する
+
+    // 設定したIPアドレスを添えて，設定の段階の成功を出力する
     console_print("[ OK ] Ethernet: network settings (IP ");
     print_ipv4(NET_IP_ADDRESS);
     console_print(")\n");
+
+    // 設定まで成功したことを返す
     return 1;
 }
 
@@ -639,6 +733,7 @@ static void print_banner(void) {
 static void print_welcome(void) {
     // Qosmosの名前を出力する
     print_banner();
+
     // ファイルシステムをマウントしていなければ，電源を切ってカードを確かめるよう伝える
     if (fat_is_mounted() == 0) {
         console_print("Storage is not available. Turn off the power and check the card.\n");
@@ -669,6 +764,7 @@ static int boot(void) {
         return EXIT_FAILURE;
     }
 
+    // マウントに成功していれば，起動の成功とする
     return EXIT_SUCCESS;
 }
 
@@ -681,11 +777,15 @@ static int handle_reboot(int pos) {
         print_error("too many arguments\n");
         return EXIT_FAILURE;
     }
+
     // 起動処理をやり直す
     // コマンド名を前置したエラーは出さない．ストレージの失敗は，起動時と同じ形の行と終了状態で伝わるため
     status = boot();
+
     // 電源を入れたときと同じく，Qosmosの名前を出力する
     print_welcome();
+
+    // 起動処理の終了状態を返す
     return status;
 }
 
@@ -696,6 +796,7 @@ static int handle_exit(int pos) {
         print_error("too many arguments\n");
         return EXIT_FAILURE;
     }
+
     // 閉じる接続が無ければ失敗とする．次のいずれかの場合が当たる
     if (
         // UARTで接続した端末から入力された
@@ -706,8 +807,11 @@ static int handle_exit(int pos) {
         print_error("not connected\n");
         return EXIT_FAILURE;
     }
+
     // TCPの出力バッファの中身を送ってから接続を閉じる(切断したことは相手の端末で分かるため，閉じる前の表示はしない)
     console_tcp_close();
+
+    // 成功の終了状態を返す
     return EXIT_SUCCESS;
 }
 
@@ -718,6 +822,7 @@ static int handle_help(int pos) {
         print_error("too many arguments\n");
         return EXIT_FAILURE;
     }
+
     // シェルが受け付けるコマンド名を1行ずつ出力する
     console_print("echo\n");
     console_print("help\n");
@@ -737,6 +842,8 @@ static int handle_help(int pos) {
     console_print("fg\n");
     console_print("reboot\n");
     console_print("exit\n");
+
+    // 成功の終了状態を返す
     return EXIT_SUCCESS;
 }
 
@@ -750,6 +857,7 @@ static int handle_status(int pos) {
         print_error("too many arguments\n");
         return exit_status;
     }
+
     // 例外で終わっていれば，例外の原因の番号を1行で出力する
     if (exit_exception_cause != EXCEPTION_NONE) {
         console_print("exception ");
@@ -757,9 +865,12 @@ static int handle_status(int pos) {
         console_print("\n");
         return exit_status;
     }
+
     // 終了状態を1行で出力する
     console_print_decimal(exit_status);
     console_print("\n");
+
+    // 保持している終了状態をそのまま返す
     return exit_status;
 }
 
@@ -936,6 +1047,8 @@ static int strip_background(char *line) {
 
     // '&'から後ろを取り除く('&'の手前の空白は，引数の区切りとして読み飛ばされるため残してよい)
     line[end - 1] = '\0';
+
+    // '&'があったことを返す
     return 1;
 }
 
@@ -948,8 +1061,10 @@ void main(void) {
     // 起動時の出力はUARTで接続した端末にだけ届き，後からtelnetで接続した端末には届かない
     // そのため，起動の成否はtelnetで接続した端末からもstatusコマンドで確かめられるよう終了状態に残す
     exit_status = boot();
+
     // Qosmosの名前を出力する
     print_welcome();
+
     // 1行受け取るごとに，先頭のトークンをコマンド名として取り出して処理を呼び出す
     while (1) {
         // 新たな端末がtelnetで接続していれば，プロンプトより先にQosmosの名前を出力する
@@ -960,9 +1075,11 @@ void main(void) {
         // シェルが入力を待つことを示すプロンプトを出力する
         console_print("> ");
 
-        // コンソールから1行受け取る．1行がそろうまで，届いている文字を受け取る処理と，動かせるプロセスを1つ選んで動かす処理を交互に行う
-        // (プロセスを動かす処理は，遅くともタイマー割り込みで戻るため，プロセスが動く間も入力できる)
+        // コンソールに届いている文字を受け取り，1行がそろったかを得る
         line = console_poll_line(input, INPUT_SIZE);
+
+        // 1行がそろうまで，動かせるプロセスを1つ選んで動かす処理と，届いている文字を受け取る処理を交互に行う
+        // (プロセスを動かす処理は，遅くともタイマー割り込みで戻るため，プロセスが動く間も入力できる)
         while (line == CONSOLE_LINE_PENDING) {
             exec_schedule();
             line = console_poll_line(input, INPUT_SIZE);
@@ -974,8 +1091,10 @@ void main(void) {
             continue;
         }
 
-        // 末尾の'&'を取り除いてから，コマンド名を取り出す
+        // 末尾の'&'を取り除き，'&'があったかを控える
         background = strip_background(input);
+
+        // '&'を取り除いた行から，コマンド名を取り出す
         pos = extract_arg(input, 0, cmd, INPUT_SIZE);
 
         // コマンド名と'&'の有無に応じて処理し，その終了状態を，statusコマンドで確かめられるよう次のコマンドまで保持する(RAXは次のコマンドまでに書き換わるため)
@@ -984,8 +1103,10 @@ void main(void) {
             // コマンド名に応じた処理を呼び出す
             exit_status = dispatch(pos, background);
         } else if (background) {
-            // '&'だけの行は，実行するコマンドが無いエラーにする
+            // '&'だけの行は，実行するコマンドが無いエラーを出力する
             console_print("&: missing command\n");
+
+            // 直前のコマンドの例外の原因を消し，終了状態を失敗とする
             exit_exception_cause = EXCEPTION_NONE;
             exit_status = EXIT_FAILURE;
         }

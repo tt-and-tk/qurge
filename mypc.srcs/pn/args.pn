@@ -3,10 +3,13 @@
 
 // bufのpos文字目以降に連続する空白を読み飛ばした位置を返す
 static int skip_spaces(char *buf, int pos) {
+    // 連続する半角空白を読み飛ばす
     // 区切りとして扱うのは半角空白だけで，タブ等の他の空白文字は引数の一部になる
     while (buf[pos] == ' ') {
         pos = pos + 1;
     }
+
+    // 読み飛ばした先の位置を返す
     return pos;
 }
 
@@ -14,14 +17,19 @@ static int skip_spaces(char *buf, int pos) {
 // argへはarg_size-1文字まで書き込んで打ち切る．入力行と同じ幅でargを確保すれば打ち切りは起きない
 int extract_arg(char *buf, int pos, char *arg, int arg_size) {
     int i = 0;  // argへ写した文字数
+
     // 引数の手前に連続する空白を読み飛ばす
     pos = skip_spaces(buf, pos);
-    // 次の空白かヌル終端の直前までを1つの引数としてコピーする(引数が無ければ空文字列になる)
+
+    // 次の空白かヌル終端の直前までを1つの引数としてコピーする
     while (buf[pos + i] != ' ' && buf[pos + i] != '\0' && i < arg_size - 1) {
         arg[i] = buf[pos + i];
         i = i + 1;
     }
+
+    // コピーした引数を終端する(引数が無ければ空文字列になる)
     arg[i] = '\0';
+
     // 取り出した引数の直後の位置を返す(次の引数を取り出す際の開始位置になる)
     return pos + i;
 }
@@ -30,13 +38,17 @@ int extract_arg(char *buf, int pos, char *arg, int arg_size) {
 // extract_argと同じく，argへはarg_size-1文字まで書き込んで打ち切る
 void extract_text_arg(char *buf, int pos, char *arg, int arg_size) {
     int i = 0;  // argへ写した文字数
+
     // 引数の手前に連続する空白を読み飛ばす
     pos = skip_spaces(buf, pos);
+
     // 残りは原文のままコピーする(空白を区切りとせず引数の一部として扱う)
     while (buf[pos + i] != '\0' && i < arg_size - 1) {
         arg[i] = buf[pos + i];
         i = i + 1;
     }
+
+    // コピーした引数を終端する
     arg[i] = '\0';
 }
 
@@ -46,22 +58,29 @@ void extract_text_arg(char *buf, int pos, char *arg, int arg_size) {
 int split_args(char *buf, char **argv, int argv_size) {
     int count = 0;                  // 記録した引数の数
     int pos = skip_spaces(buf, 0);  // 次の引数の先頭の位置
+
     // 行末に達するか記録できる数に達するまで，引数を1つずつ記録する
     while (buf[pos] != '\0' && count < argv_size - 1) {
+        // 引数の先頭の位置を記録する
         argv[count] = &buf[pos];
         count = count + 1;
+
         // 引数の直後(次の空白かヌル終端)まで進める
         while (buf[pos] != ' ' && buf[pos] != '\0') {
             pos = pos + 1;
         }
+
         // 空白で終わっていれば，ヌル文字に置き換えて引数を終端し，続く空白を読み飛ばす
         if (buf[pos] == ' ') {
             buf[pos] = '\0';
             pos = skip_spaces(buf, pos + 1);
         }
     }
+
     // 引数の並びの終わりを示す
     argv[count] = nullptr;
+
+    // 記録した引数の数を返す
     return count;
 }
 
@@ -69,6 +88,7 @@ int split_args(char *buf, char **argv, int argv_size) {
 int has_extra_args(char *buf, int pos) {
     // 先頭の空白を読み飛ばす
     pos = skip_spaces(buf, pos);
+
     // 読み飛ばした先がヌル終端なら引数は残っていない
     return buf[pos] != '\0';
 }
