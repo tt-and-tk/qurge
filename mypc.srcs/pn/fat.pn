@@ -259,7 +259,7 @@ static int fat_parse_bpb(unsigned int fs_start) {
     int shift = -1;             // 1クラスタのセクタ数の2の対数(2のべき乗でなければ-1のまま)
 
     // FAT12/16・exFAT・パーティションを持たないブートコード等と取り違えないよう，FAT32のBPBが必ず満たす条件を確かめる
-    // 先頭のバイトがジャンプ命令でなければ，FAT32のブートセクタではない
+    // 先頭のバイトがジャンプ命令以外であれば，失敗を返す
     if (fat_sector[BPB_JUMP] != 0xeb && fat_sector[BPB_JUMP] != 0xe9) {
         return FAT_ERR_NOT_FAT32;
     }
@@ -276,7 +276,7 @@ static int fat_parse_bpb(unsigned int fs_start) {
         }
     }
 
-    // 1クラスタのセクタ数が2のべき乗でなければ，FAT32のブートセクタではない
+    // 1クラスタのセクタ数が2のべき乗以外であれば，失敗を返す
     if (shift == -1) {
         return FAT_ERR_NOT_FAT32;
     }
@@ -573,7 +573,7 @@ int fat_walk(unsigned int dir_cluster, int (*visit)(struct FatEntry *)) {
             // エントリの名前の先頭バイトを読む
             first = fat_sector[offset + DIR_NAME];
 
-            // 未使用・削除済みのエントリは，置ける場所として控え，次のエントリへ進む
+            // 未使用・削除済みのエントリは，置ける場所として控え，未使用であれば走査を終え，削除済みであれば次のエントリへ進む
             if (first == DIR_END || first == DIR_DELETED) {
                 // ファイルの作成で新しいエントリを置ける場所になるため，最初に見つかった位置を控える
                 if (fat_slot_found == 0) {
@@ -613,7 +613,7 @@ int fat_walk(unsigned int dir_cluster, int (*visit)(struct FatEntry *)) {
                 continue;
             }
 
-            // ボリュームラベルのエントリと`.`・`..`のエントリは，そのディレクトリに置かれたファイル・ディレクトリではないため，渡さずに次のエントリへ進む
+            // ボリュームラベルのエントリと`.`・`..`のエントリは，そのディレクトリに置かれたファイル・ディレクトリとは別のものとして，渡さずに次のエントリへ進む
             if ((attr & ATTR_VOLUME_ID) != 0 || first == '.') {
                 // ここまでに並んだ長いファイル名のエントリも，どのファイルのものでもないため，0から数え直す
                 lfn_count = 0;
@@ -1205,10 +1205,8 @@ static int fat_alloc_cluster(unsigned int prev, unsigned int *cluster) {
 
         // 値の上位4ビットは予約のため，下位28ビットで空きかどうかを判定する
         if ((fat_read_u32((candidate & (FAT_ENTRIES_PER_SECTOR - 1)) * FAT_ENTRY_SIZE) & FAT_CLUSTER_MASK) == FAT_CLUSTER_FREE) {
-            // 途中で失敗しても使用中のクラスタが空きクラスタを指さないよう，終わりを表す値を書いてからつなぐ
-            // つなぎに失敗しても確保したクラスタは解放しない．全てのFATへ順に書くため，1つ目のFATでは既にprevがつながっている可能性があり，
-            // 解放すると使用中のprevが空きクラスタを指すため
             // 見つかった空きクラスタに，チェーンの終わりを表す値を書く
+            // 途中で失敗しても使用中のクラスタが空きクラスタを指さないよう，終わりを表す値を書いてからつなぐ
             status = fat_set_cluster(candidate, FAT_CLUSTER_LAST);
 
             // 書けたうえで伸ばすチェーンがあれば，確保したクラスタをその最後のクラスタの次へつなぐ
@@ -1217,6 +1215,8 @@ static int fat_alloc_cluster(unsigned int prev, unsigned int *cluster) {
             }
 
             // 書けなかったか，つなげなければ，その理由を返す
+            // つなぎに失敗しても確保したクラスタは解放しない．全てのFATへ順に書くため，1つ目のFATでは既に伸ばすチェーンの最後のクラスタがつながっている可能性があり，
+            // 解放すると使用中のクラスタが空きクラスタを指すため
             if (status != FAT_OK) {
                 return status;
             }
@@ -1238,7 +1238,7 @@ static int fat_alloc_cluster(unsigned int prev, unsigned int *cluster) {
         }
     }
 
-    // 全クラスタを1周しても見つからなければ，空きクラスタが無い
+    // 全クラスタを1周して見つからなければ，空きクラスタが尽きたことを返す
     return FAT_ERR_FULL;
 }
 
@@ -1462,7 +1462,7 @@ static void fat_put_new_entry(struct FatEntry *entry) {
         fat_sector[offset + i] = 0;
     }
 
-    // 作成した日時と参照した日付も，更新した日時と同じ値にする
+    // 作成した日時と参照した日付を，表せる最も古い日時にする
     fat_write_u16(offset + DIR_CREATE_TIME, 0);
     fat_write_u16(offset + DIR_CREATE_DATE, DIR_DATE_OLDEST);
     fat_write_u16(offset + DIR_ACCESS_DATE, DIR_DATE_OLDEST);
@@ -1757,10 +1757,9 @@ static int fat_write(struct FatEntry *entry, char *data, int length) {
         return status;
     }
 
-    // 元の内容は，エントリを差し替えた後に解放し，解放の結果によらず成功を返す
-    // 先に解放すると，差し替えに失敗したときに使用中のエントリが空きクラスタを指す
-    // 差し替えた後であれば，解放しきれなかったクラスタはどのエントリからも指されないだけで内容を壊さない(パソコンのディスク検査で回収できる)
     // 元の内容のクラスタがあれば解放する
+    // 解放はエントリを差し替えた後に行い，解放の結果によらず成功を返す．先に解放すると，差し替えに失敗したときに使用中のエントリが空きクラスタを指す
+    // 差し替えた後であれば，解放しきれなかったクラスタはどのエントリからも指されないだけで内容を壊さない(パソコンのディスク検査で回収できる)
     if (old_cluster != 0) {
         fat_free_chain(old_cluster);
     }
@@ -1779,7 +1778,7 @@ int fat_write_file(unsigned int dir_cluster, char *file_name, char *data, int le
     // (名前での検索を別に行うと，作成の処理が同じ名前を探すためにディレクトリをもう一度走査することになるため，作成の処理に任せる)
     status = fat_create(dir_cluster, file_name, &entry);
 
-    // 作成の処理は，同名のファイルがあれば作成せずにそのエントリを返して既にあることを返すため，その場合も書き込み先が決まったものとして扱う
+    // 作成の処理は，同名のファイルがあればそのエントリを渡し，既にあることを返すため，その場合も書き込み先が決まったものとして扱う
     if (status == FAT_ERR_EXISTS) {
         status = FAT_OK;
     }
