@@ -98,12 +98,14 @@ static int console_telnet_sga = 0;                               // SGAのオプ
 // telnetでの接続の状態を返す
 // 戻り値: CONSOLE_TCP_IDLE / CONSOLE_TCP_LISTENING / CONSOLE_TCP_CONNECTED
 int console_get_tcp_state(void) {
+    // 控えている接続の状態をそのまま返す
     return console_tcp_state;
 }
 
 // 直前に受け取った文字を送ってきた端末の種類を返す
 // 戻り値: CONSOLE_TERMINAL_TCP / CONSOLE_TERMINAL_UART
 int console_get_last_input_terminal(void) {
+    // 控えている端末の種類をそのまま返す
     return console_last_input_terminal;
 }
 
@@ -111,14 +113,17 @@ int console_get_last_input_terminal(void) {
 static void console_tcp_disconnect(void) {
     // 接続を閉じる
     tcp_close();
+
     // 待ち受け前の状態へ戻す(次に入力を待つときに，待ち受けを始め直す)
     console_tcp_state = CONSOLE_TCP_IDLE;
+
     // 次の接続へ持ち越さないよう，まだ取り出していない新たな接続と，TCPの出力バッファの中身と受信したデータを捨てる
     console_tcp_new_connection = 0;
     console_tcp_output_length = 0;
     console_tcp_input_length = 0;
     console_tcp_input_position = 0;
     console_tcp_after_cr = 0;
+
     // 受信の区切りをまたいで途中まで受け取ったtelnetのコマンドも捨てる
     console_telnet_state = TELNET_STATE_DATA;
 }
@@ -132,10 +137,13 @@ void console_tcp_flush(void) {
     if (console_tcp_output_length == 0) {
         return;
     }
+
     // TCPの出力バッファの中身を送る
     status = tcp_send(console_tcp_output, console_tcp_output_length);
+
     // 送ったものは捨てる
     console_tcp_output_length = 0;
+
     // 送れなければ相手との接続が切れているため，接続を閉じる
     if (status != TCP_OK) {
         console_tcp_disconnect();
@@ -148,9 +156,11 @@ static void console_put_tcp(char c) {
     if (console_tcp_state != CONSOLE_TCP_CONNECTED) {
         return;
     }
+
     // バッファの末尾に加える
     console_tcp_output[console_tcp_output_length] = c;
     console_tcp_output_length++;
+
     // 満杯になれば送る
     if (console_tcp_output_length == CONSOLE_TCP_OUTPUT_SIZE) {
         console_tcp_flush();
@@ -161,8 +171,10 @@ static void console_put_tcp(char c) {
 static void console_put(char c) {
     // UARTで接続した端末へ送る
     uart_send(c);
+
     // TCPの出力バッファに加える
     console_put_tcp(c);
+
     // 改行の前に復帰を補うかの判断に使うため，出力した文字を控える
     console_last_output = c;
 }
@@ -172,10 +184,12 @@ static void console_put(char c) {
 static void console_echo(char c) {
     // UARTで接続した端末へ送る
     uart_send(c);
+
     // エコーのオプションが有効であれば，TCPの出力バッファに加える
     if (console_telnet_echo) {
         console_put_tcp(c);
     }
+
     // 改行の前に復帰を補うかの判断に使うため，出力した文字を控える
     console_last_output = c;
 }
@@ -193,6 +207,7 @@ void console_write(char *data, int length) {
         if (data[i] == '\0') {
             continue;
         }
+
         // 直前が復帰ではない改行であれば，復帰を補う
         if (
             // 改行である
@@ -202,10 +217,12 @@ void console_write(char *data, int length) {
         ) {
             console_put('\r');
         }
+
         // 値0xFFであれば，telnetで接続した端末へは同じ値を先に1つ加える(符号付きのcharでは-1になるため，下位8ビットで比べる)
         if ((data[i] & 0xff) == TELNET_IAC) {
             console_put_tcp(TELNET_IAC);
         }
+
         // バイトを出力する
         console_put(data[i]);
     }
@@ -219,6 +236,7 @@ void console_print(char *text) {
     while (text[length] != '\0') {
         length++;
     }
+
     // 数えたバイト数を出力する
     console_write(text, length);
 }
@@ -231,29 +249,42 @@ void console_print_decimal(int value) {
     int count = 0;                            // reversedに並べた桁数
     int length = 0;                           // textに書いた文字数
 
-    // 負の数は符号を書き，符号なしのまま反転して絶対値にする(intの最小値を符号付きで反転すると桁あふれするため)
+    // 負の数は，符号を書いて絶対値にする
     if (value < 0) {
+        // 符号を書く
         text[length] = '-';
         length++;
+
+        // 符号なしのまま反転して絶対値にする(intの最小値を符号付きで反転すると桁あふれするため)
         rest = 0 - rest;
     }
+
     // 下の桁から1桁ずつ数字にする(値が0でも1桁は出力するため，判定は1桁作った後に行う)
     while (1) {
+        // 最も下の桁を数字にして並べる
         reversed[count] = '0' + rest % 10;
         count++;
+
+        // 数字にした桁を除く
         rest = rest / 10;
+
+        // 上の桁が残っていなければ終える
         if (rest == 0) {
             break;
         }
     }
+
     // 上の桁から順になるよう並べ直す
     while (count > 0) {
         count--;
         text[length] = reversed[count];
         length++;
     }
-    // 終端して出力する
+
+    // 書いた文字列を終端する
     text[length] = '\0';
+
+    // 書いた文字列を出力する
     console_print(text);
 }
 
@@ -280,10 +311,12 @@ static int console_poll_connection(void) {
     if (console_tcp_state == CONSOLE_TCP_CONNECTED) {
         return 0;
     }
+
     // 待ち受けていなければ，待ち受けを始める
     if (console_tcp_state == CONSOLE_TCP_IDLE) {
         // telnetのポートで待ち受けを始める
         status = tcp_listen(CONSOLE_TCP_PORT);
+
         // 始められなければ(ネットワークの設定に失敗している場合を含む)，次に確かめるときに待ち受けを始め直す
         if (status != TCP_OK) {
             // モジュールが応答すれば，ネットワークの設定をやり直す
@@ -292,22 +325,32 @@ static int console_poll_connection(void) {
             if (network_module_responds()) {
                 network_setup();
             }
+
+            // 新たに接続していないことを返す
             return 0;
         }
+
         // 待ち受け中の状態にする
         console_tcp_state = CONSOLE_TCP_LISTENING;
     }
+
     // 相手が接続したかを確かめる
     status = tcp_accept();
+
     // まだ接続していなければ，待ち受けを続ける
     if (status == TCP_PENDING) {
         return 0;
     }
+
     // 確立の途中で相手が中断していれば，次に確かめるときに待ち受けを始め直す
     if (status != TCP_OK) {
+        // 待ち受け前の状態に戻す
         console_tcp_state = CONSOLE_TCP_IDLE;
+
+        // 新たに接続していないことを返す
         return 0;
     }
+
     // 以降の出力をtelnetで接続した端末へも送る
     console_tcp_state = CONSOLE_TCP_CONNECTED;
 
@@ -316,16 +359,22 @@ static int console_poll_connection(void) {
 
     // 新しい接続では，改行の前の復帰を直前の出力によらず補うようにする
     console_last_output = 0;
+
     // 相手へオプションを申し出る．申し出のバイト列はTCPの出力バッファへ加え，バッファの中身を送るときに一緒に送る
     // 申し出たオプションは，相手が断ればそのときに無効へ戻すため，同意を待たずに有効とする
     // エコーを有効にする
     console_telnet_echo = 1;
+
     // エコーをこちらで行うと申し出る(相手の端末は，入力された文字を自分では表示しなくなる)
     console_telnet_send(TELNET_WILL, TELNET_ECHO);
+
     // SGAを有効にする
     console_telnet_sga = 1;
+
     // GAを省くと申し出る(相手の端末は，1文字打つたびに送るようになる)
     console_telnet_send(TELNET_WILL, TELNET_SGA);
+
+    // 新たに接続したことを返す
     return 1;
 }
 
@@ -338,9 +387,13 @@ int console_take_new_connection(void) {
     // 端末がtelnetで接続してきたかを確かめる
     console_poll_connection();
 
-    // 控えていた新たな接続を取り出し，同じ接続を再び取り出さないよう消す
+    // 控えていた新たな接続を取り出す
     new_connection = console_tcp_new_connection;
+
+    // 同じ接続を再び取り出さないよう，控えていた新たな接続を消す
     console_tcp_new_connection = 0;
+
+    // 取り出した新たな接続があったかを返す
     return new_connection;
 }
 
@@ -351,11 +404,13 @@ void console_tcp_close(void) {
     if (console_tcp_state == CONSOLE_TCP_CONNECTED) {
         // TCPの出力バッファの中身を送る(送れなければ，この中で接続が閉じる)
         console_tcp_flush();
+
         // まだ接続していれば閉じる
         if (console_tcp_state == CONSOLE_TCP_CONNECTED) {
             console_tcp_disconnect();
         }
     }
+
     // 待ち受け前の状態にする
     // 待ち受け中のソケットは，次に待ち受けを始めるときに閉じ直すため，ここではモジュールを操作しない
     console_tcp_state = CONSOLE_TCP_IDLE;
@@ -372,32 +427,44 @@ static int console_receive_tcp_byte(void) {
     if (console_tcp_state != CONSOLE_TCP_CONNECTED) {
         return -1;
     }
+
     // 受信したデータのバイトをすべて取り出し終えていれば，受信し直す
     // 1回の受信で複数のバイトが届いた場合，残りは受信したデータに置いたまま，次の呼び出しから1バイトずつ取り出す
     if (console_tcp_input_position == console_tcp_input_length) {
         // 相手が待たずに済むよう，受信する前にTCPの出力バッファの中身(コマンドの出力・エコー・telnetの交渉への応答)を送る
         console_tcp_flush();
+
         // 送れずに接続が閉じていれば，受け取れない
         if (console_tcp_state != CONSOLE_TCP_CONNECTED) {
             return -1;
         }
+
         // 受信したデータを読み出す(届いていなければ0バイトになる)
         status = tcp_recv(console_tcp_input, CONSOLE_TCP_INPUT_SIZE, &console_tcp_input_length);
+
         // 読み出したデータの先頭から処理する
         console_tcp_input_position = 0;
-        // 相手が切断したか接続が切れていれば，接続を閉じる
+
+        // 相手が切断したか接続が切れていれば，接続を閉じて，受け取れないことを返す
         if (status != TCP_OK) {
+            // telnetでの接続を閉じる
             console_tcp_disconnect();
+
+            // 受け取れないことを返す
             return -1;
         }
+
         // 届いていなければ，取り出せるバイトが無い
         if (console_tcp_input_length == 0) {
             return -1;
         }
     }
+
     // 次の1バイトを取り出す(符号付きのcharで負になる0x80以上の値を，0〜255として扱う)
     b = console_tcp_input[console_tcp_input_position] & 0xff;
     console_tcp_input_position++;
+
+    // 取り出したバイトの値を返す
     return b;
 }
 
@@ -410,8 +477,10 @@ static void console_telnet_switch(int *enabled, unsigned char command, unsigned 
     if (*enabled == requested) {
         return;
     }
+
     // 要求どおりに切り替える
     *enabled = requested;
+
     // 有効にしたならWILL，無効にしたならWONTを応答する
     if (requested) {
         console_telnet_send(TELNET_WILL, option);
@@ -426,13 +495,18 @@ static void console_telnet_negotiate(unsigned char command, unsigned char option
     // 相手が自分の側でオプションを使うと申し出てきた(WILL)ときは，DONTを返してすべて断る
     // 相手の端末は端末の種類や画面の大きさを伝える機能などを申し出てくるが，Qosmosはそれらの値を使わないため
     if (command == TELNET_WILL) {
+        // 申し出を断るDONTを返す
         console_telnet_send(TELNET_DONT, option);
+
+        // 断ったため終える
         return;
     }
+
     // 相手の側のオプションを無効にする申し出(WONT)には，既に無効のため応答しない
     if (command == TELNET_WONT) {
         return;
     }
+
     // 自分の側のオプションについての要求(DO・DONT)は，Qosmosが対応するオプションであれば切り替え，それ以外は断る
     if (option == TELNET_ECHO) {
         // エコーを切り替える
@@ -454,22 +528,30 @@ static void console_telnet_negotiate(unsigned char command, unsigned char option
 static int console_telnet_receive(unsigned char b) {
     // 受信の状態に応じて，バイトをデータとして返すか，コマンドの一部として処理して状態を進める
     if (console_telnet_state == TELNET_STATE_DATA) {
-        // データの途中では，IACであればコマンドの始まりとして次のバイトを待ち，それ以外はデータの1文字とする
+        // IACであれば，コマンドの始まりとして次のバイトを待つ
         if (b == TELNET_IAC) {
+            // 次のバイトをコマンドとして扱う
             console_telnet_state = TELNET_STATE_COMMAND;
+
+            // コマンドの一部として処理したことを返す
             return -1;
         }
+
+        // IACでなければ，データの1文字として返す
         return b;
     } else if (console_telnet_state == TELNET_STATE_COMMAND) {
         // IACの直後では，バイトの値に応じてコマンドを判別する
         if (b == TELNET_IAC) {
-            // 0xFFが2つ並んでいれば，1バイトのデータ0xFFとする
+            // 0xFFが2つ並んでいれば，次のバイトをデータとして扱う
             console_telnet_state = TELNET_STATE_DATA;
+
+            // 1バイトのデータ0xFFとして返す
             return b;
         } else if (b >= TELNET_WILL && b <= TELNET_DONT) {
             // 交渉のコマンド(値が連続するWILL〜DONTの範囲)であれば，応じるのに要るオプションの番号が次のバイトで届くため，番号を受け取るまで待つ
             // 番号を受け取ったときに使うため，受け取ったコマンドを変数に保存する
             console_telnet_command = b;
+
             // 次のバイトをオプションの番号として扱う
             console_telnet_state = TELNET_STATE_OPTION;
         } else if (b == TELNET_SB) {
@@ -482,6 +564,8 @@ static int console_telnet_receive(unsigned char b) {
     } else if (console_telnet_state == TELNET_STATE_OPTION) {
         // オプションの番号を受け取れば，交渉のコマンドに応じる
         console_telnet_negotiate(console_telnet_command, b);
+
+        // 次のバイトをデータとして扱う
         console_telnet_state = TELNET_STATE_DATA;
     } else if (console_telnet_state == TELNET_STATE_SUB) {
         // サブネゴシエーションの中では，IACであれば終わりかを確かめるため次のバイトを待ち，それ以外は読み捨てる
@@ -496,6 +580,8 @@ static int console_telnet_receive(unsigned char b) {
             console_telnet_state = TELNET_STATE_SUB;
         }
     }
+
+    // コマンドの一部として処理したことを返す
     return -1;
 }
 
@@ -511,11 +597,17 @@ static int console_skip_after_cr(int *after_cr, int c) {
         // 改行かNULである
         && (c == '\n' || c == '\0')
     ) {
+        // 次の文字を読み捨てないよう，直前に受け取った文字が復帰ではないとする
         *after_cr = 0;
+
+        // 読み捨てることを返す
         return 1;
     }
+
     // 次の文字を読み捨てるかの判断に使うため，受け取った文字が復帰かを控える
     *after_cr = (c == '\r');
+
+    // 文字として扱うことを返す
     return 0;
 }
 
@@ -529,36 +621,50 @@ static int console_receive_char(void) {
 
     // 読み捨てるバイトやtelnetのコマンドの一部を受け取った間は，両方の端末を確かめ直す
     while (1) {
-        // UARTで接続した端末から受信していれば，その文字を受け取る
+        // UARTで接続した端末から受信したバイトを1つ取り出す(無ければ負の値になる)
         c = uart_receive();
+
+        // 受信していれば，読み捨てる文字でない限り受け取る
         if (c >= 0) {
             // 読み捨てる文字でなければ，受け取った文字とする
             if (console_skip_after_cr(&console_uart_after_cr, c) == 0) {
                 // 文字を送ってきた端末として，UARTで接続した端末を控える
                 console_last_input_terminal = CONSOLE_TERMINAL_UART;
+
                 // 受け取った文字を返す
                 return c;
             }
+
+            // 読み捨てる文字であれば，両方の端末を確かめ直す
             continue;
         }
+
         // 新たな端末がtelnetで接続したかを確かめ，接続していれば伝える
         if (console_poll_connection()) {
             return CONSOLE_NEW_CONNECTION;
         }
-        // telnetで接続した端末から受信したバイトを1つ取り出す(無ければ，どちらの端末からも文字が届いていない)
+
+        // telnetで接続した端末から受信したバイトを1つ取り出す
         b = console_receive_tcp_byte();
+
+        // 取り出せなければ，どちらの端末からも文字が届いていないことを返す
         if (b < 0) {
             return CONSOLE_NO_CHAR;
         }
-        // telnetのプロトコルに従って処理し，コマンドの一部であれば次のバイトへ進む
+
+        // telnetのプロトコルに従って処理する
         c = console_telnet_receive(b);
+
+        // コマンドの一部であれば，両方の端末を確かめ直す
         if (c < 0) {
             continue;
         }
+
         // 読み捨てる文字でなければ，受け取った文字とする
         if (console_skip_after_cr(&console_tcp_after_cr, c) == 0) {
             // 文字を送ってきた端末として，telnetで接続した端末を控える
             console_last_input_terminal = CONSOLE_TERMINAL_TCP;
+
             // 受け取った文字を返す
             return c;
         }
@@ -591,16 +697,21 @@ int console_poll_line(char *buf, int size) {
 
         // 新たな端末がtelnetで接続すれば，受け取り途中の行を捨てて，そのことを伝える
         if (c == CONSOLE_NEW_CONNECTION) {
+            // 受け取り途中の行を捨てる
             console_line_length = 0;
+
+            // 新たな端末が接続したことを伝える
             return CONSOLE_LINE_NEW_CONNECTION;
         }
 
         // 復帰か改行であれば，行を確定する(行を確定した文字を送ってきた端末は，文字を受け取る関数が控えてある)
         if (c == '\r' || c == '\n') {
-            // 受け取り途中の1行を，ヌル終端付きで写す
+            // 受け取り途中の1行を写す
             for (int i = 0; i < console_line_length; i++) {
                 buf[i] = console_line[i];
             }
+
+            // 写した1行をヌル終端する
             buf[console_line_length] = '\0';
 
             // 次の1行を空から受け取る

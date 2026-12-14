@@ -36,15 +36,20 @@ void uart_send(char c) {
         if ((UART & UART_TX_NOT_FULL) != 0) {
             // 送信の指示のビットと，UARTで送信するデータ(1バイト)を合わせて書き込む
             UART = UART_TX_REQUEST | (c & 0xff);
+
             // 空きができたため，送信が止まっていない状態に戻す
             uart_stalled = 0;
+
+            // 送信バッファへ入れ終えたため，待つのをやめる
             return;
         }
+
         // 送信が止まっていれば，待たずに捨てる
         if (uart_stalled) {
             return;
         }
     }
+
     // 上限の回数まで待っても空かなかったため，送信が止まっているとみなし，捨てる
     uart_stalled = 1;
 }
@@ -58,8 +63,10 @@ int uart_receive(void) {
     if ((status & UART_RX_NOT_EMPTY) == 0) {
         return -1;
     }
+
     // 読み終えたことを通知して，先頭のバイトを受信バッファから取り除かせる
     UART = UART_RX_POP;
+
     // 読み出した状態から先頭のバイトを返す
     return (status >> UART_RX_HEAD_SHIFT) & 0xff;
 }
