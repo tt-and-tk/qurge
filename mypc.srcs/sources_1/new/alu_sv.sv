@@ -1560,7 +1560,7 @@ module alu_sv (
     // 命令から見た番地が読み書きしてよい範囲を外れる場合は，メモリへ要求を出さない(例外として「例外の検出」の組み合わせ回路が検出する)．
     // このため，例外を起こした命令は，折り返した番地を含めてメモリ・レジスタをいずれも書き換えない
     task automatic request_ram_read(
-        input machine_p::mask_t mask  // 読み込むバイトの指定
+        input machine_p::mask_t mask  // 読み出すバイトの指定
     );
         // ユーザーモードで，番地の変換結果をまだ控えていなければ，控えるだけにする
         if (
@@ -2198,7 +2198,7 @@ module alu_sv (
                                         request_ram_read(mask_r);
                                     end
 
-                                    // メモリ読み込み実行
+                                    // メモリ読み出し実行
                                     EXECUTE: begin
                                         // 読み出しが完了したなら(読んだ値は共通の処理で書き込む)
                                         if (ram_read.ready) begin
