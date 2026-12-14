@@ -96,7 +96,7 @@ module mother_board_sv(
     output logic [26:8] gpio
     );
 
-    // メインメモリ読み込み・書き込みインターフェース
+    // メインメモリ読み出し・書き込みインターフェース
     ram_read_if  ram_read();
     ram_write_if ram_write();
 
@@ -115,7 +115,7 @@ module mother_board_sv(
     // メインメモリ
     ram_sv ram_sv_0 (
         .clk(clk), .resetn(resetn),
-        // メインメモリデータ読み込み
+        // メインメモリデータ読み出し
         .ram_read(ram_read),
         // メインメモリデータ書き込み
         .ram_write(ram_write)

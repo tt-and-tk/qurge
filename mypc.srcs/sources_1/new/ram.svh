@@ -18,7 +18,7 @@ package ram_p;
 endpackage
 
 // インターフェース定義
-interface ram_read_if;     // メモリ読み込みインターフェース
+interface ram_read_if;     // メモリ読み出しインターフェース
     ram_p::address_bus_t address;
     ram_p::data_bus_t    data;
     machine_p::mask_t    mask;

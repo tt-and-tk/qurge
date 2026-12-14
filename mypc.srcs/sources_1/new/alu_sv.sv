@@ -123,7 +123,7 @@ module alu_sv (
     rom_read_if.master rom_read2,
     command_if.master command,
 
-    // メモリ読み込みインターフェース
+    // メモリ読み出しインターフェース
     ram_read_if.master ram_read,
     // メモリ書き込みインターフェース
     ram_write_if.master ram_write,
@@ -1204,7 +1204,7 @@ module alu_sv (
                             late_write_valid = (mul_state == RESPONSE);
                             late_write_value = mul_result_r;
                         end
-                        // 割り算は，除算IPから結果が届いたら商を書き込み，imm[32]=1なら余りもimm[5:0]の番地へ書き込む
+                        // 割り算は，除算IPから結果が届いたら商を書き込み，imm[32]=1なら余りもimm[5:0]のレジスタ番号が指すレジスタへ書き込む
                         DIV, DIVU: begin
                             ex_completes          = (div_state == RESPONSE) && div_result_tvalid;
                             late_write_valid      = (div_state == RESPONSE) && div_result_tvalid;
@@ -1429,7 +1429,7 @@ module alu_sv (
             // 割り算がこのサイクルに余りを書き込むレジスタ番号なら，その余り．商と同じレジスタ番号なら余りを優先する
             // (レジスタには後から代入する余りが残り，商を優先すると読む値とレジスタの中身が食い違うため)
             : (remainder_write_valid && remainder_write_addr == addr) ? remainder_write_value
-            // 複数サイクル命令がこのサイクルに結果を書き込む番地なら，その結果
+            // 複数サイクル命令がこのサイクルに結果を書き込むレジスタ番号なら，その結果
             : (late_write_valid      && late_write_addr      == addr) ? late_write_value
             // それ以外は，前のサイクルに完了した2本目の結果を含めたレジスタの値．
             // 2本目の結果は，このサイクルに完了する複数サイクル命令より前の命令の結果であるため，複数サイクル命令の結果より優先度を下げる
@@ -2279,7 +2279,7 @@ module alu_sv (
             if (late_write_valid) begin
                 register[late_write_addr] <= late_write_value;
             end
-            // 割り算の余りを書き込む．商と同じ番地を指定された場合は，後から代入する余りが残る
+            // 割り算の余りを書き込む．商と同じレジスタ番号を指定された場合は，後から代入する余りが残る
             if (remainder_write_valid) begin
                 register[remainder_write_addr] <= remainder_write_value;
             end
