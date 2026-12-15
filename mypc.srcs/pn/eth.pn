@@ -58,17 +58,23 @@ static unsigned char eth_spi_transfer(char data) {
     for (int i = 7; i >= 0; i--) {
         // 送信するバイトから今回送るビットを取り出し，MOSI(bit3)へ置く
         level = held | (((data >> i) & 1) << 3);
+
         // SCKをLowに保ったままMOSIを確定させる．モジュールはこの立ち下がりでMISOへ次のビットを載せる
         ETH_SPI = level;
+
         // SCK(bit5)をHighへ上げる．モジュールはこの立ち上がりでMOSIを取り込む
         ETH_SPI = level | 0x20;
+
         // MISO(bit4)を読み，受信バイトの下位へ積む
         // ETH_SPIのMISOは同期化を挟むためピンより3サイクル遅れるが，値を載せた立ち下がりから
         // ここまでに複数の命令を挟んでおり，読む時点では確定した値が現れている
         received = (received << 1) | ((ETH_SPI >> 4) & 1);
     }
+
     // 8ビット送り終えたらSCKとMOSIをLowへ戻す
     eth_output_control();
+
+    // 受信した1バイトを返す
     return received;
 }
 
@@ -79,16 +85,22 @@ static unsigned char eth_frame(char op, unsigned short addr, char data) {
 
     // モジュールを選択する(CSnは次の転送の書き込みからピンに現れる)
     eth_csn = 0;
+
     // OPコードを送る
     eth_spi_transfer(op);
+
     // 16ビットの番地を上位バイトから送る
     eth_spi_transfer(addr >> 8);  // 上位バイト
     eth_spi_transfer(addr);       // 下位バイト(1バイトを送る関数は，渡した値の下位8ビットだけを受け取る)
+
     // データを送り，同時に受信する
     received = eth_spi_transfer(data);
+
     // 選択を解除してSPIフレームを終える
     eth_csn = 1;
     eth_output_control();
+
+    // データの位置で受信した1バイトを返す
     return received;
 }
 
@@ -115,10 +127,13 @@ void eth_write_bytes(unsigned short addr, unsigned int value, int length) {
 // 指定した番地から始まる，指定したバイト数(4以下)のレジスタを読み出し，先頭を上位バイトとした値を返す
 unsigned int eth_read_bytes(unsigned short addr, int length) {
     unsigned int value = 0;  // 読み出したバイトを上位から順に組み立てる値
+
     // 1バイトずつ読み出し，下位へ積む
     for (int i = 0; i < length; i++) {
         value = (value << 8) | eth_read(addr + i);
     }
+
+    // 組み立てた値を返す
     return value;
 }
 
@@ -127,20 +142,26 @@ unsigned int eth_read_bytes(unsigned short addr, int length) {
 int eth_reset(void) {
     // リセットで設定が消えるため，次に設定に成功するまで通信に使えない状態とする
     eth_ready = 0;
+
     // 前の処理の途中で止まっていてもSPIフレームの途中にならないよう，選択を解除しておく
     eth_csn = 1;
+
     // RSTnをLowにしてリセットを始める
     eth_rstn = 0;
     eth_output_control();
+
     // 何もしないループを回し，RSTnをLowのままデータシートの定める時間以上保つ
     for (int i = 0; i < ETH_RESET_HOLD_LOOPS; i++) {
     }
+
     // RSTnをHighへ戻してリセットを終える
     eth_rstn = 1;
     eth_output_control();
+
     // 何もしないループを回し，内部のクロックが安定するまでデータシートの定める時間以上待つ
     for (int i = 0; i < ETH_RESET_WAIT_LOOPS; i++) {
     }
+
     // 動き出したモジュールのバージョンを読み出す
     return eth_read(ETH_VERR);
 }
@@ -156,7 +177,7 @@ int eth_configure(unsigned int mac_high, unsigned int mac_low, unsigned int ip, 
     eth_write_bytes(ETH_SUBR, subnet, 4);       // サブネットマスク
     eth_write_bytes(ETH_GAR, gateway, 4);       // ゲートウェイ
 
-    // 書き込んだレジスタを読み出し，書き込んだとおりの値になっているかを，通信に使える状態かとして記録して返す
+    // 書き込んだレジスタを読み出し，書き込んだとおりの値になっているかを，通信に使える状態かとして記録する
     // 配線の不良などで書き込みがモジュールへ届いていないことを，起動時に見つけるため
     eth_ready =
         // MACアドレスの上位2バイト
@@ -169,11 +190,14 @@ int eth_configure(unsigned int mac_high, unsigned int mac_low, unsigned int ip, 
         && eth_read_bytes(ETH_SUBR, 4) == subnet
         // ゲートウェイ
         && eth_read_bytes(ETH_GAR, 4) == gateway;
+
+    // 通信に使える状態かを返す
     return eth_ready;
 }
 
 // リセットからネットワークの設定までを終え，通信に使える状態かを返す
 // 戻り値: 1(使える) / 0(使えない)
 int eth_is_ready(void) {
+    // 記録した状態をそのまま返す
     return eth_ready;
 }

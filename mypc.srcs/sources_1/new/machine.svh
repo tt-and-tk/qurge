@@ -277,12 +277,15 @@ package machine_p;
     endfunction
 
     // ジャンプ系(J系)
+
+    // ジャンプ(戻り先を保存せずに飛ぶ)
     function machine_t jmp(
         input addr_t rs1,
         input imm_t imm
     );
         jmp = {J_TYPE, JMP, 4'h0, rs1, 6'h00, 6'h00, imm};
     endfunction
+
     // 関数呼び出し(戻り先をスタックに保存してジャンプ)
     function machine_t call(
         input addr_t rs1,
@@ -290,18 +293,21 @@ package machine_p;
     );
         call = {J_TYPE, CALL, 4'h0, rs1, 6'h00, 6'h00, imm};
     endfunction
+
     // 関数リターン(スタックから戻り先を復元してジャンプ．引数なし)
     function machine_t ret(
 
     );
         ret = {J_TYPE, RET, 4'h0, 6'h00, 6'h00, 6'h00, 33'h000000000};
     endfunction
+
     // システムコール(次の命令の番地を戻り先として保存し，カーネルモードでシステムコールハンドラへ飛ぶ．引数なし)
     function machine_t syscall(
 
     );
         syscall = {J_TYPE, SYSCALL, 4'h0, 6'h00, 6'h00, 6'h00, 33'h000000000};
     endfunction
+
     // カーネルモードからの復帰(保存した戻り先へ，ユーザーモードで飛ぶ．引数なし)
     function machine_t sysret(
 

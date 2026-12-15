@@ -57,35 +57,44 @@ static int exec_load_file(struct FatEntry *entry, int *process) {
 
     // 実行ファイルを先頭から読み出せるよう開く
     status = fat_open(entry, &file);
+
+    // 開けなければ，その理由を返す
     if (status != FAT_OK) {
         return status;
     }
 
     // 1セクタずつ読み込み，全て読み終えるまで書き写す
     while (1) {
-        // 次の1セクタを読み込む．全て読み終えていれば書き写し終えている
+        // 次の1セクタを読み込む
         status = fat_read(&file, &data, &length);
+
+        // 全て読み終えていれば，書き写し終えたことを返す
         if (status == FAT_END) {
             return FAT_OK;
         }
 
-        // 読み込みに失敗すれば，プロセステーブルに加えた後のプロセスを外す(読み込んだ途中までの命令列は実行しない)
+        // 読み込みに失敗すれば，その理由を返す
+        // 読み込んだ途中までの命令列は実行しないため，加えたプロセスがあれば外す
         if (status != FAT_OK) {
+            // プロセステーブルに加えた後なら，プロセスを外す
             if (!is_first) {
                 process_destroy(*process);
             }
 
+            // 読み込めなかった理由を返す
             return status;
         }
 
         // 先頭のセクタでなければ，セクタの先頭から書き写す
         start = 0;
 
-        // 先頭のセクタなら，ヘッダを確かめてプロセスをプロセステーブルに加え，ヘッダの後ろから領域の先頭へ書き写す
+        // 先頭のセクタなら，ヘッダを確かめてプロセスをプロセステーブルに加え，書き写す位置を決める
         // (セクタはヘッダと1命令の合計より大きく，ファイルもその大きさ以上のため，先頭のセクタにヘッダ全体が入る)
         if (is_first) {
-            // セクタの先頭をヘッダとして読み，条件に合わなければ実行しない
+            // セクタの先頭をヘッダとして読む
             header = (struct ExecHeader *)data;
+
+            // ヘッダが条件に合わなければ実行しない
             if (!exec_header_valid(header, entry->size)) {
                 return EXEC_INVALID;
             }
@@ -96,8 +105,10 @@ static int exec_load_file(struct FatEntry *entry, int *process) {
                 stack_size = EXEC_DEFAULT_STACK_SIZE;
             }
 
-            // 命令列・命令列の直後に確保する範囲・スタックを収める領域を持つプロセスを加え，加えられなければその理由を返す
+            // 命令列・命令列の直後に確保する範囲・スタックを収める領域を持つプロセスを加える
             created = process_create(header->code_size, header->reserve_size, stack_size, process);
+
+            // 加えられなければ，その理由を返す
             if (created == PROCESS_TABLE_FULL) {
                 return EXEC_TOO_MANY_PROCESSES;
             }
@@ -105,8 +116,13 @@ static int exec_load_file(struct FatEntry *entry, int *process) {
                 return EXEC_NO_MEMORY;
             }
 
+            // 領域の先頭から書き込む
             dst = (unsigned int *)process_table[*process].base;
+
+            // セクタのヘッダの後ろから書き写す
             start = EXEC_HEADER_SIZE >> 2;
+
+            // 先頭のセクタを読み込んだ後の状態にする
             is_first = 0;
         }
 
@@ -115,7 +131,10 @@ static int exec_load_file(struct FatEntry *entry, int *process) {
 
         // 内容を4バイト単位で書き写す(ヘッダと命令列の大きさが4の倍数のため，最後のセクタの内容も4バイト単位で割り切れる．1バイトずつ写すより命令数が少ない)
         for (int i = start; i < (length >> 2); i++) {
+            // 4バイトを書き写す
             *dst = src[i];
+
+            // 次に書き込む位置へ進める
             dst++;
         }
     }
