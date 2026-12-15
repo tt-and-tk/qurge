@@ -15,7 +15,7 @@ package machine_p;
     typedef logic [ 2:0] type_t;      // 命令タイプ
     typedef logic [ 5:0] func_t;      // 命令
     typedef logic [ 3:0] mask_t;      // マスクサイズ
-    typedef logic [ 5:0] addr_t;      // レジスタのアドレスサイズ
+    typedef logic [ 5:0] addr_t;      // レジスタ番号のサイズ
     typedef logic [32:0] imm_t;       // イミディエイトデータのサイズ．最上位ビットはイミディエイトデータを使用するかのフラグ
 
     // 命令タイプ

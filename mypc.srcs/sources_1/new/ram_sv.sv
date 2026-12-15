@@ -134,7 +134,7 @@ module ram_sv import ram_p::*, util_p::*; (
                     end
                 end
 
-                // メモリ読み込み実行
+                // メモリ読み出し実行
                 EXECUTE: begin
                     if (ram_read.valid) begin
                         ram_read.ready <= 1'b1;
@@ -150,7 +150,7 @@ module ram_sv import ram_p::*, util_p::*; (
                         lane_valid_2 <= ram_read.mask[read_pos_2] && (read_word_addr < WORDS);
                         lane_valid_3 <= ram_read.mask[read_pos_3] && (read_word_addr < WORDS);
 
-                        // 読み込みラスト？
+                        // 読み出しラスト？
                         if (ram_read.last) begin
                             ram_read_state <= RESPONSE;
                         end
