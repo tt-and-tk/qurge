@@ -96,6 +96,16 @@ int waitpid(int pid, struct WaitResult *result, int options) {
     return syscall(SYS_WAITPID, pid, (int)result, options, 0);
 }
 
+// プロセスの情報を1件読み，そのPIDを返す
+// 呼ぶたびに先頭から数え直すため，読む合間にプロセスが起動したり回収されたりすると，読み飛ばしや重複が起こりうる
+// index: 何番目か(0から数える)．シェルを除くすべてのプロセス(呼んだプロセス自身とゾンビを含む)を，Qosmosが管理する順に数える．PIDの順とは限らない
+// info: 読んだプロセスの情報の格納先
+// 戻り値: 読んだプロセスのPID(1以上) / 0(index番目のプロセスが無い) / エラー(0とエラーのとき，infoへは何も格納しない)
+int readproc(int index, struct ProcessInfo *info) {
+    // 番号SYS_READPROCのシステムコールを呼び出す
+    return syscall(SYS_READPROC, index, (int)info, 0, 0);
+}
+
 // 呼んだプロセスのカレントディレクトリを変更する
 // 変更するのは呼んだプロセスのカレントディレクトリだけで，シェルとほかのプロセスのカレントディレクトリは変わらない
 // name: 変更先のディレクトリの名前．カレントディレクトリの直下にあるディレクトリの名前のほか，次の名前を指定できる

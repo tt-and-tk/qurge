@@ -529,7 +529,7 @@ static void print_ps_pid(int pid) {
 // psコマンド: すべてのプロセス(ゾンビを含む)を，見出しの行に続けて，プロセステーブルの順に1つ1行で出力する
 // 各行は"<PID> <親のPID> <状態> <コマンド名>"の形で，PIDの列は右に，状態の列は左に揃える(親が無ければ親のPIDを'-'とする)
 static int handle_ps(int pos) {
-    int parent;  // 出力するプロセスの親のプロセステーブルでの位置
+    int parent_pid;  // 出力するプロセスの親のPID
 
     // 引数を取らないコマンドのため，引数が指定されていれば何もしない
     if (has_extra_args(input, pos)) {
@@ -553,15 +553,15 @@ static int handle_ps(int pos) {
         // 次の列との区切りの空白を出力する
         console_print(" ");
 
-        // 親のプロセステーブルでの位置を得る
-        parent = process_table[i].parent;
+        // 親のPIDを得る
+        parent_pid = process_parent_pid(i);
 
         // 親のPIDを出力する(親が無ければ'-'を出力する)
-        if (parent == PROCESS_NONE) {
+        if (parent_pid == PID_NONE) {
             print_ps_padding(1);
             console_print("-");
         } else {
-            print_ps_pid(process_table[parent].pid);
+            print_ps_pid(parent_pid);
         }
 
         // 次の列との区切りの空白を出力する

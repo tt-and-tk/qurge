@@ -11,7 +11,6 @@ static const unsigned int PROCESS_MEMORY_END = 0x20000;  // プロセス用の�
 static const unsigned int PROCESS_ARGS_AREA_SIZE = 256;  // 領域の末尾のうち，プロセスへ渡すコマンド名と引数を置くために取る大きさ(起動を求める1行から作るコマンド名と引数が最も大きい場合でも収まる大きさにする)
 const int PROCESS_MAX = 16;                              // プロセステーブルの要素数(同時に存在できるプロセスの数で，ゾンビも1つと数える．同時に動かすプロセスとゾンビの数として十分で，要素は約150バイトのため16要素でもカーネル用の範囲に収まる数とした)
 const int PROCESS_NONE = -1;                             // どのプロセスも指さないことを表す，プロセステーブルでの位置
-const int PROCESS_NAME_SIZE = 9;                         // 要素に控えるコマンド名の配列の要素数(実行ファイルの名前は拡張子の無い8.3形式で8文字以内のため，ヌル終端を足した数)
 const int PID_MAX = 0x7FFFFFFF;                          // PIDが取りうる最大値(intの最大値．PIDは1から割り当て，この値に達した後の割り当ては決めていない)
 
 // SPとPC以外に退避するレジスタの並び
@@ -19,20 +18,6 @@ const int PID_MAX = 0x7FFFFFFF;                          // PIDが取りうる�
 const int PROCESS_REGISTER_COUNT = 18;  // 退避するレジスタの数
 const int PROCESS_REGISTER_RSI = 16;    // RSIの位置
 const int PROCESS_REGISTER_RAX = 17;    // RAXの位置
-
-// プロセスの状態
-enum ProcessState {
-    PROCESS_UNUSED,         // 要素を使っていない(どのプロセスも表さない)
-    PROCESS_READY,          // 動かせる
-
-    // 動かせない状態(システムコールの完了を待つ状態)
-    PROCESS_WAITING_CHILD,  // 子の終了待ち(子の終わりを待つ機能で止まって，子が終わるのを待つ)
-    PROCESS_WAITING_INPUT,  // 入力待ち(フォアグラウンドのプロセスが求めた1行がそろうのを待つ)
-    PROCESS_STOPPED,        // 一時停止中(バックグラウンドのプロセスが1行を求めて止まり，フォアグラウンドのプロセスになるのを待つ)
-
-    // 終わったプロセス
-    PROCESS_ZOMBIE,         // ゾンビ(終わった後，親が子の終わりを待つ機能で終わり方を回収するのを待つ．領域は空きに戻してある)
-};
 
 // プロセスを加える関数の結果
 const int PROCESS_CREATED = 0;     // 加えた
@@ -46,7 +31,7 @@ struct Process {
     int parent;                                      // 親(このプロセスを起動したプロセス)のプロセステーブルでの位置．親を持たないプロセス(シェルが起動したプロセスと，親が先に終わったプロセス)と空いている要素では，どのプロセスも指さない位置
     unsigned int base;                               // 領域の先頭のメモリの番地
     unsigned int size;                               // 領域の大きさ(8の倍数)
-    char name[PROCESS_NAME_SIZE];                    // コマンド名(起動を求める1行の先頭．psコマンドの表示と，例外で終わったこと・一時停止中になったことを伝える行に使う)
+    char name[PROCESS_NAME_SIZE];                    // コマンド名(起動を求める1行の先頭．psコマンドの表示と，プロセスの情報を読む機能と，例外で終わったこと・一時停止中になったことを伝える行に使う)
     unsigned int cwd_cluster;                        // そのプロセスのカレントディレクトリの開始クラスタ(起動するときに起動した側のカレントディレクトリを引き継ぐ)
     // プロセスを止めている間の退避用
     unsigned int sp;                                 // SP(領域の中の番地)
@@ -251,6 +236,21 @@ int process_find_pid(int pid) {
 
     // 見つからなければ，どのプロセスも指さない位置を返す
     return PROCESS_NONE;
+}
+
+// プロセスの親のPIDを返す
+// process: 調べるプロセスのプロセステーブルでの位置．使っている要素であること
+// 戻り値: 親のPID / PID_NONE(親を持たない)
+int process_parent_pid(int process) {
+    int parent = process_table[process].parent;  // 親のプロセステーブルでの位置
+
+    // 親を持たなければ，PID_NONEを返す
+    if (parent == PROCESS_NONE) {
+        return PID_NONE;
+    }
+
+    // 親の要素のPIDを返す
+    return process_table[parent].pid;
 }
 
 // ディレクトリが，シェルかいずれかのプロセスのカレントディレクトリかを返す
