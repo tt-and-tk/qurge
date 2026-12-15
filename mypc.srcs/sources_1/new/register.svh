@@ -7,7 +7,7 @@
 
 `include "machine.svh"
 
-// アドレスの定義
+// レジスタ番号の定義
 parameter machine_p::func_t SP_ADDR            = 6'h10;
 parameter machine_p::func_t KENTRY_ADDR        = 6'h11;
 parameter machine_p::func_t KRET_ADDR          = 6'h12;

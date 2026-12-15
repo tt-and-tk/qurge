@@ -29,22 +29,28 @@ int network_module_responds(void) {
 int network_setup(void) {
     // モジュールをリセットし，読み出したバージョンを控える(失敗の理由を伝えるときに添えるため)
     network_version = eth_reset();
+
     // 無応答(0xff)はモジュールが接続されていない場合に起きるため，他の値と分けて伝える
     if (network_version == 0xff) {
         return NETWORK_NO_RESPONSE;
     }
+
     // 応答はあってもW5100Sのバージョンでなければ，設定を書き込まない
     if (network_version != ETH_VERSION) {
         return NETWORK_BAD_VERSION;
     }
+
     // ネットワークの設定を書き込み，読み出した値が書き込んだとおりかを確かめる
     if (eth_configure(NET_MAC_HIGH, NET_MAC_LOW, NET_IP_ADDRESS, NET_SUBNET_MASK, NET_GATEWAY) == 0) {
         return NETWORK_SETTINGS_MISMATCH;
     }
+
+    // 通信に使える状態にできたことを返す
     return NETWORK_OK;
 }
 
 // 最後にリセットしたときにモジュールから読み出したバージョンを返す(失敗の理由を伝えるときに添えるため)
 int network_get_version(void) {
+    // 控えているバージョンをそのまま返す
     return network_version;
 }

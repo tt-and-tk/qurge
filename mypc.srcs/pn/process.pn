@@ -1,7 +1,7 @@
 // プロセステーブル・シェルのカレントディレクトリと，実行中のプロセスの領域の中の番地をメモリの番地へ変換する関数
 // プロセスごとに，プロセス用の範囲のうちどのプロセスにも割り振っていない範囲(以下，空き)から，必要な大きさの範囲(以下，領域)を割り振る
 // プロセスは，領域の先頭を0とするバイト単位の番地(以下，領域の中の番地)でユーザーモードとして動く
-// 領域の中の番地は，命令の取り出しとメモリの読み書きのたびにCPUがメモリの番地へ変換する．カーネルモードで動くQosmosは変換されないため，変換する関数もここに置く
+// 領域の中の番地は，命令のフェッチとメモリの読み書きのたびにCPUがメモリの番地へ変換する．カーネルモードで動くQosmosは変換されないため，変換する関数もここに置く
 // 変換する関数は，実行中のプロセスの領域(UBASE・USIZEへ設定した領域)を対象とする(システムコールを処理する間も値が保たれるため)
 #pragma once
 #include "lib/syscall_number.pn"
@@ -15,7 +15,7 @@ const int PROCESS_NAME_SIZE = 9;                         // 要素に控える�
 const int PID_MAX = 0x7FFFFFFF;                          // PIDが取りうる最大値(intの最大値．PIDは1から割り当て，この値に達した後の割り当ては決めていない)
 
 // SPとPC以外に退避するレジスタの並び
-// r0〜r15はレジスタ番地と同じ位置に，その後ろにRSI・RAXを置く(FLGはどの命令も書き換えず，UBASE・USIZEは領域から戻せるため退避しない)
+// r0〜r15はレジスタ番号と同じ位置に，その後ろにRSI・RAXを置く(FLGはどの命令も書き換えず，UBASE・USIZEは領域から戻せるため退避しない)
 const int PROCESS_REGISTER_COUNT = 18;  // 退避するレジスタの数
 const int PROCESS_REGISTER_RSI = 16;    // RSIの位置
 const int PROCESS_REGISTER_RAX = 17;    // RAXの位置
@@ -107,6 +107,7 @@ static int process_fits(unsigned int base, unsigned int size) {
         }
     }
 
+    // どの領域とも重ならなければ，割り振れる
     return 1;
 }
 
@@ -143,6 +144,7 @@ static unsigned int process_find_free(unsigned int size) {
         }
     }
 
+    // 見つかった位置の先頭を返す(収まる位置が無ければ0)
     return found;
 }
 
@@ -157,7 +159,7 @@ int process_create(unsigned int code_size, unsigned int reserve_size, unsigned i
     unsigned int base;                                                                      // 割り振る領域の先頭のメモリの番地
     int index = PROCESS_NONE;                                                               // 加える要素のプロセステーブルでの位置
 
-    // 空いている要素を探し，無ければ加えられない
+    // 空いている要素を探す
     for (int i = 0; i < PROCESS_MAX; i++) {
         if (process_table[i].state == PROCESS_UNUSED) {
             index = i;
@@ -165,6 +167,7 @@ int process_create(unsigned int code_size, unsigned int reserve_size, unsigned i
         }
     }
 
+    // 空いている要素が無ければ，加えられない
     if (index == PROCESS_NONE) {
         return PROCESS_TABLE_FULL;
     }
@@ -187,8 +190,10 @@ int process_create(unsigned int code_size, unsigned int reserve_size, unsigned i
     // (合計は，プロセス用の範囲全体から引数の置き場を除いた8の倍数の大きさ以下のため，切り上げてもプロセス用の範囲を超えない)
     size = ((code_size + reserve_size + stack_size + 7) & ~7) + PROCESS_ARGS_AREA_SIZE;
 
-    // 空きから領域を割り振る位置を選び，無ければ加えられない
+    // 空きから領域を割り振る位置を選ぶ
     base = process_find_free(size);
+
+    // 空きに収まらなければ，加えられない
     if (base == 0) {
         return PROCESS_NO_MEMORY;
     }
@@ -208,6 +213,8 @@ int process_create(unsigned int code_size, unsigned int reserve_size, unsigned i
 
     // 加えた要素の位置を書き込む
     *process = index;
+
+    // 加えたことを返す
     return PROCESS_CREATED;
 }
 
@@ -225,8 +232,10 @@ void process_wake(int process, int result) {
 // プロセスへ，次のPIDを割り当てる
 // process: 割り当てるプロセスのプロセステーブルでの位置
 void process_assign_pid(int process) {
-    // 次のPIDを割り当て，その次のPIDへ進める
+    // 次のPIDを割り当てる
     process_table[process].pid = process_next_pid;
+
+    // その次のPIDへ進める
     process_next_pid++;
 }
 
@@ -240,6 +249,7 @@ int process_find_pid(int pid) {
         }
     }
 
+    // 見つからなければ，どのプロセスも指さない位置を返す
     return PROCESS_NONE;
 }
 
@@ -260,6 +270,7 @@ int process_dir_in_use(unsigned int cluster) {
         }
     }
 
+    // どのカレントディレクトリとも一致しなければ，使用中でない
     return 0;
 }
 
@@ -305,6 +316,7 @@ char *process_buffer(unsigned int addr, int size) {
         return nullptr;
     }
 
+    // 領域の中の番地を，メモリの番地を指すポインタへ変換して返す
     return (char *)(UBASE + addr);
 }
 
@@ -327,5 +339,6 @@ char *process_string(unsigned int addr) {
         }
     }
 
+    // ヌル終端が無ければ，nullptrを返す
     return nullptr;
 }
