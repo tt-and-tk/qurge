@@ -307,10 +307,8 @@ package alu_p;
         is_readable_in_mode =
             // カーネルモードで読み出せる
             is_readable(addr)
-            // かつ，カーネルモードである
-            && (kernel_mode
-                // または，ユーザーモードで読み書きを禁じるレジスタ番号ではない
-                || !is_kernel_only(addr));
+            // かつ，カーネルモードであるか，ユーザーモードで読み書きを禁じるレジスタ番号ではない
+            && (kernel_mode || !is_kernel_only(addr));
     endfunction
 
     // レジスタ番号が指すレジスタへ，指定した動作状態で書き込めるかを返す
@@ -323,10 +321,8 @@ package alu_p;
         is_writable_in_mode =
             // カーネルモードで書き込める
             is_writable(addr)
-            // かつ，カーネルモードである
-            && (kernel_mode
-                // または，ユーザーモードで読み書きを禁じるレジスタ番号ではない
-                || !is_kernel_only(addr));
+            // かつ，カーネルモードであるか，ユーザーモードで読み書きを禁じるレジスタ番号ではない
+            && (kernel_mode || !is_kernel_only(addr));
     endfunction
 
     // デコードした命令を，指定した動作状態で実行できるかを返す
@@ -409,10 +405,8 @@ package alu_p;
                             is_instruction_executable =
                                 // rs1が指す読み出し元から読み出せる
                                 is_readable_in_mode(kernel_mode, rs1)
-                                // かつ，イミディエイトデータを使う(シフト量にrs2を使わない)
-                                && (imm[32]
-                                    // または，rs2が指す読み出し元から読み出せる
-                                    || is_readable_in_mode(kernel_mode, rs2))
+                                // かつ，イミディエイトデータを使うか，rs2が指す読み出し元から読み出せる
+                                && (imm[32] || is_readable_in_mode(kernel_mode, rs2))
                                 // かつ，rdが指す書き込み先へ書き込める
                                 && is_writable_in_mode(kernel_mode, rd);
                         // それ以外は不正な命令として実行できないものとする
@@ -426,10 +420,8 @@ package alu_p;
                             is_instruction_executable =
                                 // rdが指す書き込み先へ書き込める
                                 is_writable_in_mode(kernel_mode, rd)
-                                // かつ，イミディエイトデータを使う(代入する値にrs1を使わない)
-                                && (imm[32]
-                                    // または，rs1が指す読み出し元から読み出せる
-                                    || is_readable_in_mode(kernel_mode, rs1));
+                                // かつ，イミディエイトデータを使うか，rs1が指す読み出し元から読み出せる
+                                && (imm[32] || is_readable_in_mode(kernel_mode, rs1));
                         // それ以外は不正な命令として実行できないものとする
                         default: is_instruction_executable = util_p::FALSE;
                     endcase
@@ -471,20 +463,16 @@ package alu_p;
                             is_instruction_executable =
                                 // rdが指す書き込み先へ書き込める
                                 is_writable_in_mode(kernel_mode, rd)
-                                // かつ，読み込む番地をイミディエイトデータで指定している
-                                && (imm[32]
-                                    // または，rs1が指す，読み込む番地の読み出し元から読み出せる
-                                    || is_readable_in_mode(kernel_mode, rs1));
+                                // かつ，読み込む番地をイミディエイトデータで指定しているか，rs1が指す，読み込む番地の読み出し元から読み出せる
+                                && (imm[32] || is_readable_in_mode(kernel_mode, rs1));
                         // メモリ書き込み: 書き込むデータの読み出し元から読み出せ，かつ書き込む番地を
                         // イミディエイトデータで指定しているか読み出し元から読み出せるか
                         WM:
                             is_instruction_executable =
                                 // rs2が指す，書き込むデータの読み出し元から読み出せる
                                 is_readable_in_mode(kernel_mode, rs2)
-                                // かつ，書き込む番地をイミディエイトデータで指定している
-                                && (imm[32]
-                                    // または，rs1が指す，書き込む番地の読み出し元から読み出せる
-                                    || is_readable_in_mode(kernel_mode, rs1));
+                                // かつ，書き込む番地をイミディエイトデータで指定しているか，rs1が指す，書き込む番地の読み出し元から読み出せる
+                                && (imm[32] || is_readable_in_mode(kernel_mode, rs1));
                         // レジスタ相対のメモリ読み込み: 番地の基準になる読み出し元から読み出せ，書き込み先へ書き込め，
                         // かつ番地に足すイミディエイトデータを指定しているか
                         RMR:
