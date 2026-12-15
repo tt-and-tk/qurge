@@ -282,11 +282,11 @@ package alu_p;
     );
         is_kernel_only =
             // システムコールハンドラの番地と，カーネルモードからの戻り先(ユーザーモードのプログラムに，カーネルモードへの入口と戻り先を変えさせない)
-            addr == 6'h11 || addr == 6'h12
+            addr inside {6'h11, 6'h12}
             // または，ユーザーモードの領域の先頭の番地と大きさ(ユーザーモードのプログラムに，領域を変えさせない)
-            || addr == 6'h13 || addr == 6'h14
+            || addr inside {6'h13, 6'h14}
             // または，例外ハンドラの番地と例外の原因(ユーザーモードのプログラムに，OSが扱う例外の飛び先と原因を読み書きさせない)
-            || addr == 6'h15 || addr == 6'h16
+            || addr inside {6'h15, 6'h16}
             // または，割り込みハンドラの番地(ユーザーモードのプログラムに，割り込みの飛び先を変えさせない)
             || addr == 6'h17
             // または，割り込み周期(ユーザーモードのプログラムに，割り込みを止めさせない)
@@ -307,8 +307,10 @@ package alu_p;
         is_readable_in_mode =
             // カーネルモードで読み出せる
             is_readable(addr)
-            // かつ，カーネルモードであるか，ユーザーモードで読み書きを禁じるレジスタ番号ではない
-            && (kernel_mode || !is_kernel_only(addr));
+            // かつ，カーネルモードである
+            && (kernel_mode
+                // または，ユーザーモードで読み書きを禁じるレジスタ番号ではない
+                || !is_kernel_only(addr));
     endfunction
 
     // レジスタ番号が指すレジスタへ，指定した動作状態で書き込めるかを返す
@@ -321,8 +323,10 @@ package alu_p;
         is_writable_in_mode =
             // カーネルモードで書き込める
             is_writable(addr)
-            // かつ，カーネルモードであるか，ユーザーモードで読み書きを禁じるレジスタ番号ではない
-            && (kernel_mode || !is_kernel_only(addr));
+            // かつ，カーネルモードである
+            && (kernel_mode
+                // または，ユーザーモードで読み書きを禁じるレジスタ番号ではない
+                || !is_kernel_only(addr));
     endfunction
 
     // デコードした命令を，指定した動作状態で実行できるかを返す
@@ -344,7 +348,14 @@ package alu_p;
         if (!pc_valid) begin
             // 範囲外からフェッチした命令は，中身がNOPであっても実行できないものとする
             is_instruction_executable = util_p::FALSE;
-        end else if (rs1 > REGISTER_MAX_ADDR || rs2 > REGISTER_MAX_ADDR || rd > REGISTER_MAX_ADDR) begin
+        end else if (
+            // rs1がレジスタ番号の上限を超える
+            rs1 > REGISTER_MAX_ADDR
+            // または，rs2がレジスタ番号の上限を超える
+            || rs2 > REGISTER_MAX_ADDR
+            // または，rdがレジスタ番号の上限を超える
+            || rd > REGISTER_MAX_ADDR
+        ) begin
             // rs1・rs2・rdは命令の種類によらず機械語中に必ず存在するフィールドのため，命令が
             // 実際には使わないレジスタ番号であっても，レジスタ番号の上限を超えていれば無条件に
             // 実行できないものとする(範囲外のレジスタ番号のレジスタを読み出さないようにするため)
@@ -364,13 +375,25 @@ package alu_p;
                             is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_writable_in_mode(kernel_mode, rd);
                         // 二項演算: 読み出し元2つから読み出せ，書き込み先へ書き込めるか
                         AND, OR, XOR, NAND, ADD, SUB, MUL:
-                            is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_readable_in_mode(kernel_mode, rs2) && is_writable_in_mode(kernel_mode, rd);
+                            is_instruction_executable =
+                                // rs1が指す読み出し元から読み出せる
+                                is_readable_in_mode(kernel_mode, rs1)
+                                // かつ，rs2が指す読み出し元から読み出せる
+                                && is_readable_in_mode(kernel_mode, rs2)
+                                // かつ，rdが指す書き込み先へ書き込める
+                                && is_writable_in_mode(kernel_mode, rd);
                         // 割り算: 読み出し元2つから読み出せ，書き込み先(イミディエイトデータ使用時は余りの書き込み先も)へ書き込めるか
                         DIV, DIVU:
-                            is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_readable_in_mode(kernel_mode, rs2) && is_writable_in_mode(kernel_mode, rd)
-                                // イミディエイトデータを使わないなら，余りを書き込まないため判定しない
+                            is_instruction_executable =
+                                // rs1が指す読み出し元から読み出せる
+                                is_readable_in_mode(kernel_mode, rs1)
+                                // かつ，rs2が指す読み出し元から読み出せる
+                                && is_readable_in_mode(kernel_mode, rs2)
+                                // かつ，rdが指す書き込み先へ書き込める
+                                && is_writable_in_mode(kernel_mode, rd)
+                                // かつ，イミディエイトデータを使わない(余りを書き込まないため，余りの書き込み先を判定しない)
                                 && (!imm[32]
-                                    // 余りの書き込み先のレジスタ番号が，イミディエイトデータ全体で上限以下である
+                                    // または，余りの書き込み先のレジスタ番号が，イミディエイトデータ全体で上限以下である
                                     // (下位6ビットだけで判定すると，上限を超えるレジスタ番号が下位6ビットで折り返したレジスタ番号として通るため)
                                     || (imm[31:0] <= REGISTER_MAX_ADDR
                                         // かつ，そのレジスタ番号のレジスタへ書き込める(上限以下のため下位6ビットで表せる)
@@ -381,11 +404,17 @@ package alu_p;
                 end
                 S_TYPE: begin
                     unique case (func)
-                        // シフト系: 読み出し元(イミディエイトデータ使用時は1つ，未使用時は2つ)から読み出せ，書き込み先へ書き込めるか
+                        // シフト系: 1つ目の読み出し元から読み出せ，イミディエイトデータ未使用時は2つ目の読み出し元からも読み出せ，書き込み先へ書き込めるか
                         SLL, SRL, SLA, SRA:
-                            is_instruction_executable = imm[32]
-                                ? (is_readable_in_mode(kernel_mode, rs1) && is_writable_in_mode(kernel_mode, rd))
-                                : (is_readable_in_mode(kernel_mode, rs1) && is_readable_in_mode(kernel_mode, rs2) && is_writable_in_mode(kernel_mode, rd));
+                            is_instruction_executable =
+                                // rs1が指す読み出し元から読み出せる
+                                is_readable_in_mode(kernel_mode, rs1)
+                                // かつ，イミディエイトデータを使う(シフト量にrs2を使わない)
+                                && (imm[32]
+                                    // または，rs2が指す読み出し元から読み出せる
+                                    || is_readable_in_mode(kernel_mode, rs2))
+                                // かつ，rdが指す書き込み先へ書き込める
+                                && is_writable_in_mode(kernel_mode, rd);
                         // それ以外は不正な命令として実行できないものとする
                         default: is_instruction_executable = util_p::FALSE;
                     endcase
@@ -394,9 +423,13 @@ package alu_p;
                     unique case (func)
                         // 代入系: 書き込み先へ書き込め，イミディエイトデータ未使用時は読み出し元からも読み出せるか
                         MOV:
-                            is_instruction_executable = imm[32]
-                                ? is_writable_in_mode(kernel_mode, rd)
-                                : (is_readable_in_mode(kernel_mode, rs1) && is_writable_in_mode(kernel_mode, rd));
+                            is_instruction_executable =
+                                // rdが指す書き込み先へ書き込める
+                                is_writable_in_mode(kernel_mode, rd)
+                                // かつ，イミディエイトデータを使う(代入する値にrs1を使わない)
+                                && (imm[32]
+                                    // または，rs1が指す読み出し元から読み出せる
+                                    || is_readable_in_mode(kernel_mode, rs1));
                         // それ以外は不正な命令として実行できないものとする
                         default: is_instruction_executable = util_p::FALSE;
                     endcase
@@ -405,7 +438,13 @@ package alu_p;
                     unique case (func)
                         // 分岐系: 読み出し元2つから読み出せ，かつ分岐先をイミディエイトデータで指定しているか
                         EQ, NE, LT, GT, ELT, EGT, LTU, GTU, ELTU, EGTU:
-                            is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_readable_in_mode(kernel_mode, rs2) && imm[32];
+                            is_instruction_executable =
+                                // rs1が指す読み出し元から読み出せる
+                                is_readable_in_mode(kernel_mode, rs1)
+                                // かつ，rs2が指す読み出し元から読み出せる
+                                && is_readable_in_mode(kernel_mode, rs2)
+                                // かつ，分岐先をイミディエイトデータで指定している
+                                && imm[32];
                         // それ以外は不正な命令として実行できないものとする
                         default: is_instruction_executable = util_p::FALSE;
                     endcase
@@ -428,16 +467,44 @@ package alu_p;
                     unique case (func)
                         // メモリ読み込み: 書き込み先へ書き込め，かつ読み込む番地をイミディエイトデータで
                         // 指定しているか読み出し元から読み出せるか
-                        RM:      is_instruction_executable = is_writable_in_mode(kernel_mode, rd) && (imm[32] || is_readable_in_mode(kernel_mode, rs1));
+                        RM:
+                            is_instruction_executable =
+                                // rdが指す書き込み先へ書き込める
+                                is_writable_in_mode(kernel_mode, rd)
+                                // かつ，読み込む番地をイミディエイトデータで指定している
+                                && (imm[32]
+                                    // または，rs1が指す，読み込む番地の読み出し元から読み出せる
+                                    || is_readable_in_mode(kernel_mode, rs1));
                         // メモリ書き込み: 書き込むデータの読み出し元から読み出せ，かつ書き込む番地を
                         // イミディエイトデータで指定しているか読み出し元から読み出せるか
-                        WM:      is_instruction_executable = is_readable_in_mode(kernel_mode, rs2) && (imm[32] || is_readable_in_mode(kernel_mode, rs1));
+                        WM:
+                            is_instruction_executable =
+                                // rs2が指す，書き込むデータの読み出し元から読み出せる
+                                is_readable_in_mode(kernel_mode, rs2)
+                                // かつ，書き込む番地をイミディエイトデータで指定している
+                                && (imm[32]
+                                    // または，rs1が指す，書き込む番地の読み出し元から読み出せる
+                                    || is_readable_in_mode(kernel_mode, rs1));
                         // レジスタ相対のメモリ読み込み: 番地の基準になる読み出し元から読み出せ，書き込み先へ書き込め，
                         // かつ番地に足すイミディエイトデータを指定しているか
-                        RMR:     is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_writable_in_mode(kernel_mode, rd) && imm[32];
+                        RMR:
+                            is_instruction_executable =
+                                // rs1が指す，番地の基準になる読み出し元から読み出せる
+                                is_readable_in_mode(kernel_mode, rs1)
+                                // かつ，rdが指す書き込み先へ書き込める
+                                && is_writable_in_mode(kernel_mode, rd)
+                                // かつ，番地に足すイミディエイトデータを指定している
+                                && imm[32];
                         // レジスタ相対のメモリ書き込み: 番地の基準になる読み出し元と，書き込むデータの読み出し元から読み出せ，
                         // かつ番地に足すイミディエイトデータを指定しているか
-                        WMR:     is_instruction_executable = is_readable_in_mode(kernel_mode, rs1) && is_readable_in_mode(kernel_mode, rs2) && imm[32];
+                        WMR:
+                            is_instruction_executable =
+                                // rs1が指す，番地の基準になる読み出し元から読み出せる
+                                is_readable_in_mode(kernel_mode, rs1)
+                                // かつ，rs2が指す，書き込むデータの読み出し元から読み出せる
+                                && is_readable_in_mode(kernel_mode, rs2)
+                                // かつ，番地に足すイミディエイトデータを指定している
+                                && imm[32];
                         // それ以外は不正な命令として実行できないものとする
                         default: is_instruction_executable = util_p::FALSE;
                     endcase
