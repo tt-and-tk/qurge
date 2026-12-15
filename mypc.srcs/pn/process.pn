@@ -4,11 +4,12 @@
 // 領域の中の番地は，命令のフェッチとメモリの読み書きのたびにCPUがメモリの番地へ変換する．カーネルモードで動くQosmosは変換されないため，変換する関数もここに置く
 // 変換する関数は，実行中のプロセスの領域(UBASE・USIZEへ設定した領域)を対象とする(システムコールを処理する間も値が保たれるため)
 #pragma once
+#include "lib/syscall_number.pn"
 
 static const unsigned int PROCESS_MEMORY_BASE = 0x8000;  // プロセス用の範囲の先頭のメモリの番地(カーネル用の範囲の直後．カーネルモードのCALL/RETはカーネル用の範囲にだけ戻り先を積むため，カーネルモードのスタックと重ならない)
 static const unsigned int PROCESS_MEMORY_END = 0x20000;  // プロセス用の範囲の末尾の次のメモリの番地(メモリの容量)
 static const unsigned int PROCESS_ARGS_AREA_SIZE = 256;  // 領域の末尾のうち，プロセスへ渡すコマンド名と引数を置くために取る大きさ(起動を求める1行から作るコマンド名と引数が最も大きい場合でも収まる大きさにする)
-const int PROCESS_MAX = 16;                              // プロセステーブルの要素数(同時にメモリに置けるプロセスの数．同時に動かすプロセスの数として十分で，要素は約140バイトのため16要素でもカーネル用の範囲に収まる数とした)
+const int PROCESS_MAX = 16;                              // プロセステーブルの要素数(同時に存在できるプロセスの数で，ゾンビも1つと数える．同時に動かすプロセスとゾンビの数として十分で，要素は約150バイトのため16要素でもカーネル用の範囲に収まる数とした)
 const int PROCESS_NONE = -1;                             // どのプロセスも指さないことを表す，プロセステーブルでの位置
 const int PROCESS_NAME_SIZE = 9;                         // 要素に控えるコマンド名の配列の要素数(実行ファイルの名前は拡張子の無い8.3形式で8文字以内のため，ヌル終端を足した数)
 const int PID_MAX = 0x7FFFFFFF;                          // PIDが取りうる最大値(intの最大値．PIDは1から割り当て，この値に達した後の割り当ては決めていない)
@@ -21,11 +22,16 @@ const int PROCESS_REGISTER_RAX = 17;    // RAXの位置
 
 // プロセスの状態
 enum ProcessState {
-    PROCESS_UNUSED,              // 要素を使っていない(どのプロセスも表さない)
-    PROCESS_READY,               // 動かせる
-    PROCESS_WAITING_CHILD,       // 子の終了待ち(spawnで起動した子の終了を待つ)
-    PROCESS_WAITING_INPUT,       // 入力待ち(フォアグラウンドのプロセスが求めた1行がそろうのを待つ)
-    PROCESS_STOPPED,             // 一時停止中(バックグラウンドのプロセスが1行を求めて止まり，フォアグラウンドのプロセスになるのを待つ)
+    PROCESS_UNUSED,         // 要素を使っていない(どのプロセスも表さない)
+    PROCESS_READY,          // 動かせる
+
+    // 動かせない状態(システムコールの完了を待つ状態)
+    PROCESS_WAITING_CHILD,  // 子の終了待ち(子の終わりを待つ機能で止まって，子が終わるのを待つ)
+    PROCESS_WAITING_INPUT,  // 入力待ち(フォアグラウンドのプロセスが求めた1行がそろうのを待つ)
+    PROCESS_STOPPED,        // 一時停止中(バックグラウンドのプロセスが1行を求めて止まり，フォアグラウンドのプロセスになるのを待つ)
+
+    // 終わったプロセス
+    PROCESS_ZOMBIE,         // ゾンビ(終わった後，親が子の終わりを待つ機能で終わり方を回収するのを待つ．領域は空きに戻してある)
 };
 
 // プロセスを加える関数の結果
@@ -37,7 +43,7 @@ const int PROCESS_NO_MEMORY = 2;   // 必要な大きさの領域が空きに収
 struct Process {
     enum ProcessState state;                         // 状態
     int pid;                                         // PID(プロセスを指す番号．読み込みに成功したプロセスに1から順に割り当て，使い回さない)
-    int parent;                                      // 親(このプロセスを起動し，終了を待つプロセス)のプロセステーブルでの位置．シェルが起動したプロセスは，どのプロセスも指さない位置
+    int parent;                                      // 親(このプロセスを起動したプロセス)のプロセステーブルでの位置．親を持たないプロセス(シェルが起動したプロセスと，親が先に終わったプロセス)と空いている要素では，どのプロセスも指さない位置
     unsigned int base;                               // 領域の先頭のメモリの番地
     unsigned int size;                               // 領域の大きさ(8の倍数)
     char name[PROCESS_NAME_SIZE];                    // コマンド名(起動を求める1行の先頭．psコマンドの表示と，例外で終わったこと・一時停止中になったことを伝える行に使う)
@@ -48,10 +54,14 @@ struct Process {
     unsigned int registers[PROCESS_REGISTER_COUNT];  // r0〜r15・RSI・RAX
     // 動かせない状態の間に完了を待つシステムコールの控え(書き込み先と格納先は，このプロセスの領域の中を指すメモリの番地)
     int *syscall_result;                             // 戻り値の書き込み先
-    int *spawn_exit_status;                          // spawnで起動した子の終了状態の書き込み先(子の終了待ちの間だけ使う)
-    int *spawn_exception_cause;                      // spawnで起動した子を終わらせた例外の原因の番号の書き込み先(子の終了待ちの間だけ使う)
+    int waitpid_pid;                                 // 終わりを待つ子のPIDかWAIT_ANY(子の終了待ちの間だけ使う)
+    struct WaitResult *waitpid_result;               // 子の終わり方の書き込み先．nullptrなら書き込まない(子の終了待ちの間だけ使う)
     char *read_buffer;                               // 1行の格納先(入力待ち・一時停止中の間だけ使う)
     int read_size;                                   // 1行の格納先の要素数(入力待ち・一時停止中の間だけ使う)
+    // このプロセスがゾンビになったときの自身の終わり方(親が子の終わりを待つ機能で回収するまで持つ．構造体のメンバに構造体を置けないため，メンバごとに持つ)
+    enum Termination zombie_termination;             // 終わり方の種類
+    int zombie_exit_status;                          // 終了状態
+    int zombie_exception_cause;                      // 例外の原因の番号
 };
 
 // プロセステーブル(親・実行中のプロセスなどをプロセステーブルでの位置で指すため，各要素は動かさない)
@@ -64,6 +74,15 @@ unsigned int shell_cwd_cluster;
 // 次に割り当てるPID
 static int process_next_pid = 1;
 
+// 要素が，終わっていないプロセスを表すかを返す
+// 終わっていないプロセスだけが，領域とカレントディレクトリを持つ(ゾンビの領域は空きに戻してある)
+// process: 調べる要素のプロセステーブルでの位置
+// 戻り値: 1(終わっていないプロセス) / 0(空いている要素か，ゾンビ)
+static int process_is_alive(int process) {
+    // 要素を使っていて，ゾンビでもなければ，終わっていないプロセスとする
+    return process_table[process].state != PROCESS_UNUSED && process_table[process].state != PROCESS_ZOMBIE;
+}
+
 // 候補の範囲に，領域を割り振れるかを返す
 // base: 候補の範囲の先頭のメモリの番地．プロセス用の範囲の中にあること
 // size: 候補の範囲のバイト数
@@ -74,12 +93,12 @@ static int process_fits(unsigned int base, unsigned int size) {
         return 0;
     }
 
-    // 使っている要素の領域と重なるかを順に調べる
+    // 終わっていないプロセスの領域と重なるかを順に調べる
     for (int i = 0; i < PROCESS_MAX; i++) {
         // 重なれば，その範囲には割り振れない
         if (
-            // 要素を使っている
-            process_table[i].state != PROCESS_UNUSED
+            // 終わっていないプロセスの要素である
+            process_is_alive(i)
             // かつ，候補の範囲の先頭が領域の末尾より前にある
             && base < process_table[i].base + process_table[i].size
             // かつ，領域の先頭が候補の範囲の末尾より前にある
@@ -104,11 +123,11 @@ static unsigned int process_find_free(unsigned int size) {
         return PROCESS_MEMORY_BASE;
     }
 
-    // 使っている要素の領域の直後を順に調べ，収まる位置のうち番地の最も小さいものを残す
+    // 終わっていないプロセスの領域の直後を順に調べ，収まる位置のうち番地の最も小さいものを残す
     // (プロセス用の範囲の先頭に収まらなければ，番地の最も小さい位置はいずれかの領域の直後になるため，それらだけを調べる)
     for (int i = 0; i < PROCESS_MAX; i++) {
-        // 空いている要素は領域を持たないため調べない
-        if (process_table[i].state == PROCESS_UNUSED) {
+        // 空いている要素とゾンビは領域を持たないため調べない
+        if (!process_is_alive(i)) {
             continue;
         }
 
@@ -220,28 +239,12 @@ void process_assign_pid(int process) {
     process_next_pid++;
 }
 
-// 指定したPIDのプロセスのプロセステーブルでの位置を返す
+// 指定したPIDのプロセス(ゾンビを含む)のプロセステーブルでの位置を返す
 // 戻り値: 見つかったプロセスの位置 / どのプロセスも指さない位置(該当するプロセスが無い)
 int process_find_pid(int pid) {
     // 使っている要素からPIDが一致するものを探す
     for (int i = 0; i < PROCESS_MAX; i++) {
         if (process_table[i].state != PROCESS_UNUSED && process_table[i].pid == pid) {
-            return i;
-        }
-    }
-
-    // 見つからなければ，どのプロセスも指さない位置を返す
-    return PROCESS_NONE;
-}
-
-// プロセスの子のプロセステーブルでの位置を返す
-// 子は同時に1つまで(親は子が終わるまで子の終了待ちのため)
-// process: 親のプロセステーブルでの位置
-// 戻り値: 子の位置 / どのプロセスも指さない位置(子が無い)
-int process_find_child(int process) {
-    // 使っている要素から，親が指定したプロセスであるものを探す(外した要素にも親の位置が残るため，使っている要素に限る)
-    for (int i = 0; i < PROCESS_MAX; i++) {
-        if (process_table[i].state != PROCESS_UNUSED && process_table[i].parent == process) {
             return i;
         }
     }
@@ -260,9 +263,9 @@ int process_dir_in_use(unsigned int cluster) {
         return 1;
     }
 
-    // 使っている要素から，カレントディレクトリが一致するものを探す
+    // 終わっていないプロセスの要素から，カレントディレクトリが一致するものを探す
     for (int i = 0; i < PROCESS_MAX; i++) {
-        if (process_table[i].state != PROCESS_UNUSED && process_table[i].cwd_cluster == cluster) {
+        if (process_is_alive(i) && process_table[i].cwd_cluster == cluster) {
             return 1;
         }
     }
@@ -271,14 +274,17 @@ int process_dir_in_use(unsigned int cluster) {
     return 0;
 }
 
-// プロセスを，プロセステーブルから外す
-// process: 外すプロセスのプロセステーブルでの位置
+// プロセスを，プロセステーブルから削除する
+// process: 削除するプロセスのプロセステーブルでの位置
 void process_destroy(int process) {
     // 要素を空ける(領域はどの要素からも指されなくなるため，空きに戻る)
     process_table[process].state = PROCESS_UNUSED;
+
+    // 親の位置を消す(子を親の位置で探すときに，空いた要素を子と取り違えないため)
+    process_table[process].parent = PROCESS_NONE;
 }
 
-// すべてのプロセスをプロセステーブルから外し，実行中のプロセスが無い状態(シェルが動く状態)にして，PIDを1から割り当て直す
+// すべてのプロセスをプロセステーブルから削除し，実行中のプロセスが無い状態(シェルが動く状態)にして，PIDを1から割り当て直す
 void process_destroy_all(void) {
     // すべての要素を空ける
     // (構造体の配列には初期化子を書けず，電源を入れた直後の値が保証されないため．rebootのときは，それまで動いていたプロセスの要素が残っているため)

@@ -72,15 +72,28 @@ int print(char *text) {
     return write(text, length);
 }
 
-// 実行ファイルを子として起動し，終わるまで待つ
+// 実行ファイルを子として起動し，子のPIDを返す
+// 子の終わり方は関数waitpidで回収する
+//   終わった子は回収されるまでゾンビとして残り，同時に存在できるプロセスの数に含まれる
 // line: 半角空白で区切ったコマンド名と引数の1行(63文字以内)．先頭のコマンド名と同じ名前の/binの実行ファイルを起動し，区切ったものをargc・argvとして渡す
 //       シェルの組み込みコマンドは起動できず，組み込みコマンドと同じ名前も/binの実行ファイルを指す
-// exit_status: 子の終了状態の格納先(子が終了のシステムコールで終わった場合だけ書き込む)
-// exception_cause: 子を終わらせた例外の原因の番号(syscall_number.pnのEXCEPTION_*)の格納先(子が例外で終わった場合だけ書き込む)
-// 戻り値: 子の終わり方(syscall_number.pnの列挙型Termination．0以上) / エラー(Qosmosはエラーメッセージを出力しない)
-int spawn(char *line, int *exit_status, int *exception_cause) {
+// 戻り値: 子のPID(1以上) / エラー(Qosmosはエラーメッセージを出力しない)
+int spawn(char *line) {
     // 番号SYS_SPAWNのシステムコールを呼び出す
-    return syscall(SYS_SPAWN, (int)line, (int)exit_status, (int)exception_cause, 0);
+    return syscall(SYS_SPAWN, (int)line, 0, 0, 0);
+}
+
+// 呼んだプロセスの子の終わりを待ち，回収した子のPIDを返す
+// 子が1行を受け取る関数readを呼ぶ場合は，呼んだプロセスはその子のPIDを指定して止まって待つ
+//   子がreadで1行を受け取れるのは，フォアグラウンドのプロセスである親がその子のPIDを指定して止まって待つ間だけである
+//   それ以外の間にreadを呼んだ子は一時停止中になり，フォアグラウンドのプロセスである親がその子のPIDを指定して待ち始めると再開する
+// pid: 待つ子のPID．WAIT_ANYなら最初に終わる子を待つ
+// result: 回収した子の終わり方の格納先．nullptrなら書き込まない
+// options: WAIT_BLOCKなら子が終わるまで止まって待つ．WNOHANGなら呼んだ時点で終わっている子だけを調べる
+// 戻り値: 回収した子のPID / 0(WNOHANGで，呼んだ時点で終わっている子が無い) / エラー(指定したものが子に見つからなければSYSCALL_ERR_NO_CHILD．引数の値が不正ならSYSCALL_ERR_INVALID)
+int waitpid(int pid, struct WaitResult *result, int options) {
+    // 番号SYS_WAITPIDのシステムコールを呼び出す
+    return syscall(SYS_WAITPID, pid, (int)result, options, 0);
 }
 
 // 呼んだプロセスのカレントディレクトリを変更する

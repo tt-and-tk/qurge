@@ -1,6 +1,6 @@
 // システムコールの処理．プロセスから番号と引数を受け取り，番号に対応するQosmosの機能(各システムコールの処理)へ振り分ける
 // プロセスが渡す番地は領域の中の番地であるため，領域に収まるかを確かめてからメモリの番地へ変換して使う
-// 子を起動する機能と1行を受け取る機能は，exec.pnの関数を使う．exec.pnもこのファイルを取り込むが，#pragma onceにより一方の取り込みは読み飛ばされる(Pynesisは宣言の順序によらず参照できるため，どちらが先でもよい)
+// 子を起動する機能・子の終わりを待つ機能・1行を受け取る機能は，exec.pnの関数を使う．exec.pnもこのファイルを取り込むが，#pragma onceにより一方の取り込みは読み飛ばされる(Pynesisは宣言の順序によらず参照できるため，どちらが先でもよい)
 #pragma once
 #include "args.pn"
 #include "console.pn"
@@ -185,34 +185,17 @@ static int syscall_write(int a, int b) {
     return 0;
 }
 
-// /binの実行ファイルを，実行中のプロセスの子としてプロセステーブルに加え，実行中のプロセスを子の終了待ちにする
-// 子が終わると，終わったプロセスを外す処理が，子の終わり方を戻り値として書き込み，親の要素に控えた書き込み先へ子の終了状態か例外の原因の番号を書き込む
+// /binの実行ファイルを，実行中のプロセスの子としてプロセステーブルに加え，子のPIDを返す
 // a: 半角空白で区切ったコマンド名と引数の1行の，領域の中の番地
-// b: 子の終了状態の格納先の，領域の中の番地(子が終了のシステムコールで終わった場合だけ書き込む)
-// c: 子を終わらせた例外の原因の番号の格納先の，領域の中の番地(子が例外で終わった場合だけ書き込む)
-// 戻り値: 0(子を加えた) / 子を加えられなかった理由のエラー
-static int syscall_spawn(int a, int b, int c) {
-    char *line = process_string(a);                      // 1行
-    int *exit_status = (int *)process_buffer(b, 4);      // 終了状態の格納先(子が終わるときには領域の設定が子のものへ変わっているため，メモリの番地へ変換して控える)
-    int *exception_cause = (int *)process_buffer(c, 4);  // 例外の原因の番号の格納先(終了状態の格納先と同じ理由で，メモリの番地へ変換して控える)
-    int length = 0;                                      // 1行の文字数
-    int process;                                         // 加えた子のプロセステーブルでの位置
-    int status;                                          // 子を加えた結果(FAT_OKか，加えられなかった理由)
+// 戻り値: 子のPID / 子を加えられなかった理由のエラー
+static int syscall_spawn(int a) {
+    char *line = process_string(a);  // 1行
+    int length = 0;                  // 1行の文字数
+    int process;                     // 加えた子のプロセステーブルでの位置
+    int status;                      // 子を加えた結果(FAT_OKか，加えられなかった理由)
 
-    // 子を加える前に，引数をすべて確かめる
-    // 子を加えた後に引数の誤りを返すと，子の処理だけが残るため
-    // 1行か2つの格納先を受け取れなければ起動しない
-    if (
-        // 1行のポインタが無効である
-        line == nullptr
-        // または，終了状態の格納先のポインタが無効である
-        || exit_status == nullptr
-        // または，終了状態の格納先が4の倍数でない(4バイトの値がワードをまたぎ，正しく書き込めないため)
-        || (b & 3) != 0
-        // または，例外の原因の番号の格納先のポインタが無効である
-        || exception_cause == nullptr
-        // または，例外の原因の番号の格納先が4の倍数でない(終了状態の格納先と同じ理由)
-        || (c & 3) != 0) {
+    // 1行のポインタが無効であれば起動しない
+    if (line == nullptr) {
         return SYSCALL_ERR_INVALID;
     }
 
@@ -253,14 +236,95 @@ static int syscall_spawn(int a, int b, int c) {
         return syscall_fat_error(status);
     }
 
-    // 子の終了状態と例外の原因の番号の書き込み先を，親の要素に控える
-    process_table[process_current].spawn_exit_status = exit_status;
-    process_table[process_current].spawn_exception_cause = exception_cause;
+    // タイマーを0から数え直して保留中の割り込みを取り消し，親に割り込み周期1つ分の時間を与える
+    // (読み込みの途中でタイマーが割り込み周期に達していると，親が子を待つ前に止められ，その間に入力を求めた子が一時停止中になるため)
+    TCOUNT = 0;
 
-    // 親を子の終了待ちにする
+    return process_table[process].pid;
+}
+
+// 実行中のプロセスの子の終わりを待ち，回収した子のPIDを返す
+// 終わっている子が無ければ，WNOHANGでは0を返し，WAIT_BLOCKでは実行中のプロセスを子の終了待ちにする
+//   子の終了待ちにした場合は，子が終わると，終わり方を伝える関数が終わり方と子のPIDを書き込む
+// a: 待つ子のPIDかWAIT_ANY
+// b: 子の終わり方の格納先の，領域の中の番地か，nullptrをintへキャストした値(書き込まない)
+// c: WAIT_BLOCK(止まって待つ)かWNOHANG(呼んだ時点で終わっている子だけを調べる)
+// 戻り値: 回収した子のPID / 0(子の終了待ちにしたか，WNOHANGで終わっている子が無かった) / 待てない理由のエラー
+static int syscall_waitpid(int a, int b, int c) {
+    struct WaitResult *result = nullptr;  // 終わり方の格納先(子が終わるときには領域の設定が別のプロセスのものへ変わりうるため，メモリの番地へ変換して控える)
+    int found = 0;                        // 待つ子として指定したプロセスが，実行中のプロセスの子にあったか
+    int zombie = PROCESS_NONE;            // 回収するゾンビの子のプロセステーブルでの位置(無ければ，どのプロセスも指さない位置)
+    int pid;                              // 回収したゾンビの子のPID
+
+    // 格納先を指定していれば(nullptrを渡していなければ)，メモリの番地へ変換する
+    if ((struct WaitResult *)b != nullptr) {
+        result = (struct WaitResult *)process_buffer(b, WAIT_RESULT_SIZE);
+    }
+
+    // 引数を受け取れなければ待たない
+    if (
+        // 待つ子の指定が，1以上のPIDでもWAIT_ANYでもない
+        (a < 1 && a != WAIT_ANY)
+        // または，止まるかどうかの指定が，WAIT_BLOCKでもWNOHANGでもない
+        || (c != WAIT_BLOCK && c != WNOHANG)
+        // または，格納先を指定したが，格納先のポインタが無効である
+        || ((struct WaitResult *)b != nullptr && result == nullptr)
+        // または，格納先が4の倍数でない(ワードをまたぐ値は正しく書き込めないため)
+        || (b & 3) != 0) {
+        return SYSCALL_ERR_INVALID;
+    }
+
+    // 指定に当たる実行中のプロセスの子を探し，ゾンビがあれば回収する子とする
+    for (int i = 0; i < PROCESS_MAX; i++) {
+        // 指定に当たる子だけを扱う
+        if (
+            // 実行中のプロセスの子である
+            process_table[i].parent == process_current
+            // かつ，WAIT_ANYを指定したか，PIDが指定に当たる
+            && (a == WAIT_ANY || process_table[i].pid == a)) {
+            // 指定に当たる子があったことを控える
+            found = 1;
+
+            // ゾンビであれば，回収する子とする
+            if (process_table[i].state == PROCESS_ZOMBIE) {
+                zombie = i;
+            }
+        }
+    }
+
+    // 指定に当たる子が無ければ，子が無いことを返す
+    if (!found) {
+        return SYSCALL_ERR_NO_CHILD;
+    }
+
+    // ゾンビの子があれば，終わり方を格納先へ書き込んでゾンビの子を削除し，そのPIDを返す
+    if (zombie != PROCESS_NONE) {
+        // 格納先を指定していれば，終わり方を書き込む
+        if (result != nullptr) {
+            result->termination = process_table[zombie].zombie_termination;
+            result->exit_status = process_table[zombie].zombie_exit_status;
+            result->exception_cause = process_table[zombie].zombie_exception_cause;
+        }
+
+        // ゾンビの子のPIDを控えてから，ゾンビの子を削除する
+        pid = process_table[zombie].pid;
+        process_destroy(zombie);
+        return pid;
+    }
+
+    // WNOHANGでは，終わっている子が無いことを返す
+    if (c == WNOHANG) {
+        return 0;
+    }
+
+    // 待つ子と終わり方の書き込み先を要素に控え，子の終了待ちにする
+    process_table[process_current].waitpid_pid = a;
+    process_table[process_current].waitpid_result = result;
     process_table[process_current].state = PROCESS_WAITING_CHILD;
 
-    // 子を加えたことを返す
+    // フォアグラウンドのプロセスのうち一時停止中のものを再開する
+    // (PIDを指定して待つと，子がフォアグラウンドのプロセスになりうるため)
+    exec_continue_foreground();
     return 0;
 }
 
@@ -602,9 +666,14 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
             // プロセスが終了を求めたことを返す
             return EXEC_REASON_EXIT;
 
-        // 実行ファイルを子として起動する(起動できた場合，戻り値は子が終わったときに書き込まれる)
+        // 実行ファイルを子として起動する
         case SYS_SPAWN:
-            result = syscall_spawn(a, b, c);
+            result = syscall_spawn(a);
+            break;
+
+        // 子の終わりを待つ(子の終了待ちにした場合，戻り値は子が終わったときに書き込まれる)
+        case SYS_WAITPID:
+            result = syscall_waitpid(a, b, c);
             break;
 
         // 実行中のプロセスのカレントディレクトリを変更する
