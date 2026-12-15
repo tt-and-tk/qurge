@@ -259,7 +259,7 @@ static int syscall_waitpid(int a, int b, int c) {
         if (
             // 実行中のプロセスの子である
             process_table[i].parent == process_current
-            // かつ，どれか1つの子を待つか，PIDが指定に当たる
+            // かつ，WAIT_ANYを指定したか，PIDが指定に当たる
             && (a == WAIT_ANY || process_table[i].pid == a)) {
             // 指定に当たる子があったことを控える
             found = 1;

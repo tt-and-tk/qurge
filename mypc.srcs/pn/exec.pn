@@ -383,7 +383,7 @@ static void exec_finish(int process, struct WaitResult *result, unsigned int exc
     if (
         // 親が子の終了待ちである
         process_table[parent].state == PROCESS_WAITING_CHILD
-        // かつ，親が待つ子が，どれか1つの子か，このプロセスである
+        // かつ，親が待つ子の指定が，WAIT_ANYか，このプロセスのPIDである
         && (process_table[parent].waitpid_pid == WAIT_ANY || process_table[parent].waitpid_pid == process_table[process].pid)) {
         // 終わり方の書き込み先が控えてあれば，終わり方を書き込む
         if (process_table[parent].waitpid_result != nullptr) {
@@ -560,7 +560,7 @@ int exec_is_foreground(int process) {
             parent == PROCESS_NONE
             // または，親が子の終了待ちでない
             || process_table[parent].state != PROCESS_WAITING_CHILD
-            // または，親が待つ子が，調べているプロセスのPIDではない(どれか1つの子を待つ場合を含む)
+            // または，親が待つ子の指定が，調べているプロセスのPIDではない(WAIT_ANYの場合を含む)
             || process_table[parent].waitpid_pid != process_table[process].pid) {
             return 0;
         }
