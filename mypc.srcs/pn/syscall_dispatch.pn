@@ -328,6 +328,59 @@ static int syscall_waitpid(int a, int b, int c) {
     return 0;
 }
 
+// プロセスのうちa番目のものの情報を格納し，そのPIDを返す
+// a: 何番目か(0から数える)．プロセステーブルの使っている要素(ゾンビを含む)を，プロセステーブルの順に数える
+// b: プロセスの情報(構造体ProcessInfo)の格納先の，領域の中の番地
+// 戻り値: 読んだプロセスのPID / 0(a番目のプロセスが無い) / 読めなかった理由のエラー(0とエラーのとき，格納先は書き換えない)
+static int syscall_readproc(int a, int b) {
+    struct ProcessInfo *info = (struct ProcessInfo *)process_buffer(b, PROCESS_INFO_SIZE);  // 格納先
+    int count = 0;                                                                          // 数えた使っている要素の数
+    int length = 0;                                                                         // コマンド名の文字数
+
+    // 何番目かと格納先のどちらかを受け取れなければ，エラーを返す
+    if (
+        // 何番目かが負である
+        a < 0
+        // または，格納先のポインタが無効である
+        || info == nullptr
+        // または，格納先が4の倍数でない(ワードをまたぐ値は正しく書き込めないため)
+        || (b & 3) != 0) {
+        return SYSCALL_ERR_INVALID;
+    }
+
+    // 使っている要素をプロセステーブルの順に数え，a番目の要素の情報を格納する
+    for (int i = 0; i < PROCESS_MAX; i++) {
+        // 空いている要素はプロセスを表さないため数えない
+        if (process_table[i].state == PROCESS_UNUSED) {
+            continue;
+        }
+
+        // a番目に達していなければ，数えて次の要素へ進む
+        if (count < a) {
+            count++;
+            continue;
+        }
+
+        // PID・親のPID・状態を格納する
+        info->pid = process_table[i].pid;
+        info->ppid = process_parent_pid(i);
+        info->state = process_table[i].state;
+
+        // コマンド名をヌル終端まで写す
+        while (process_table[i].name[length] != '\0') {
+            info->name[length] = process_table[i].name[length];
+            length++;
+        }
+        info->name[length] = '\0';
+
+        // 読んだプロセスのPIDを返す
+        return info->pid;
+    }
+
+    // a番目のプロセスが無ければ，0を返す
+    return 0;
+}
+
 // 実行中のプロセスのカレントディレクトリを変更する
 // a: 変更先のディレクトリの名前の，領域の中の番地
 // 戻り値: 0(変更した) / 変更できなかった理由のエラー
@@ -674,6 +727,11 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
         // 子の終わりを待つ(子の終了待ちにした場合，戻り値は子が終わったときに書き込まれる)
         case SYS_WAITPID:
             result = syscall_waitpid(a, b, c);
+            break;
+
+        // プロセスの情報を，何番目かを指定して1件格納する
+        case SYS_READPROC:
+            result = syscall_readproc(a, b);
             break;
 
         // 実行中のプロセスのカレントディレクトリを変更する
