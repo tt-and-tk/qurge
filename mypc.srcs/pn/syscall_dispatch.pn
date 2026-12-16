@@ -366,7 +366,7 @@ static int syscall_readproc(int a, int b) {
         info->ppid = process_parent_pid(i);
         info->state = process_table[i].state;
 
-        // コマンド名をヌル終端まで写す(ヌル終端より後ろの要素は書き換えない)
+        // コマンド名をヌル終端まで写す
         while (process_table[i].name[length] != '\0') {
             info->name[length] = process_table[i].name[length];
             length++;
