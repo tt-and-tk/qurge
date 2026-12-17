@@ -60,9 +60,9 @@ enum ConsoleNonChar {
 
 // 1行の入力の結果
 enum ConsoleLineResult {
-    CONSOLE_LINE_DONE = 1,            // 1行がそろった
-    CONSOLE_LINE_PENDING = 2,         // 1行がまだそろっていない
-    CONSOLE_LINE_NEW_CONNECTION = 0,  // 受け取る途中で，新たな端末がtelnetで接続した(受け取り途中の行は捨てる)
+    CONSOLE_LINE_NEW_CONNECTION,  // 受け取る途中で，新たな端末がtelnetで接続した(受け取り途中の行は捨てる)
+    CONSOLE_LINE_DONE,            // 1行がそろった
+    CONSOLE_LINE_PENDING,         // 1行がまだそろっていない
 };
 
 // telnetのコマンドの値

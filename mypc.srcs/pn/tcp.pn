@@ -15,7 +15,7 @@
 enum TcpResult {
     TCP_OK,             // 成功
     TCP_CLOSED,         // 接続が閉じた(相手の切断・再送のタイムアウトなど)
-    TCP_ERR_NOT_READY,  // 起動時のネットワークの設定に成功していない
+    TCP_ERR_NOT_READY,  // ネットワークの設定に成功していない
     TCP_ERR_SOCKET,     // ソケットを待ち受けの状態にできない
     TCP_ERR_TOO_LONG,   // 送信するデータが送信バッファより長い
     TCP_PENDING,        // 待ち受けている接続を，相手がまだ確立していない

@@ -82,6 +82,7 @@ static unsigned char eth_spi_transfer(char data) {
 
 // 1つのSPIフレーム(OPコード・番地2バイト・データ1バイト)を送り，データの位置で受信した1バイトを返す
 // モジュールはCSnを下げてから上げるまでを1つのSPIフレームとして扱うため，SPIフレームごとにCSnを上げ下げする
+// op: OPコード(列挙型EthOpの値．SPIフレームの1バイトとして送るため，列挙型(int)ではなく1バイトの型で受け取る)
 static unsigned char eth_frame(char op, unsigned short addr, char data) {
     unsigned char received;  // データの位置で受信した1バイト
 
