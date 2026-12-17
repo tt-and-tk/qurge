@@ -317,7 +317,7 @@ static int syscall_waitpid(int a, int b, int c) {
     process_table[process_current].waitpid_result = result;
     process_table[process_current].state = PROCESS_WAITING_CHILD;
 
-    // フォアグラウンドのプロセスのうち一時停止中のものを再開する
+    // 止まっているプロセスの状態を，フォアグラウンドのプロセスかどうかに合わせる(フォアグラウンドのプロセスになった一時停止中のプロセスは再開する)
     // (PIDを指定して待つと，子がフォアグラウンドのプロセスになりうるため)
     exec_update_foreground();
     return 0;
