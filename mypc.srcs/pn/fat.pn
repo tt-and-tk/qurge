@@ -46,24 +46,26 @@
 #include "sd.pn"
 
 // 各関数の戻り値
-const int FAT_OK = 0;               // 成功
-const int FAT_END = 1;              // クラスタチェーン・ファイルの終わりに達した
-const int FAT_STOPPED = 2;          // 走査のコールバックが打ち切りを求めた
-const int FAT_ERR_INIT = 3;         // SDカードが初期化されていない
-const int FAT_ERR_READ = 4;         // カードから読み出せなかった
-const int FAT_ERR_NOT_FAT32 = 5;    // カード上にFAT32のファイルシステムが見つからない
-const int FAT_ERR_BROKEN = 6;       // クラスタチェーンやサイズの記録が壊れている
-const int FAT_ERR_NOT_MOUNTED = 7;  // ファイルシステムをマウントしていない
-const int FAT_ERR_BAD_NAME = 8;     // 指定された名前が8.3形式に収まらないか，名前に使えない文字を含む(カード上のエントリの名前は常に8.3形式のため，指定する側の名前だけで起きる)
-const int FAT_ERR_NOT_FOUND = 9;    // 指定した名前・番号のエントリが無い
-const int FAT_ERR_IS_DIR = 10;      // ファイルに対する操作(読み出し・書き込み・削除)を，ディレクトリに行おうとした
-const int FAT_ERR_WRITE = 11;       // カードへ書き込めなかった
-const int FAT_ERR_FULL = 12;        // 空きクラスタが無い
-const int FAT_ERR_EXISTS = 13;      // 指定した名前のエントリが既にある
-const int FAT_ERR_NOT_DIR = 14;     // ディレクトリに対する操作(検索・削除)を，ファイルに行おうとした
-const int FAT_ERR_NOT_EMPTY = 15;   // 削除しようとしたディレクトリに，ファイル・ディレクトリが残っている
-const int FAT_ERR_PATH_TOO_LONG = 16;  // 絶対パスが，格納先の配列に収まらない
-const int FAT_ERR_TOO_LARGE = 17;   // ファイルの内容が読み込み先に収まらない
+enum FatResult {
+    FAT_OK,                 // 成功
+    FAT_END,                // クラスタチェーン・ファイルの終わりに達した
+    FAT_STOPPED,            // 走査のコールバックが打ち切りを求めた
+    FAT_ERR_INIT,           // SDカードが初期化されていない
+    FAT_ERR_READ,           // カードから読み出せなかった
+    FAT_ERR_NOT_FAT32,      // カード上にFAT32のファイルシステムが見つからない
+    FAT_ERR_BROKEN,         // クラスタチェーンやサイズの記録が壊れている
+    FAT_ERR_NOT_MOUNTED,    // ファイルシステムをマウントしていない
+    FAT_ERR_BAD_NAME,       // 指定された名前が8.3形式に収まらないか，名前に使えない文字を含む(カード上のエントリの名前は常に8.3形式のため，指定する側の名前だけで起きる)
+    FAT_ERR_NOT_FOUND,      // 指定した名前・番号のエントリが無い
+    FAT_ERR_IS_DIR,         // ファイルに対する操作(読み出し・書き込み・削除)を，ディレクトリに行おうとした
+    FAT_ERR_WRITE,          // カードへ書き込めなかった
+    FAT_ERR_FULL,           // 空きクラスタが無い
+    FAT_ERR_EXISTS,         // 指定した名前のエントリが既にある
+    FAT_ERR_NOT_DIR,        // ディレクトリに対する操作(検索・削除)を，ファイルに行おうとした
+    FAT_ERR_NOT_EMPTY,      // 削除しようとしたディレクトリに，ファイル・ディレクトリが残っている
+    FAT_ERR_PATH_TOO_LONG,  // 絶対パスが，格納先の配列に収まらない
+    FAT_ERR_TOO_LARGE,      // ファイルの内容が読み込み先に収まらない
+};
 
 // MBR(セクタ0)の形式
 static const int MBR_PARTITION_OFFSET = 0x1be;  // 第1パーティションエントリの位置
@@ -250,7 +252,7 @@ static int fat_has_signature(void) {
 
 // マウントの途中で，読み込んだブートセクタのBPBを解析し，マウントしたファイルシステムの情報を設定する
 // 引数にはファイルシステムの先頭セクタ番号を渡す(BPBの値はファイルシステムの先頭からの相対位置のため)
-static int fat_parse_bpb(unsigned int fs_start) {
+static enum FatResult fat_parse_bpb(unsigned int fs_start) {
     unsigned int reserved;      // 予約セクタ数
     unsigned int total;         // ファイルシステム全体のセクタ数
     unsigned int system_size;   // データ領域より前(予約領域とFAT)のセクタ数
@@ -400,7 +402,7 @@ unsigned int fat_get_root_cluster(void) {
 }
 
 // 初期化済みのSDカード上のFAT32ファイルシステムをマウントする(カードを差し替えた後は，sd_initで初期化し直してから呼び直す)
-int fat_mount(void) {
+enum FatResult fat_mount(void) {
     unsigned int fs_start = 0;  // ファイルシステムの先頭セクタ番号(パーティションを持たないカードでは0)
     int type;                   // 第1パーティションの種別
 
@@ -447,7 +449,7 @@ int fat_mount(void) {
 }
 
 // clusterの次のクラスタをnextへ返す．clusterがチェーンの最後であればFAT_ENDを返す
-static int fat_next_cluster(unsigned int cluster, unsigned int *next) {
+static enum FatResult fat_next_cluster(unsigned int cluster, unsigned int *next) {
     unsigned int value;  // clusterのFATの値
 
     // FATの値はクラスタ番号順に並ぶため，番号から値を含むセクタとその中の位置が決まる
@@ -475,9 +477,9 @@ static int fat_next_cluster(unsigned int cluster, unsigned int *next) {
 
 // クラスタチェーン上のセクタ番号sectorを，同じチェーンの次のセクタへ進める．sectorがチェーンの最後のセクタであればFAT_ENDを返す
 // クラスタの最後のセクタから進む場合はFATを読むため，fat_sectorの内容が置き換わる
-static int fat_next_chain_sector(unsigned int *sector) {
-    unsigned int next;  // 次のクラスタ
-    int status;         // 次のクラスタを求めた結果
+static enum FatResult fat_next_chain_sector(unsigned int *sector) {
+    unsigned int next;      // 次のクラスタ
+    enum FatResult status;  // 次のクラスタを求めた結果
 
     // クラスタの途中であれば，同じクラスタの次のセクタへ進む(クラスタ長は2のべき乗のため，次の位置の下位ビットが0になるのはクラスタの境目だけ)
     if (((*sector - fat_data_start + 1) & (fat_sectors_per_cluster - 1)) != 0) {
@@ -526,10 +528,10 @@ static void fat_load_entry(int offset, struct FatEntry *entry) {
 // (長いファイル名のエントリは直後の短い名前のエントリと合わせて1つのファイルを表すため，単独では渡さず，その位置を短い名前のエントリに含めて渡す)
 // 走査の途中で，新しいエントリを置ける場所と，ディレクトリの最後のセクタを控える
 // visitはエントリを走査中のセクタから写し取った後に呼ぶが，走査はfat_sectorを読み進めるため，visitの中でカードを読み書きする関数を呼ばないこと
-int fat_walk(unsigned int dir_cluster, int (*visit)(struct FatEntry *)) {
+enum FatResult fat_walk(unsigned int dir_cluster, int (*visit)(struct FatEntry *)) {
     struct FatEntry entry;    // visitへ渡すエントリ
     unsigned int sector;      // 走査中のセクタの番号
-    int status;               // 次のセクタを求めた結果
+    enum FatResult status;    // 次のセクタを求めた結果
     int first;                // エントリの名前の先頭バイト
     int attr;                 // エントリの属性
     int read_sectors = 0;     // 読んだセクタ数
@@ -705,7 +707,7 @@ static int fat_is_valid_char(int c) {
 // - 基本名が8文字を超えるか，拡張子が3文字を超える名前．切り詰めると別のファイルの名前になりうるため
 // - 基本名が空か，ドットが2つ以上ある名前．8.3形式で表せないため
 // - 名前に使えない文字を含む名前．そのまま記録すると，パソコンがそのファイルを扱えなくなるため
-static int fat_make_name(char *text, unsigned char *name) {
+static enum FatResult fat_make_name(char *text, unsigned char *name) {
     int pos = 0;  // textの読み出し位置
     int n = 0;    // 基本名・拡張子それぞれに書き込んだ文字数
 
@@ -897,8 +899,8 @@ static int fat_match_index(struct FatEntry *entry) {
 
 // 開始クラスタがdir_clusterのディレクトリから"NAME.EXT"形式の名前textのエントリを探し，foundへ書き込む(大文字・小文字は区別しない)
 // 見つからなかった場合は，そのディレクトリを最後まで走査した結果として，新しいエントリを置く場所が控えられている
-int fat_find(unsigned int dir_cluster, char *text, struct FatEntry *found) {
-    int status;  // 名前の変換・走査の結果
+enum FatResult fat_find(unsigned int dir_cluster, char *text, struct FatEntry *found) {
+    enum FatResult status;  // 名前の変換・走査の結果
 
     // エントリ上の名前と比べられるよう，探す名前を8.3形式へ変換する
     status = fat_make_name(text, fat_find_name);
@@ -927,8 +929,8 @@ int fat_find(unsigned int dir_cluster, char *text, struct FatEntry *found) {
 }
 
 // 開始クラスタがdir_clusterのディレクトリから"NAME.EXT"形式のファイル名file_nameのファイルを，fat_findと同じ決まりで探す(ディレクトリが見つかった場合はFAT_ERR_IS_DIRを返す)
-int fat_find_file(unsigned int dir_cluster, char *file_name, struct FatEntry *found) {
-    int status;  // 検索の結果
+enum FatResult fat_find_file(unsigned int dir_cluster, char *file_name, struct FatEntry *found) {
+    enum FatResult status;  // 検索の結果
 
     // 名前でエントリを探す
     status = fat_find(dir_cluster, file_name, found);
@@ -948,8 +950,8 @@ int fat_find_file(unsigned int dir_cluster, char *file_name, struct FatEntry *fo
 // found: 見つかったエントリの書き込み先
 // 数えるのはファイル・ディレクトリを表す短い名前のエントリだけで，削除済み・ボリュームラベル・長いファイル名・"."・".."のエントリは数えない
 // 指定した番号のエントリが無ければFAT_ERR_NOT_FOUNDを返す
-int fat_find_by_index(unsigned int dir_cluster, unsigned int index, struct FatEntry *found) {
-    int status;  // 走査の結果
+enum FatResult fat_find_by_index(unsigned int dir_cluster, unsigned int index, struct FatEntry *found) {
+    enum FatResult status;  // 走査の結果
 
     // 探す番号と一致したエントリの書き込み先を渡し，数を0から数え始めてから，指定されたディレクトリを走査する
     fat_find_index = index;
@@ -972,7 +974,7 @@ int fat_find_by_index(unsigned int dir_cluster, unsigned int index, struct FatEn
 }
 
 // entryのファイルを先頭から読み出せるようfileを設定する
-int fat_open(struct FatEntry *entry, struct FatFile *file) {
+enum FatResult fat_open(struct FatEntry *entry, struct FatFile *file) {
     // マウントしていなければ，クラスタの位置が分からない
     if (fat_mounted == 0) {
         return FAT_ERR_NOT_MOUNTED;
@@ -1000,9 +1002,9 @@ int fat_open(struct FatEntry *entry, struct FatFile *file) {
 // fileの次の1セクタを読み込み，内容の先頭の番地をdataへ，そのうちファイルの内容にあたるバイト数をlengthへ返す．全て読み終えていればFAT_ENDを返す
 // dataが指す内容は，カードを読み書きする関数を次に呼ぶと置き換わる(全ての読み書きでセクタの領域を共用するため)．呼び出し元は書き換えないこと
 // 読み終わりはクラスタチェーンの終わりではなく残りのバイト数で判定する(最後のクラスタの残りのセクタには内容が無いため)
-int fat_read(struct FatFile *file, unsigned char **data, int *length) {
-    unsigned int next;  // 次のクラスタ
-    int status;         // 次のクラスタを求めた結果
+enum FatResult fat_read(struct FatFile *file, unsigned char **data, int *length) {
+    unsigned int next;      // 次のクラスタ
+    enum FatResult status;  // 次のクラスタを求めた結果
 
     // マウントしていなければ，クラスタの位置が分からない
     if (fat_mounted == 0) {
@@ -1061,12 +1063,12 @@ int fat_read(struct FatFile *file, unsigned char **data, int *length) {
 
 // 開始クラスタがdir_clusterのディレクトリにある"NAME.EXT"形式のファイル名file_nameのファイルの内容を，bufへ丸ごと書き写し，そのバイト数をlengthへ返す(ヌル終端は付けない)
 // 内容がsizeバイトを超えればFAT_ERR_TOO_LARGEを返し，bufへは何も書かない．読み出しの途中で失敗した場合は，bufに書き写した内容が途中のまま残る
-int fat_read_file(unsigned int dir_cluster, char *file_name, char *buf, unsigned int size, int *length) {
+enum FatResult fat_read_file(unsigned int dir_cluster, char *file_name, char *buf, unsigned int size, int *length) {
     struct FatEntry entry;  // 読み出すファイルのエントリ
     struct FatFile file;    // 読み出し中のファイルの位置
     unsigned char *data;    // 読み込んだセクタの内容の先頭
     int sector_length;      // 読み込んだセクタのうち内容にあたるバイト数
-    int status;             // FAT32の各関数の結果
+    enum FatResult status;  // FAT32の各関数の結果
     int copied = 0;         // bufへ書き写したバイト数
 
     // 名前からファイルを探す
@@ -1116,7 +1118,7 @@ int fat_read_file(unsigned int dir_cluster, char *file_name, char *buf, unsigned
 
 // FSInfoセクタの空きクラスタ数を，「不明」を表す値に書き換える．FATを書き換える前に呼ぶ
 // FATを変えるたびに正しい数へ更新する代わりに，次にパソコンへ差したときに数え直させる．書き換えはマウントしてから最初の1回だけ行う
-static int fat_forget_free_count(void) {
+static enum FatResult fat_forget_free_count(void) {
     // 書き換え済みか，FSInfoセクタが無ければ何もしない
     if (fat_fsinfo_sector == 0) {
         return FAT_OK;
@@ -1146,10 +1148,10 @@ static int fat_forget_free_count(void) {
 }
 
 // clusterのFATの値をvalueに書き換える．複製を含む全てのFATへ同じ内容を書く
-static int fat_set_cluster(unsigned int cluster, unsigned int value) {
+static enum FatResult fat_set_cluster(unsigned int cluster, unsigned int value) {
     unsigned int index = cluster >> FAT_ENTRIES_PER_SECTOR_SHIFT;            // clusterの値を含むセクタの，FATの先頭から数えた位置
     int offset = (cluster & (FAT_ENTRIES_PER_SECTOR - 1)) * FAT_ENTRY_SIZE;  // そのセクタの中で，clusterの値が始まるバイト位置
-    int status;                                                              // 空きクラスタ数の書き換えの結果
+    enum FatResult status;                                                   // 空きクラスタ数の書き換えの結果
 
     // FATを変えると空きクラスタ数の記録が合わなくなるため，先に「不明」を表す値にしておく
     status = fat_forget_free_count();
@@ -1181,11 +1183,11 @@ static int fat_set_cluster(unsigned int cluster, unsigned int value) {
 // ファイル・ディレクトリの中身を書き込む先として，空きクラスタを1つ探して確保し，clusterへ返す．空きクラスタが無ければFAT_ERR_FULLを返す
 // prevが0でなければ，確保したクラスタをprevの次へつなぎ，prevが属するクラスタチェーン(同じファイル・ディレクトリ)を1クラスタ伸ばす．
 // prevが0であれば，確保したクラスタだけから成る新しいクラスタチェーンを作る(つなぐ先は呼び出し元が決める)
-static int fat_alloc_cluster(unsigned int prev, unsigned int *cluster) {
+static enum FatResult fat_alloc_cluster(unsigned int prev, unsigned int *cluster) {
     unsigned int candidate = fat_next_free;  // 空きかどうかを調べる対象のクラスタの番号
     unsigned int index;                      // candidateの値を含むFATのセクタの，FATの先頭から数えた位置
     unsigned int loaded = 0xffffffff;        // fat_sectorに読み込んであるFATのセクタの位置(まだ読んでいなければ，どのセクタの位置とも一致しない値)
-    int status;                              // FATの書き換えの結果
+    enum FatResult status;                   // FATの書き換えの結果
 
     // 前回確保したクラスタから，全クラスタを1周するまで調べる(毎回先頭から調べると，使用中のクラスタの値を何度も読み直すため)
     for (unsigned int n = 0; n < fat_cluster_count; n++) {
@@ -1243,10 +1245,10 @@ static int fat_alloc_cluster(unsigned int prev, unsigned int *cluster) {
 }
 
 // clusterから始まるクラスタチェーンのクラスタを，全て空きに戻す
-static int fat_free_chain(unsigned int cluster) {
-    unsigned int next;  // 次のクラスタ
-    int status;         // 次のクラスタを求めた結果
-    int result;         // FATの書き換えの結果
+static enum FatResult fat_free_chain(unsigned int cluster) {
+    unsigned int next;      // 次のクラスタ
+    enum FatResult status;  // 次のクラスタを求めた結果
+    enum FatResult result;  // FATの書き換えの結果
 
     // チェーンはクラスタの数より長くならない(循環していると辿り続けても終わらない)
     for (unsigned int n = 0; n < fat_cluster_count; n++) {
@@ -1317,7 +1319,7 @@ static void fat_put_modified_time(int offset) {
 
 // entryの内容を，カード上でそのエントリが記録されている位置へ書き込む
 // ファイルの内容を変えた場合はmodifiedに1を渡し，最後に更新した日時も書き換える(名前の変更など，内容を変えない場合は0を渡す)
-static int fat_store_entry(struct FatEntry *entry, int modified) {
+static enum FatResult fat_store_entry(struct FatEntry *entry, int modified) {
     // エントリを含むセクタを読み込む(同じセクタに並ぶ他のエントリを残したまま，このエントリだけを書き換えるため)
     if (sd_read_block(entry->sector, fat_sector) == 0) {
         return FAT_ERR_READ;
@@ -1342,11 +1344,11 @@ static int fat_store_entry(struct FatEntry *entry, int modified) {
 
 // sectorのoffsetの位置から並ぶcount件のエントリを，削除済みにする(並びはセクタ・クラスタの境目をまたいでもよい)
 // ファイルの削除と，名前の変更で古い長いファイル名のエントリを消す際に使う
-static int fat_mark_deleted(unsigned int sector, int offset, int count) {
+static enum FatResult fat_mark_deleted(unsigned int sector, int offset, int count) {
     unsigned int current = sector;  // 印を付けているセクタの番号
     int position = offset;          // そのセクタ内で次に印を付けるエントリの位置
     int remaining = count;          // まだ印を付けていないエントリの数
-    int status;                     // 次のセクタを求めた結果
+    enum FatResult status;          // 次のセクタを求めた結果
 
     // 並びが続くセクタを1つずつ読み，含まれる分のエントリに削除済みの印を付ける
     while (1) {
@@ -1395,7 +1397,7 @@ static int fat_mark_deleted(unsigned int sector, int offset, int count) {
 
 // clusterのクラスタの全セクタを0で埋め，ディレクトリの中身として使う前に全エントリを未使用にする
 // 終えた時点でfat_sectorは全て0になっている
-static int fat_clear_cluster(unsigned int cluster) {
+static enum FatResult fat_clear_cluster(unsigned int cluster) {
     // 書き込むセクタの内容を0で埋める
     for (int i = 0; i < SD_BLOCK_SIZE; i++) {
         fat_sector[i] = 0;
@@ -1413,9 +1415,9 @@ static int fat_clear_cluster(unsigned int cluster) {
 }
 
 // 直前に最後まで走査したディレクトリの最後に空のクラスタを1つつなぎ，その先頭を新しいエントリを置く場所として控える
-static int fat_extend_dir(void) {
-    unsigned int cluster;  // つなぐクラスタ
-    int status;            // クラスタの確保・0埋め・つなぎの結果
+static enum FatResult fat_extend_dir(void) {
+    unsigned int cluster;   // つなぐクラスタ
+    enum FatResult status;  // クラスタの確保・0埋め・つなぎの結果
 
     // 空きクラスタを1つ確保する．まだディレクトリにはつながず，どのファイルにも使われていないクラスタのため，既存の内容は壊れない
     status = fat_alloc_cluster(0, &cluster);
@@ -1476,8 +1478,8 @@ static void fat_put_new_entry(struct FatEntry *entry) {
 
 // 属性・表示のフラグ・開始クラスタ・バイト数を設定したentryを，fat_find_nameに控えた名前で，fat_findが探したディレクトリの新しいエントリとして書き込む
 // fat_findが同じ名前をFAT_ERR_NOT_FOUNDで返した後，他のディレクトリを走査せずに呼ぶこと(その走査が控えた名前と，新しいエントリを置く場所を使うため)
-static int fat_add_entry(struct FatEntry *entry) {
-    int status;  // ディレクトリの拡張の結果
+static enum FatResult fat_add_entry(struct FatEntry *entry) {
+    enum FatResult status;  // ディレクトリの拡張の結果
 
     // 置ける場所が無ければ，ディレクトリを1クラスタ広げてその先頭に置く
     if (fat_slot_found == 0) {
@@ -1521,8 +1523,8 @@ static int fat_add_entry(struct FatEntry *entry) {
 
 // 開始クラスタがdir_clusterのディレクトリに"NAME.EXT"形式の名前textで空のファイルを作成し，そのエントリをentryへ書き込む
 // 同じ名前のエントリが既にあれば，作成せずにそのエントリをentryへ書き込み，FAT_ERR_EXISTSを返す(大文字・小文字は区別しない)
-int fat_create(unsigned int dir_cluster, char *text, struct FatEntry *entry) {
-    int status;  // 検索の結果
+enum FatResult fat_create(unsigned int dir_cluster, char *text, struct FatEntry *entry) {
+    enum FatResult status;  // 検索の結果
 
     // 同じ名前が無いことを確かめる．見つからなければ走査が最後まで進み，新しいエントリを置く場所が控えられている
     status = fat_find(dir_cluster, text, entry);
@@ -1574,11 +1576,11 @@ static void fat_put_dot_entry(int offset, int dots, unsigned int cluster) {
 
 // 開始クラスタがdir_clusterのディレクトリに"NAME.EXT"形式の名前textで空のディレクトリを作成する
 // 同じ名前のエントリが既にあればFAT_ERR_EXISTSを返す(大文字・小文字は区別しない)
-int fat_mkdir(unsigned int dir_cluster, char *text) {
+enum FatResult fat_mkdir(unsigned int dir_cluster, char *text) {
     struct FatEntry entry;  // 作成するディレクトリのエントリ
     unsigned int cluster;   // 新しいディレクトリの中身を置くクラスタ
     unsigned int parent;    // `..`のエントリに書く親ディレクトリの開始クラスタ
-    int status;             // 検索・確保・書き込みの結果
+    enum FatResult status;  // 検索・確保・書き込みの結果
 
     // 同じ名前が無いことを確かめる．見つからなければ走査が最後まで進み，新しいエントリを置く場所が控えられている
     status = fat_find(dir_cluster, text, &entry);
@@ -1657,7 +1659,7 @@ int fat_mkdir(unsigned int dir_cluster, char *text) {
 // 新しい内容を空きクラスタへ書き終えてからエントリを差し替えるため，差し替えより前に失敗した場合はファイルは元の内容のまま残る(一時的に元の内容と新しい内容の両方の空きが要る)
 // 差し替えのカードへの書き込みに失敗した場合は，元の内容と新しい内容のどちらになっているか分からない
 // 差し替えた後に元の内容の解放に失敗しても，成功を返す
-static int fat_write(struct FatEntry *entry, char *data, int length) {
+static enum FatResult fat_write(struct FatEntry *entry, char *data, int length) {
     unsigned int old_cluster = entry->cluster;      // 置き換える前の内容の開始クラスタ
     unsigned int old_size = entry->size;            // 置き換える前の内容のバイト数
     unsigned char old_attr = entry->attr;           // 置き換える前の属性
@@ -1665,7 +1667,7 @@ static int fat_write(struct FatEntry *entry, char *data, int length) {
     unsigned int cluster = 0;                       // 書き込み中のクラスタ
     unsigned int next;                              // 新しく確保したクラスタ
     unsigned int sector = fat_sectors_per_cluster;  // クラスタ内で次に書くセクタの位置(最初のセクタを書く前にクラスタを確保させるため，クラスタの終わりから始める)
-    int status = FAT_OK;                            // 各処理の結果
+    enum FatResult status = FAT_OK;                 // 各処理の結果
 
     // マウントしていなければ，クラスタの位置が分からない
     if (fat_mounted == 0) {
@@ -1770,9 +1772,9 @@ static int fat_write(struct FatEntry *entry, char *data, int length) {
 
 // 開始クラスタがdir_clusterのディレクトリにある"NAME.EXT"形式のファイル名file_nameのファイルの内容を，dataの先頭lengthバイトで丸ごと置き換える(ファイルが無ければ作成する)
 // 失敗した場合に残る内容はfat_writeと同じである(新しく作成したファイルは，空の内容を元の内容とする)
-int fat_write_file(unsigned int dir_cluster, char *file_name, char *data, int length) {
+enum FatResult fat_write_file(unsigned int dir_cluster, char *file_name, char *data, int length) {
     struct FatEntry entry;  // 書き込むファイルのエントリ
-    int status;             // 作成・書き込みの結果
+    enum FatResult status;  // 作成・書き込みの結果
 
     // 書き込み先のファイルを決める．無ければ空のファイルを作成し，同名のファイルが既にあればそれを使う
     // (名前での検索を別に行うと，作成の処理が同じ名前を探すためにディレクトリをもう一度走査することになるため，作成の処理に任せる)
@@ -1794,8 +1796,8 @@ int fat_write_file(unsigned int dir_cluster, char *file_name, char *data, int le
 
 // entryのファイル・ディレクトリのエントリを削除済みにし，中身のクラスタチェーンを解放する(長いファイル名を持てば，そのエントリもあわせて削除する)
 // ファイルかディレクトリかと，ディレクトリが空であることは呼び出し元が確かめる
-static int fat_delete_entry(struct FatEntry *entry) {
-    int status;  // エントリの削除の結果
+static enum FatResult fat_delete_entry(struct FatEntry *entry) {
+    enum FatResult status;  // エントリの削除の結果
 
     // 長いファイル名のエントリの先頭から，短い名前のエントリまでを削除済みにする
     if (entry->lfn_count != 0) {
@@ -1821,7 +1823,7 @@ static int fat_delete_entry(struct FatEntry *entry) {
 }
 
 // entryのファイルを削除する(長いファイル名を持てば，そのエントリもあわせて削除する)
-int fat_remove(struct FatEntry *entry) {
+enum FatResult fat_remove(struct FatEntry *entry) {
     // マウントしていなければ，エントリの位置が分からない
     if (fat_mounted == 0) {
         return FAT_ERR_NOT_MOUNTED;
@@ -1844,8 +1846,8 @@ static int fat_stop_at_entry(struct FatEntry *entry) {
 
 // entryの空のディレクトリを削除する(長いファイル名を持てば，そのエントリもあわせて削除する)
 // 中身が残っていればFAT_ERR_NOT_EMPTYを返し，何もしない(`.`・`..`のエントリだけが残るディレクトリは空とみなす)
-int fat_rmdir(struct FatEntry *entry) {
-    int status;  // 中身の走査・削除の結果
+enum FatResult fat_rmdir(struct FatEntry *entry) {
+    enum FatResult status;  // 中身の走査・削除の結果
 
     // マウントしていなければ，エントリの位置が分からない
     if (fat_mounted == 0) {
@@ -1882,7 +1884,7 @@ int fat_rmdir(struct FatEntry *entry) {
 
 // 開始クラスタがdir_clusterのディレクトリの親ディレクトリの開始クラスタを，カード上の`..`のエントリから求めてparentへ書き込む
 // ルートディレクトリには，親ディレクトリも`..`のエントリも無いため，ルートディレクトリ自身を親とする
-static int fat_find_parent(unsigned int dir_cluster, unsigned int *parent) {
+static enum FatResult fat_find_parent(unsigned int dir_cluster, unsigned int *parent) {
     struct FatEntry entry;  // `..`のエントリ
     unsigned int cluster;   // `..`のエントリが持つ開始クラスタ
 
@@ -1939,9 +1941,9 @@ static int fat_find_parent(unsigned int dir_cluster, unsigned int *parent) {
 // 開始クラスタがdir_clusterのディレクトリの直下にある"NAME.EXT"形式の名前textのディレクトリを探し，その開始クラスタをclusterへ書き込む(大文字・小文字は区別しない)
 // textが"."であればdir_cluster自身を，".."であれば親ディレクトリ(dir_clusterがルートディレクトリであればルートディレクトリ)を書き込む
 // 名前がファイルを指す場合はFAT_ERR_NOT_DIRを返す
-int fat_find_dir(unsigned int dir_cluster, char *text, unsigned int *cluster) {
+enum FatResult fat_find_dir(unsigned int dir_cluster, char *text, unsigned int *cluster) {
     struct FatEntry entry;  // 見つかったディレクトリのエントリ
-    int status;             // 検索の結果
+    enum FatResult status;  // 検索の結果
 
     // マウントしていなければ，ディレクトリの位置が分からない
     if (fat_mounted == 0) {
@@ -1987,14 +1989,14 @@ int fat_find_dir(unsigned int dir_cluster, char *text, unsigned int *cluster) {
 // 絶対パスは，ルートディレクトリを"/"とし，ルートディレクトリから順に各段のディレクトリの表示用の名前を'/'に続けて並べたものである
 // sizeは，ルートディレクトリの"/"とヌル終端が収まる2以上とすること
 // 絶対パスがヌル終端を含めてsize要素に収まらなければFAT_ERR_PATH_TOO_LONGを返す(textの内容は定まらない)
-int fat_get_path(unsigned int dir_cluster, char *text, int size) {
+enum FatResult fat_get_path(unsigned int dir_cluster, char *text, int size) {
     struct FatEntry entry;          // 名前を求めている段のディレクトリの，親ディレクトリの中のエントリ
     char name[FAT_NAME_TEXT_SIZE];  // 名前を求めている段のディレクトリの表示用の名前
     unsigned int current;           // 名前を求めている段のディレクトリの開始クラスタ
     unsigned int parent;            // その親ディレクトリの開始クラスタ
     int start = size - 1;           // 組み立て中のパスの先頭の位置(パスはtextの末尾から前へ向けて組み立てる)
     int name_length;                // 表示用の名前の文字数
-    int status;                     // 親ディレクトリの検索・走査の結果
+    enum FatResult status;          // 親ディレクトリの検索・走査の結果
 
     // マウントしていなければ，ディレクトリの位置が分からない
     if (fat_mounted == 0) {
@@ -2080,9 +2082,9 @@ int fat_get_path(unsigned int dir_cluster, char *text, int size) {
 
 // 開始クラスタがdir_clusterのディレクトリにあるentryのファイル・ディレクトリの名前を，"NAME.EXT"形式の名前textに変更する(entryはそのディレクトリから探したものであること)
 // 他のエントリが既にその名前であればFAT_ERR_EXISTSを返す(大文字・小文字だけを変える場合は自分自身が見つかるため，変更を続ける)
-int fat_rename(unsigned int dir_cluster, struct FatEntry *entry, char *text) {
+enum FatResult fat_rename(unsigned int dir_cluster, struct FatEntry *entry, char *text) {
     struct FatEntry other;  // 新しい名前で見つかったエントリ
-    int status;             // 検索・エントリの削除の結果
+    enum FatResult status;  // 検索・エントリの削除の結果
 
     // 新しい名前のエントリを探す
     status = fat_find(dir_cluster, text, &other);
@@ -2123,7 +2125,7 @@ int fat_rename(unsigned int dir_cluster, struct FatEntry *entry, char *text) {
 }
 
 // 各関数が返した失敗の理由を，改行付きのメッセージとして出力する
-void fat_print_error(int status) {
+void fat_print_error(enum FatResult status) {
     // 戻り値ごとに決めたメッセージを出力する(想定外の値もメッセージ無しにはしない)
     switch (status) {
     case FAT_ERR_INIT:

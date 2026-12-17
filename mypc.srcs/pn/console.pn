@@ -40,22 +40,30 @@ static const int CONSOLE_BS = 0x08;   // BS(バックスペース)
 static const int CONSOLE_DEL = 0x7f;  // DEL(バックスペースキーでBSの代わりに送られることがある)
 
 // 端末の種類
-const int CONSOLE_TERMINAL_TCP = 0;   // telnetで接続した端末
-const int CONSOLE_TERMINAL_UART = 1;  // UARTで接続した端末
+enum ConsoleTerminal {
+    CONSOLE_TERMINAL_TCP,   // telnetで接続した端末
+    CONSOLE_TERMINAL_UART,  // UARTで接続した端末
+};
 
 // telnetでの接続の状態
-const int CONSOLE_TCP_IDLE = 0;       // 待ち受け前
-const int CONSOLE_TCP_LISTENING = 1;  // 待ち受け中
-const int CONSOLE_TCP_CONNECTED = 2;  // 接続中
+enum ConsoleTcpState {
+    CONSOLE_TCP_IDLE,       // 待ち受け前
+    CONSOLE_TCP_LISTENING,  // 待ち受け中
+    CONSOLE_TCP_CONNECTED,  // 接続中
+};
 
 // 入力を受け取る関数が，文字の代わりに返す値
-static const int CONSOLE_NO_CHAR = -2;         // どちらの端末からも文字が届いていない
-static const int CONSOLE_NEW_CONNECTION = -1;  // 受け取る前に，新たな端末がtelnetで接続した
+enum ConsoleNonChar {
+    CONSOLE_NO_CHAR = -2,         // どちらの端末からも文字が届いていない
+    CONSOLE_NEW_CONNECTION = -1,  // 受け取る前に，新たな端末がtelnetで接続した
+};
 
 // 1行の入力の結果
-const int CONSOLE_LINE_DONE = 1;            // 1行がそろった
-const int CONSOLE_LINE_PENDING = 2;         // 1行がまだそろっていない
-const int CONSOLE_LINE_NEW_CONNECTION = 0;  // 受け取る途中で，新たな端末がtelnetで接続した(受け取り途中の行は捨てる)
+enum ConsoleLineResult {
+    CONSOLE_LINE_DONE = 1,            // 1行がそろった
+    CONSOLE_LINE_PENDING = 2,         // 1行がまだそろっていない
+    CONSOLE_LINE_NEW_CONNECTION = 0,  // 受け取る途中で，新たな端末がtelnetで接続した(受け取り途中の行は捨てる)
+};
 
 // telnetのコマンドの値
 static const unsigned char TELNET_IAC = 0xff;   // IAC(続くバイトがコマンドであることを示す)
@@ -71,40 +79,42 @@ static const unsigned char TELNET_ECHO = 1;  // エコー(相手の端末で入�
 static const unsigned char TELNET_SGA = 3;   // SGA(Suppress Go Ahead．送り終えるたびに送るGAというコマンドを省き，1文字ずつ送り合えるようにする)
 
 // telnetの受信の状態(受信したバイトをデータとして扱うかコマンドとして扱うかの判断に使う)
-static const int TELNET_STATE_DATA = 0;     // データを受け取っている
-static const int TELNET_STATE_COMMAND = 1;  // IACの直後
-static const int TELNET_STATE_OPTION = 2;   // 交渉のコマンドの直後(オプションの番号を待っている)
-static const int TELNET_STATE_SUB = 3;      // サブネゴシエーションの中
-static const int TELNET_STATE_SUB_IAC = 4;  // サブネゴシエーションの中のIACの直後
+enum TelnetState {
+    TELNET_STATE_DATA,     // データを受け取っている
+    TELNET_STATE_COMMAND,  // IACの直後
+    TELNET_STATE_OPTION,   // 交渉のコマンドの直後(オプションの番号を待っている)
+    TELNET_STATE_SUB,      // サブネゴシエーションの中
+    TELNET_STATE_SUB_IAC,  // サブネゴシエーションの中のIACの直後
+};
 
-static int console_tcp_state = CONSOLE_TCP_IDLE;                 // telnetでの接続の状態
-static int console_tcp_new_connection = 0;                       // まだ取り出していない新たな接続があるか(0:無い，1:ある)
-static char console_tcp_output[CONSOLE_TCP_OUTPUT_SIZE];         // TCPの出力バッファ(telnetで接続した端末へ送る出力を，まとめて送るまでためておく)
-static int console_tcp_output_length = 0;                        // TCPの出力バッファにためたバイト数
-static char console_last_output = 0;                             // コンソールへ最後に出力した文字(改行の前に復帰を補うかの判断に使う)
-static char console_tcp_input[CONSOLE_TCP_INPUT_SIZE];           // TCPから受信したデータ
-static int console_tcp_input_length = 0;                         // 受信したデータのバイト数
-static int console_tcp_input_position = 0;                       // 受信したデータのうち，次に処理する位置
-static int console_tcp_after_cr = 0;                             // telnetで接続した端末から直前に受け取った文字が復帰(CR)か(0:違う，1:復帰)
-static int console_uart_after_cr = 0;                            // UARTで接続した端末から直前に受け取った文字が復帰(CR)か(0:違う，1:復帰)
-static int console_last_input_terminal = CONSOLE_TERMINAL_UART;  // 直前に受け取った文字を送ってきた端末の種類
-static char console_line[CONSOLE_LINE_SIZE];                     // 受け取り途中の1行(1行がそろうまで，呼び出しをまたいで置く)
-static int console_line_length = 0;                              // 受け取り途中の1行に格納した文字数
-static int console_telnet_state = TELNET_STATE_DATA;             // telnetの受信の状態
-static unsigned char console_telnet_command = 0;                 // 受け取った交渉のコマンド(オプションの番号を待つ間に控える)
-static int console_telnet_echo = 0;                              // エコーのオプションが有効か(0:無効，1:有効．有効な間だけ，入力された文字をtelnetで接続した端末へ表示する)
-static int console_telnet_sga = 0;                               // SGAのオプションが有効か(0:無効，1:有効．GAは有効・無効によらず送らない)
+static enum ConsoleTcpState console_tcp_state = CONSOLE_TCP_IDLE;                 // telnetでの接続の状態
+static int console_tcp_new_connection = 0;                                        // まだ取り出していない新たな接続があるか(0:無い，1:ある)
+static char console_tcp_output[CONSOLE_TCP_OUTPUT_SIZE];                          // TCPの出力バッファ(telnetで接続した端末へ送る出力を，まとめて送るまでためておく)
+static int console_tcp_output_length = 0;                                         // TCPの出力バッファにためたバイト数
+static char console_last_output = 0;                                              // コンソールへ最後に出力した文字(改行の前に復帰を補うかの判断に使う)
+static char console_tcp_input[CONSOLE_TCP_INPUT_SIZE];                            // TCPから受信したデータ
+static int console_tcp_input_length = 0;                                          // 受信したデータのバイト数
+static int console_tcp_input_position = 0;                                        // 受信したデータのうち，次に処理する位置
+static int console_tcp_after_cr = 0;                                              // telnetで接続した端末から直前に受け取った文字が復帰(CR)か(0:違う，1:復帰)
+static int console_uart_after_cr = 0;                                             // UARTで接続した端末から直前に受け取った文字が復帰(CR)か(0:違う，1:復帰)
+static enum ConsoleTerminal console_last_input_terminal = CONSOLE_TERMINAL_UART;  // 直前に受け取った文字を送ってきた端末の種類
+static char console_line[CONSOLE_LINE_SIZE];                                      // 受け取り途中の1行(1行がそろうまで，呼び出しをまたいで置く)
+static int console_line_length = 0;                                               // 受け取り途中の1行に格納した文字数
+static enum TelnetState console_telnet_state = TELNET_STATE_DATA;                 // telnetの受信の状態
+static unsigned char console_telnet_command = 0;                                  // 受け取った交渉のコマンド(オプションの番号を待つ間に控える)
+static int console_telnet_echo = 0;                                               // エコーのオプションが有効か(0:無効，1:有効．有効な間だけ，入力された文字をtelnetで接続した端末へ表示する)
+static int console_telnet_sga = 0;                                                // SGAのオプションが有効か(0:無効，1:有効．GAは有効・無効によらず送らない)
 
 // telnetでの接続の状態を返す
 // 戻り値: CONSOLE_TCP_IDLE / CONSOLE_TCP_LISTENING / CONSOLE_TCP_CONNECTED
-int console_get_tcp_state(void) {
+enum ConsoleTcpState console_get_tcp_state(void) {
     // 控えている接続の状態をそのまま返す
     return console_tcp_state;
 }
 
 // 直前に受け取った文字を送ってきた端末の種類を返す
 // 戻り値: CONSOLE_TERMINAL_TCP / CONSOLE_TERMINAL_UART
-int console_get_last_input_terminal(void) {
+enum ConsoleTerminal console_get_last_input_terminal(void) {
     // 控えている端末の種類をそのまま返す
     return console_last_input_terminal;
 }
@@ -131,7 +141,7 @@ static void console_tcp_disconnect(void) {
 // TCPの出力バッファの中身をtelnetでの接続へ送る．送れなければ接続を閉じる
 // 送信は1回ごとに完了を待つため，出力のたびに送らず，ためてまとめて送る
 void console_tcp_flush(void) {
-    int status;  // 送信の結果
+    enum TcpResult status;  // 送信の結果
 
     // 送るものが無ければ何もしない
     if (console_tcp_output_length == 0) {
@@ -305,7 +315,7 @@ static void console_telnet_send(unsigned char command, unsigned char option) {
 // - 接続中: 何もしない
 // 戻り値: 1(新たに接続した) / 0(既に接続しているか，まだ接続していない)
 static int console_poll_connection(void) {
-    int status;  // TCPの各関数の結果
+    enum TcpResult status;  // TCPの各関数の結果
 
     // 既に接続していれば何もしない
     if (console_tcp_state == CONSOLE_TCP_CONNECTED) {
@@ -420,8 +430,8 @@ void console_tcp_close(void) {
 // 受信したデータをすべて取り出し終えていれば，TCPの出力バッファの中身を送ってから受信し直す
 // 戻り値: 取り出したバイトの値(0〜255) / -1(接続していないか，取り出せるバイトが無い)
 static int console_receive_tcp_byte(void) {
-    int status;  // 受信の結果
-    int b;       // 取り出したバイトの値
+    enum TcpResult status;  // 受信の結果
+    int b;                  // 取り出したバイトの値
 
     // 接続していなければ，受け取れない
     if (console_tcp_state != CONSOLE_TCP_CONNECTED) {
@@ -676,7 +686,7 @@ static int console_receive_char(void) {
 // size: 格納先の要素数(1以上)．受け取り途中の1行の文字数がsize-1とコンソールの1行の大きさ-1の小さい方に達したら，それ以上は格納しない
 // 1行がそろうまでは，呼び出すたびに同じ要素数を渡すこと(受け取り途中の1行の文字数は，格納したときの要素数から決まる上限までに抑えてあり，写すときには抑え直さないため)
 // 戻り値: CONSOLE_LINE_DONE(1行がそろった) / CONSOLE_LINE_PENDING(まだそろっていない) / CONSOLE_LINE_NEW_CONNECTION(新たな端末がtelnetで接続した．受け取り途中の行は捨てる)
-int console_poll_line(char *buf, int size) {
+enum ConsoleLineResult console_poll_line(char *buf, int size) {
     int limit = CONSOLE_LINE_SIZE - 1;  // 受け取り途中の1行の文字数の上限
     int c;                              // 受け取った文字の値
 

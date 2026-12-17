@@ -16,10 +16,10 @@ static const int EXIT_SUCCESS = 0;                // コマンドが成功した
 static const int EXIT_FAILURE = 1;                // コマンドがエラーになった場合と，シェルが終わりを待ったプロセスが例外で終わった場合の終了状態
 static const int PS_PID_WIDTH = 5;                // psコマンドがPIDの列に取る文字数(PIDは右に揃える)
 
-static char input[INPUT_SIZE];                     // 1行分の入力バッファ
-static char cmd[INPUT_SIZE];                       // 入力の先頭トークン(コマンド名)
-static int exit_status = 0;                        // statusコマンドで出力する終了状態(電源を入れたときの起動の成否か，その後に実行した直前のコマンドの成否)
-static int exit_exception_cause = EXCEPTION_NONE;  // 直前のコマンドを終わらせた例外の原因の番号(例外で終わっていなければ0．statusコマンドが終了状態の代わりに出力する)
+static char input[INPUT_SIZE];                                     // 1行分の入力バッファ
+static char cmd[INPUT_SIZE];                                       // 入力の先頭トークン(コマンド名)
+static int exit_status = 0;                                        // statusコマンドで出力する終了状態(電源を入れたときの起動の成否か，その後に実行した直前のコマンドの成否)
+static enum ExceptionCause exit_exception_cause = EXCEPTION_NONE;  // 直前のコマンドを終わらせた例外の原因の番号(例外で終わっていなければ0．statusコマンドが終了状態の代わりに出力する)
 
 // エラーメッセージの前置き"<コマンド名>: "を出力する(どのコマンドが出したエラーかが分かるようにするため)
 static void print_error_head(void) {
@@ -38,7 +38,7 @@ static void print_error(char *msg) {
 }
 
 // FAT32の各関数が返した失敗を，実行中のコマンドのエラーとして出力する
-static void print_fat_error(int status) {
+static void print_fat_error(enum FatResult status) {
     // エラーの前置きを出力する
     print_error_head();
 
@@ -110,7 +110,7 @@ static int print_entry(struct FatEntry *entry) {
 
 // lsコマンド: シェルのカレントディレクトリにあるファイル・ディレクトリの名前を順に出力する
 static int handle_ls(int pos) {
-    int status;  // 走査の結果
+    enum FatResult status;  // 走査の結果
 
     // 引数を取らないコマンドのため，引数が指定されていれば何もしない
     if (has_extra_args(input, pos)) {
@@ -138,7 +138,7 @@ static int handle_cat(int pos) {
     struct FatFile file;    // 読み出し中のファイルの位置
     unsigned char *data;    // 読み込んだセクタの内容の先頭
     int length;             // 読み込んだセクタのうち内容にあたるバイト数
-    int status;             // FAT32の各関数の結果
+    enum FatResult status;  // FAT32の各関数の結果
     int last = '\n';        // 最後に出力した文字(内容が改行で終わらなければ改行を補うため．空のファイルでは補わないよう改行から始める)
 
     // コマンド名(cat)の直後の引数をファイル名として取り出す．引数が無いか余分な引数があれば，取り出す処理がエラーを出力するため何もせず終える
@@ -202,7 +202,7 @@ static int handle_cat(int pos) {
 static int handle_touch(int pos) {
     char name[INPUT_SIZE];  // 先頭の引数(作成するファイル名)
     struct FatEntry entry;  // 作成したファイルのエントリ
-    int status;             // 作成の結果
+    enum FatResult status;  // 作成の結果
 
     // コマンド名(touch)の直後の引数をファイル名として取り出す．引数が無いか余分な引数があれば，取り出す処理がエラーを出力するため何もせず終える
     if (extract_only_arg(pos, name) == 0) {
@@ -227,7 +227,7 @@ static int handle_write(int pos) {
     char name[INPUT_SIZE];     // 先頭の引数(書き込むファイル名)
     char content[INPUT_SIZE];  // ファイル名を除いた残り(書き込む内容)
     int length = 0;            // 書き込む内容のバイト数
-    int status;                // 書き込みの結果
+    enum FatResult status;     // 書き込みの結果
 
     // コマンド名(write)の直後の引数をファイル名として取り出す
     pos = extract_arg(input, pos, name, INPUT_SIZE);
@@ -263,7 +263,7 @@ static int handle_write(int pos) {
 static int handle_rm(int pos) {
     char name[INPUT_SIZE];  // 先頭の引数(削除するファイル名)
     struct FatEntry entry;  // 削除するファイルのエントリ
-    int status;             // 検索・削除の結果
+    enum FatResult status;  // 検索・削除の結果
 
     // コマンド名(rm)の直後の引数をファイル名として取り出す．引数が無いか余分な引数があれば，取り出す処理がエラーを出力するため何もせず終える
     if (extract_only_arg(pos, name) == 0) {
@@ -293,7 +293,7 @@ static int handle_mv(int pos) {
     char old_name[INPUT_SIZE];  // 先頭の引数(旧ファイル名)
     char new_name[INPUT_SIZE];  // 次の引数(新ファイル名)
     struct FatEntry entry;      // 名前を変更するエントリ
-    int status;                 // 検索・名前の変更の結果
+    enum FatResult status;      // 検索・名前の変更の結果
 
     // コマンド名(mv)の直後の2つの引数を，旧ファイル名・新ファイル名として順に取り出す
     pos = extract_arg(input, pos, old_name, INPUT_SIZE);
@@ -332,7 +332,7 @@ static int handle_mv(int pos) {
 // mkdirコマンド: 引数の名前で，空のディレクトリを作成する
 static int handle_mkdir(int pos) {
     char name[INPUT_SIZE];  // 先頭の引数(作成するディレクトリ名)
-    int status;             // 作成の結果
+    enum FatResult status;  // 作成の結果
 
     // コマンド名(mkdir)の直後の引数をディレクトリ名として取り出す．引数が無いか余分な引数があれば，取り出す処理がエラーを出力するため何もせず終える
     if (extract_only_arg(pos, name) == 0) {
@@ -356,7 +356,7 @@ static int handle_mkdir(int pos) {
 static int handle_rmdir(int pos) {
     char name[INPUT_SIZE];  // 先頭の引数(削除するディレクトリ名)
     struct FatEntry entry;  // 削除するディレクトリのエントリ
-    int status;             // 検索・削除の結果
+    enum FatResult status;  // 検索・削除の結果
 
     // コマンド名(rmdir)の直後の引数をディレクトリ名として取り出す．引数が無いか余分な引数があれば，取り出す処理がエラーを出力するため何もせず終える
     if (extract_only_arg(pos, name) == 0) {
@@ -391,7 +391,7 @@ static int handle_rmdir(int pos) {
 static int handle_cd(int pos) {
     char name[INPUT_SIZE];  // 先頭の引数(変更先のディレクトリ名)
     unsigned int cluster;   // 変更先のディレクトリの開始クラスタ
-    int status;             // 変更先を求めた結果
+    enum FatResult status;  // 変更先を求めた結果
 
     // コマンド名(cd)の直後の引数をディレクトリ名として取り出す
     pos = extract_arg(input, pos, name, INPUT_SIZE);
@@ -430,8 +430,8 @@ static int handle_cd(int pos) {
 
 // pwdコマンド: シェルのカレントディレクトリの絶対パスを出力する
 static int handle_pwd(int pos) {
-    char path[PATH_SIZE];  // シェルのカレントディレクトリの絶対パス
-    int status;            // パスの取得の結果
+    char path[PATH_SIZE];   // シェルのカレントディレクトリの絶対パス
+    enum FatResult status;  // パスの取得の結果
 
     // 引数を取らないコマンドのため，引数が指定されていれば何もしない
     if (has_extra_args(input, pos)) {
@@ -634,7 +634,7 @@ static int handle_fg(int pos) {
 // SDカードを初期化し，カード上のFAT32ファイルシステムをマウントする．各段階の成否を[ OK ]・[FAIL]の行で出力する
 // 戻り値: 1(マウントまで成功) / 0(失敗．ファイルシステムは外れた状態になる)
 static int init_storage(void) {
-    int status;  // マウントの結果
+    enum FatResult status;  // マウントの結果
 
     // 初期化に失敗したときに前のカードのファイルシステムを使い続けないよう，先に外しておく
     fat_unmount();
@@ -682,7 +682,7 @@ static void print_ipv4(unsigned int address) {
 // Ethernetモジュールを初期化し，ネットワークの設定を書き込む．各段階の成否を[ OK ]・[FAIL]の行で出力する
 // 戻り値: 1(設定まで成功) / 0(失敗)
 static int init_network(void) {
-    int status;  // 初期化と設定の結果
+    enum NetworkSetupResult status;  // 初期化と設定の結果
 
     // モジュールをリセットし，ネットワークの設定を書き込む
     status = network_setup();
@@ -1056,9 +1056,9 @@ static int strip_background(char *line) {
 }
 
 void main(void) {
-    int pos;         // コマンド名の直後の位置(引数の取り出し開始位置)
-    int background;  // 入力行の末尾に'&'があったか(1:あった，0:無かった)
-    int line;        // 1行の入力の結果
+    int pos;                      // コマンド名の直後の位置(引数の取り出し開始位置)
+    int background;               // 入力行の末尾に'&'があったか(1:あった，0:無かった)
+    enum ConsoleLineResult line;  // 1行の入力の結果
 
     // Qosmosを起動し，起動の成否を終了状態とする
     // 起動時の出力はUARTで接続した端末にだけ届き，後からtelnetで接続した端末には届かない

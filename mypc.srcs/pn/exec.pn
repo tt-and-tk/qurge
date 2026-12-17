@@ -33,9 +33,9 @@ static unsigned int exec_user_registers[PROCESS_REGISTER_COUNT];  // r0〜r15・
 
 static unsigned int exec_kernel_sp;  // ハンドラがプロセスへ入る関数の呼び出し元へ戻るときのカーネルモードのSP(プロセスへ入る関数の戻り先を指す)
 
-static int exec_exit_status;            // プロセスが終了のシステムコールで伝えた終了状態
-static int exec_exception_cause;        // プロセスを終わらせた例外の原因の番号(例外で終わった場合だけ意味を持つ)
-static unsigned int exec_exception_pc;  // プロセスを終わらせた例外を起こした命令のPC(例外で終わった場合だけ意味を持つ)
+static int exec_exit_status;                      // プロセスが終了のシステムコールで伝えた終了状態
+static enum ExceptionCause exec_exception_cause;  // プロセスを終わらせた例外の原因の番号(例外で終わった場合だけ意味を持つ)
+static unsigned int exec_exception_pc;            // プロセスを終わらせた例外を起こした命令のPC(例外で終わった場合だけ意味を持つ)
 
 static int exec_last_selected = PROCESS_NONE;  // 最後に選んだプロセスのプロセステーブルでの位置(次に動かすプロセスを，この次の要素から探す)
 static int exec_awaited = PROCESS_NONE;        // シェルが終わりを待つプロセスのプロセステーブルでの位置．シェルが入力を待つ間は，どのプロセスも指さない位置
@@ -255,7 +255,7 @@ static enum ExecReason exec_exception_entry(void) {
     SP = exec_kernel_sp;
 
     // 例外の原因と，例外を起こした命令のPCを控える
-    exec_exception_cause = (int)ECAUSE;
+    exec_exception_cause = (enum ExceptionCause)ECAUSE;
     exec_exception_pc = KRET;
 
     // 例外を起こしたことを返す
@@ -311,7 +311,7 @@ static int exec_select(void) {
 // プロセスを終わらせた例外の原因と，例外を起こした命令のPCを，"<原因のメッセージ> (pc 0x????????)"の形式で改行を付けてコンソールへ出力する
 // cause: 例外の原因の番号
 // pc: 例外を起こした命令のPC
-static void exec_print_exception(int cause, unsigned int pc) {
+static void exec_print_exception(enum ExceptionCause cause, unsigned int pc) {
     // 原因ごとに決めたメッセージを出力する(想定外の番号もメッセージ無しにはしない)
     switch (cause) {
     case EXCEPTION_FETCH:

@@ -21,8 +21,10 @@ const int ETH_SIPR = 0x000f;  // 自身のIPアドレス(4バイト)
 const int ETH_VERR = 0x0080;  // チップのバージョン(1バイト)
 
 // SPIフレームの1バイト目に送るOPコード
-static const int ETH_OP_READ = 0x0f;   // 読み出し
-static const int ETH_OP_WRITE = 0xf0;  // 書き込み
+enum EthOp {
+    ETH_OP_READ = 0x0f,   // 読み出し
+    ETH_OP_WRITE = 0xf0,  // 書き込み
+};
 
 // リセットの待ちに使う空ループの反復回数
 // タイマーが無いため，空ループ1反復の命令数から最短の時間を見積もる

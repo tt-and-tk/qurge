@@ -12,12 +12,14 @@
 #include "eth.pn"
 
 // 各関数の結果
-const int TCP_OK = 0;             // 成功
-const int TCP_CLOSED = 1;         // 接続が閉じた(相手の切断・再送のタイムアウトなど)
-const int TCP_ERR_NOT_READY = 2;  // 起動時のネットワークの設定に成功していない
-const int TCP_ERR_SOCKET = 3;     // ソケットを待ち受けの状態にできない
-const int TCP_ERR_TOO_LONG = 4;   // 送信するデータが送信バッファより長い
-const int TCP_PENDING = 5;        // 待ち受けている接続を，相手がまだ確立していない
+enum TcpResult {
+    TCP_OK,             // 成功
+    TCP_CLOSED,         // 接続が閉じた(相手の切断・再送のタイムアウトなど)
+    TCP_ERR_NOT_READY,  // 起動時のネットワークの設定に成功していない
+    TCP_ERR_SOCKET,     // ソケットを待ち受けの状態にできない
+    TCP_ERR_TOO_LONG,   // 送信するデータが送信バッファより長い
+    TCP_PENDING,        // 待ち受けている接続を，相手がまだ確立していない
+};
 
 // ソケット0のレジスタの番地(複数バイトのものは先頭の番地で，値は上位バイトから順に並ぶ)
 static const int TCP_MR = 0x0400;      // モード(1バイト)
@@ -118,7 +120,7 @@ static int tcp_connected(void) {
 
 // 指定したポート番号で接続の待ち受けを始める．前の接続が残っていれば閉じてから始める
 // 戻り値: TCP_OK / TCP_ERR_NOT_READY / TCP_ERR_SOCKET
-int tcp_listen(int port) {
+enum TcpResult tcp_listen(int port) {
     // モジュールが応答しない状態でコマンドを書くと受け付けを待ち続けるため，設定に成功した場合に限りソケットを操作する
     if (eth_is_ready() == 0) {
         return TCP_ERR_NOT_READY;
@@ -167,7 +169,7 @@ int tcp_listen(int port) {
 // 相手との接続が確立したかを確かめる(待ち受けを始めてから呼ぶこと)
 // 確立の直後に相手が切断した場合も確立として返し，切断はその後の受信で伝える
 // 戻り値: TCP_OK(確立した) / TCP_PENDING(まだ確立していない) / TCP_CLOSED(確立の途中で相手が中断し，待ち受けも終わった)
-int tcp_accept(void) {
+enum TcpResult tcp_accept(void) {
     // 接続しているとみなす状態であれば，確立している
     if (tcp_connected()) {
         return TCP_OK;
@@ -185,7 +187,7 @@ int tcp_accept(void) {
 // 受信したデータを，指定したバイト数まで配列へ読み出し，読み出したバイト数を指定した変数へ書き込む
 // 受信したデータが無ければ，すぐに0バイトとして返す
 // 戻り値: TCP_OK / TCP_CLOSED(受信したデータを全て読み出し終えており，相手が切断したか接続が切れた)
-int tcp_recv(char *buf, int size, int *length) {
+enum TcpResult tcp_recv(char *buf, int size, int *length) {
     unsigned int received;  // 受信バッファに溜まったバイト数
     unsigned int position;  // 受信バッファの読み出し位置
 
@@ -240,7 +242,7 @@ int tcp_recv(char *buf, int size, int *length) {
 
 // 配列の先頭から指定したバイト数を送信し，相手に届くまで待つ
 // 戻り値: TCP_OK / TCP_CLOSED(接続が切れた) / TCP_ERR_TOO_LONG(送信バッファより長い)
-int tcp_send(char *buf, int length) {
+enum TcpResult tcp_send(char *buf, int length) {
     unsigned int position;  // 送信バッファの書き込み位置
     int events;             // 通知のレジスタから読み出した値
 

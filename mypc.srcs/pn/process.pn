@@ -20,9 +20,11 @@ const int PROCESS_REGISTER_RSI = 16;    // RSIの位置
 const int PROCESS_REGISTER_RAX = 17;    // RAXの位置
 
 // プロセスを加える関数の結果
-const int PROCESS_CREATED = 0;     // 加えた
-const int PROCESS_TABLE_FULL = 1;  // プロセステーブルに空いている要素が無い
-const int PROCESS_NO_MEMORY = 2;   // 必要な大きさの領域が空きに収まらない
+enum ProcessCreateResult {
+    PROCESS_CREATED,     // 加えた
+    PROCESS_TABLE_FULL,  // プロセステーブルに空いている要素が無い
+    PROCESS_NO_MEMORY,   // 必要な大きさの領域が空きに収まらない
+};
 
 // プロセステーブルの要素．1つのプロセスを表す
 struct Process {
@@ -46,7 +48,7 @@ struct Process {
     // このプロセスがゾンビになったときの自身の終わり方(親が子の終わりを待つ機能で回収するまで持つ．構造体のメンバに構造体を置けないため，メンバごとに持つ)
     enum Termination zombie_termination;             // 終わり方の種類
     int zombie_exit_status;                          // 終了状態
-    int zombie_exception_cause;                      // 例外の原因の番号
+    enum ExceptionCause zombie_exception_cause;      // 例外の原因の番号
 };
 
 // プロセステーブル(親・実行中のプロセスなどをプロセステーブルでの位置で指すため，各要素は動かさない)
@@ -138,7 +140,7 @@ static unsigned int process_find_free(unsigned int size) {
 // code_size・reserve_size・stack_size: 実行ファイルのヘッダに書かれた，命令列・命令列の直後に確保する範囲・スタックの量のバイト数(以下，3つの大きさ)
 // process: 加えたプロセスのプロセステーブルでの位置の書き込み先
 // 戻り値: PROCESS_CREATED / PROCESS_TABLE_FULL / PROCESS_NO_MEMORY(3つの大きさがプロセス用の範囲全体にも収まらない場合を含む)
-int process_create(unsigned int code_size, unsigned int reserve_size, unsigned int stack_size, int *process) {
+enum ProcessCreateResult process_create(unsigned int code_size, unsigned int reserve_size, unsigned int stack_size, int *process) {
     unsigned int rest = PROCESS_MEMORY_END - PROCESS_MEMORY_BASE - PROCESS_ARGS_AREA_SIZE;  // 3つの大きさを収められる残りの大きさ(初めは，プロセス用の範囲全体から引数の置き場を除いた大きさ)
     unsigned int size;                                                                      // 割り振る領域の大きさ
     unsigned int base;                                                                      // 割り振る領域の先頭のメモリの番地
