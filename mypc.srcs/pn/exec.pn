@@ -25,6 +25,7 @@ enum ExecReason {
     EXEC_REASON_BLOCKED,       // システムコールの処理がプロセスを動かせない状態にした
     EXEC_REASON_EXIT,          // 終了のシステムコールで終わった
     EXEC_REASON_EXCEPTION,     // 例外で終わった
+    EXEC_REASON_KILL,          // プロセスを終わらせる機能で，自身を終わらせた
 };
 
 // 実行中のプロセスの退避用の変数(asm文にはコンパイル時に決まる番地しか書けないため，プロセステーブルの要素との間は，固定の番地のこの変数を経て写す)
@@ -411,6 +412,13 @@ static void exec_finish(int process, struct WaitResult *result, unsigned int exc
     process_table[process].state = PROCESS_ZOMBIE;
 }
 
+// カーネルへ戻った理由が，プロセスが終わったことを表すかを返す
+// 戻り値: 1(終わった) / 0(終わっていない)
+static int exec_has_finished(enum ExecReason reason) {
+    // 終了のシステムコール・例外・自身を終わらせる機能のどれかで戻れば，終わったとする
+    return reason == EXEC_REASON_EXIT || reason == EXEC_REASON_EXCEPTION || reason == EXEC_REASON_KILL;
+}
+
 // 動かせるプロセスを1つ選び，カーネルへ戻るまで動かす
 // ただし，プロセスがシステムコールの処理を終えて戻ったときは，同じプロセスを続ける
 // 動かせるプロセスが無ければ何もしない
@@ -444,7 +452,7 @@ void exec_schedule(void) {
         reason = exec_enter();
 
         // 終わっていなければ，退避用の変数の値と再開する命令のPCを要素へ写す
-        if (reason != EXEC_REASON_EXIT && reason != EXEC_REASON_EXCEPTION) {
+        if (!exec_has_finished(reason)) {
             exec_save_context(process);
         }
     } while (reason == EXEC_REASON_SYSCALL_DONE);
@@ -453,7 +461,13 @@ void exec_schedule(void) {
     process_current = PROCESS_NONE;
 
     // 終わっていなければ，ここで終える
-    if (reason != EXEC_REASON_EXIT && reason != EXEC_REASON_EXCEPTION) {
+    if (!exec_has_finished(reason)) {
+        return;
+    }
+
+    // 自身を終わらせる機能で終わっていれば，killで終わったものとして終わらせる(実行中のプロセスが無い状態に戻した後のため，自身を指定できる)
+    if (reason == EXEC_REASON_KILL) {
+        exec_kill(process);
         return;
     }
 
@@ -472,27 +486,11 @@ void exec_schedule(void) {
     exec_finish(process, &result, exec_exception_pc);
 }
 
-// プロセスの子孫をすべて，終わり方を伝えずにプロセステーブルから削除する(領域は空きに戻る)
-// process: 子孫を削除するプロセスのプロセステーブルでの位置(このプロセス自体は削除しない)
-static void exec_destroy_descendants(int process) {
-    // 子ごとに，その子孫を削除してから子を削除する
-    for (int i = 0; i < PROCESS_MAX; i++) {
-        // このプロセスの子だけを扱う
-        if (process_table[i].parent != process) {
-            continue;
-        }
-
-        // 子の子孫を削除する
-        exec_destroy_descendants(i);
-
-        // 子を削除する
-        process_destroy(i);
-    }
-}
-
-// プロセスと，その子孫をすべて終わらせる(領域は空きに戻る)
-// 終わらせたプロセスの終わり方は，ほかの終わり方と同じく親かシェルへ伝える
-// 実行中のプロセスが無いとき(シェルが組み込みコマンドを実行する間)に呼ぶ
+// プロセスを，killで終わったものとして終わらせる(領域は空きに戻る)
+// 終わらせたプロセスの終わり方は，ほかの終わり方と同じく親かシェルへ伝える．終わらせたプロセスの子は終わらせない
+// 終わらせたプロセスが入力待ちであれば，受け取り途中の1行を捨てる
+// 終わらせたことでフォアグラウンドのプロセスでなくなった入力待ちのプロセスは，一時停止中にする
+// 実行中のプロセス自身は指定しないこと(終わらせた後も，そのプロセスのシステムコールの処理が続くため)
 // process: 終わらせるプロセスのプロセステーブルでの位置．ゾンビを指定すると，既に終わっているため何もしない
 void exec_kill(int process) {
     struct WaitResult result;  // 終わらせるプロセスの終わり方
@@ -502,9 +500,10 @@ void exec_kill(int process) {
         return;
     }
 
-    // 子孫をすべて削除する
-    // 子孫の終わり方は伝えない(伝える先の親も終わらせるため)
-    exec_destroy_descendants(process);
+    // 入力待ちであれば，1行を受け取る側が無くなるため，受け取り途中の1行を捨てる
+    if (process_table[process].state == PROCESS_WAITING_INPUT) {
+        console_discard_line();
+    }
 
     // 終わり方をまとめる
     result.termination = TERMINATION_KILL;
@@ -513,6 +512,9 @@ void exec_kill(int process) {
 
     // 終わり方を伝える(例外を起こした命令のPCは，killで終わった場合は意味を持たない)
     exec_finish(process, &result, 0);
+
+    // 終わらせたプロセスが待っていた子は，フォアグラウンドのプロセスでなくなりうるため，止まっているプロセスの状態を合わせる
+    exec_update_foreground();
 }
 
 // /binの実行ファイルをプロセスとして読み込み，引数を領域に置いて，動かせるプロセスとしてプロセステーブルに加える
@@ -590,16 +592,33 @@ int exec_is_foreground(int process) {
     return 1;
 }
 
-// フォアグラウンドのプロセスのうち一時停止中のものを，入力待ちへ移して1行を受け取らせる
+// プロセスを一時停止中にし，"<コマンド名>: stopped"の1行を出力する
+// process: 一時停止中にするプロセスのプロセステーブルでの位置．1行の格納先とその要素数を要素に控えてあること
+//   (フォアグラウンドのプロセスになったときに，入力待ちへ移すだけで1行を受け取らせるため)
+void exec_stop(int process) {
+    // 一時停止中にする
+    process_table[process].state = PROCESS_STOPPED;
+
+    // コンソールの入力を受け取れずに止まったことを，コマンド名に続けて出力する
+    console_print(process_table[process].name);
+    console_print(": stopped\n");
+}
+
+// 1行を求めて止まっているプロセスを，フォアグラウンドのプロセスかどうかに合わせて，入力待ちと一時停止中に振り分ける
+// 一時停止中のフォアグラウンドのプロセスは入力待ちへ移して1行を受け取らせる
+// 入力待ちのバックグラウンドのプロセスは，受け取り途中の1行を捨てて一時停止中にし，"<コマンド名>: stopped"の1行を出力する
 // フォアグラウンドのプロセスが変わったときに呼ぶ
-void exec_continue_foreground(void) {
-    // 一時停止中のフォアグラウンドのプロセスを，入力待ちへ移す
-    // (一時停止中にしたときに1行の格納先を控えてあるため，状態を移すだけで受け取れる)
+void exec_update_foreground(void) {
+    // 止まっているプロセスごとに，フォアグラウンドのプロセスかを調べて状態を合わせる
     for (int i = 0; i < PROCESS_MAX; i++) {
-        // 一時停止中のフォアグラウンドのプロセスだけを扱う
         if (process_table[i].state == PROCESS_STOPPED && exec_is_foreground(i)) {
-            // 入力待ちへ移す
+            // 一時停止中のフォアグラウンドのプロセスは，入力待ちへ移す
+            // (一時停止中にしたときに1行の格納先を控えてあるため，状態を移すだけで受け取れる)
             process_table[i].state = PROCESS_WAITING_INPUT;
+        } else if (process_table[i].state == PROCESS_WAITING_INPUT && !exec_is_foreground(i)) {
+            // 入力待ちのバックグラウンドのプロセスは，1行を受け取る側でなくなるため受け取り途中の1行を捨て，一時停止中にする
+            console_discard_line();
+            exec_stop(i);
         }
     }
 }
@@ -612,7 +631,7 @@ static void exec_deliver_input(void) {
     int length = 0;              // 格納した文字数
 
     // 入力待ちのプロセスを探し，最初に見つかった1つで探すのをやめる
-    // (入力待ちになるのはフォアグラウンドのプロセスだけで，そのうち末端の1つを除くすべてが子の終了待ちのため，入力待ちのプロセスは同時に1つまでである)
+    // (入力待ちになるのはフォアグラウンドのプロセスだけで(フォアグラウンドのプロセスでなくなった入力待ちのプロセスは一時停止中にする)，そのうち末端の1つを除くすべてが子の終了待ちのため，入力待ちのプロセスは同時に1つまでである)
     for (int i = 0; i < PROCESS_MAX; i++) {
         if (process_table[i].state == PROCESS_WAITING_INPUT) {
             process = i;
@@ -653,7 +672,7 @@ void exec_wait(int process, struct WaitResult *result) {
     exec_awaited = process;
 
     // フォアグラウンドのプロセスになった一時停止中のプロセスを再開する
-    exec_continue_foreground();
+    exec_update_foreground();
 
     // シェルが終わりを待つプロセスが終わるまで，プロセスを動かし続ける
     // 終わり方を伝える関数が，シェルが終わりを待つプロセスが無い状態に戻したら終える

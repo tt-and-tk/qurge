@@ -1,6 +1,6 @@
 // システムコールの処理．プロセスから番号と引数を受け取り，番号に対応するQosmosの機能(各システムコールの処理)へ振り分ける
 // プロセスが渡す番地は領域の中の番地であるため，領域に収まるかを確かめてからメモリの番地へ変換して使う
-// 子を起動する機能・子の終わりを待つ機能・1行を受け取る機能は，exec.pnの関数を使う．exec.pnもこのファイルを取り込むが，#pragma onceにより一方の取り込みは読み飛ばされる(Pynesisは宣言の順序によらず参照できるため，どちらが先でもよい)
+// 子を起動する機能・子の終わりを待つ機能・プロセスを終わらせる機能・1行を受け取る機能は，exec.pnの関数を使う．exec.pnもこのファイルを取り込むが，#pragma onceにより一方の取り込みは読み飛ばされる(Pynesisは宣言の順序によらず参照できるため，どちらが先でもよい)
 #pragma once
 #include "args.pn"
 #include "console.pn"
@@ -151,12 +151,7 @@ static int syscall_read(int a, int b) {
     }
 
     // バックグラウンドのプロセスであれば，一時停止中にして，止まったことを出力する
-    // 一時停止中にする
-    process_table[process_current].state = PROCESS_STOPPED;
-
-    // コンソールの入力を受け取れずに止まったことを，コマンド名に続けて出力する
-    console_print(process_table[process_current].name);
-    console_print(": stopped\n");
+    exec_stop(process_current);
 
     // 動かせない状態にしたことを返す
     return 0;
@@ -324,7 +319,7 @@ static int syscall_waitpid(int a, int b, int c) {
 
     // フォアグラウンドのプロセスのうち一時停止中のものを再開する
     // (PIDを指定して待つと，子がフォアグラウンドのプロセスになりうるため)
-    exec_continue_foreground();
+    exec_update_foreground();
     return 0;
 }
 
@@ -378,6 +373,25 @@ static int syscall_readproc(int a, int b) {
     }
 
     // a番目のプロセスが無ければ，0を返す
+    return 0;
+}
+
+// 指定したPIDのプロセスを，killで終わったものとして終わらせる
+// 実行中のプロセス自身の指定は，システムコールの番号に対応する機能を選ぶ関数が扱うため，ここには渡さない
+// a: 終わらせるプロセスのPID
+// 戻り値: 0(終わらせたか，ゾンビのため何もしなかった) / SYSCALL_ERR_NO_PROCESS(PIDに当たるプロセスが無い)
+static int syscall_kill(int a) {
+    int process = process_find_pid(a);  // 終わらせるプロセスのプロセステーブルでの位置
+
+    // PIDに当たるプロセスが無ければ，エラーを返す
+    if (process == PROCESS_NONE) {
+        return SYSCALL_ERR_NO_PROCESS;
+    }
+
+    // killで終わったものとして終わらせる(ゾンビであれば何もしない)
+    exec_kill(process);
+
+    // 終わらせたことを返す
     return 0;
 }
 
@@ -657,7 +671,7 @@ static int syscall_rename(int a, int b) {
 // プロセスが求めたシステムコールを実行し，プロセスからカーネルへ戻った理由を返す
 // user_sp: プロセスがシステムコールの命令を実行した時点のSP(領域の中の番地)
 // exit_status: 終了状態の書き込み先(プロセスが終了を求めた場合だけ書き込む)
-// 戻り値: EXEC_REASON_EXIT(プロセスが終了を求めた) / EXEC_REASON_BLOCKED(機能がプロセスを動かせない状態にした) / EXEC_REASON_SYSCALL_DONE(それ以外)
+// 戻り値: EXEC_REASON_EXIT(プロセスが終了を求めた) / EXEC_REASON_KILL(プロセスが自身を終わらせた) / EXEC_REASON_BLOCKED(機能がプロセスを動かせない状態にした) / EXEC_REASON_SYSCALL_DONE(それ以外)
 enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
     int *args = (int *)process_buffer(user_sp, SYSCALL_ARGS_SIZE);  // SPから並べた値
     int a;                                                          // 1つ目の引数
@@ -732,6 +746,17 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
         // プロセスの情報を，何番目かを指定して1件格納する
         case SYS_READPROC:
             result = syscall_readproc(a, b);
+            break;
+
+        // 指定したプロセスを終わらせる
+        case SYS_KILL:
+            // 実行中のプロセス自身を指定していれば，プロセスが自身を終わらせたことを返す(プロセスへは戻らないため，戻り値は書き込まない)
+            if (process_find_pid(a) == process_current) {
+                return EXEC_REASON_KILL;
+            }
+
+            // ほかのプロセスを終わらせる
+            result = syscall_kill(a);
             break;
 
         // 実行中のプロセスのカレントディレクトリを変更する
