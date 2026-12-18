@@ -58,9 +58,9 @@ enum Termination {
 
 // プロセスの終わり方(子の終わりを待つ機能が格納する値)
 struct WaitResult {
-    enum Termination termination;         // 終わり方の種類
-    int exit_status;                      // 終了のシステムコールで伝えた終了状態(ほかの終わり方では0)
-    enum ExceptionCause exception_cause;  // 終わらせた例外の原因の番号(ほかの終わり方ではEXCEPTION_NONE)
+    enum Termination termination;  // 終わり方の種類
+    int exit_status;               // 終了のシステムコールで伝えた終了状態(ほかの終わり方では0)
+    int exception_cause;           // 終わらせた例外の原因の番号(ほかの終わり方ではEXCEPTION_NONE)
 };
 
 // プロセスの状態
@@ -89,26 +89,24 @@ struct ProcessInfo {
 };
 
 // エラーを表す戻り値
-enum SyscallError {
-    SYSCALL_ERR_UNKNOWN = -1,              // 未定義の番号を渡した
-    SYSCALL_ERR_INVALID = -2,              // 引数の値が不正(番地が領域の外を指すか，intを書き込む番地が4の倍数でないか，番地以外の引数に，機能が受け付けない値を渡した)
-    SYSCALL_ERR_TOO_LARGE = -3,            // 機能が書き込む値が読み込み先・格納先に収まらないか，ファイルの大きさがintで表せない
-    SYSCALL_ERR_NOT_FOUND = -4,            // 指定した名前のファイル・ディレクトリが無い
-    SYSCALL_ERR_IS_DIR = -5,               // 指定した名前がディレクトリを指す
-    SYSCALL_ERR_BAD_NAME = -6,             // 名前が8.3形式に収まらないか，名前に使えない文字を含む
-    SYSCALL_ERR_FULL = -7,                 // SDカードに空きが無い
-    SYSCALL_ERR_IO = -8,                   // SDカードを読み書きできないか，ファイルシステムの記録が壊れている
-    SYSCALL_ERR_NOT_EXECUTABLE = -9,       // 起動を求めたファイルが，実行ファイルの形式の条件に合わない
-    SYSCALL_ERR_NO_MEMORY = -10,           // 起動を求めた実行ファイルに必要な大きさの領域が，空きに収まらない
-    SYSCALL_ERR_TOO_MANY_PROCESSES = -11,  // 同時に存在できるプロセスの数(ゾンビを含む)が，上限に達している
-    SYSCALL_ERR_BAD_COMMAND = -12,         // 起動を求める1行が63文字を超えるか，コマンド名を含まない
-    SYSCALL_ERR_NO_CHILD = -13,            // 終わりを待つ子として指定したものが，呼んだプロセスの子に見つからない
-    SYSCALL_ERR_NOT_DIR = -14,             // 指定した名前がファイルを指す
-    SYSCALL_ERR_PATH_TOO_LONG = -15,       // 絶対パスが255文字を超える(`..`のエントリが循環する壊れたカードでも起きる)
-    SYSCALL_ERR_EXISTS = -16,              // 作成するディレクトリの名前か，変更後の名前を持つファイル・ディレクトリが既にある(名前を変更する機能では，変更するもの自身は含めない)
-    SYSCALL_ERR_NOT_EMPTY = -17,           // 削除しようとしたディレクトリに，ファイル・ディレクトリが残っている
-    SYSCALL_ERR_BUSY = -18,                // 削除しようとしたディレクトリが，シェルかいずれかのプロセスのカレントディレクトリである
-};
+const int SYSCALL_ERR_UNKNOWN = -1;              // 未定義の番号を渡した
+const int SYSCALL_ERR_INVALID = -2;              // 引数の値が不正(番地が領域の外を指すか，intを書き込む番地が4の倍数でないか，番地以外の引数に，機能が受け付けない値を渡した)
+const int SYSCALL_ERR_TOO_LARGE = -3;            // 機能が書き込む値が読み込み先・格納先に収まらないか，ファイルの大きさがintで表せない
+const int SYSCALL_ERR_NOT_FOUND = -4;            // 指定した名前のファイル・ディレクトリが無い
+const int SYSCALL_ERR_IS_DIR = -5;               // 指定した名前がディレクトリを指す
+const int SYSCALL_ERR_BAD_NAME = -6;             // 名前が8.3形式に収まらないか，名前に使えない文字を含む
+const int SYSCALL_ERR_FULL = -7;                 // SDカードに空きが無い
+const int SYSCALL_ERR_IO = -8;                   // SDカードを読み書きできないか，ファイルシステムの記録が壊れている
+const int SYSCALL_ERR_NOT_EXECUTABLE = -9;       // 起動を求めたファイルが，実行ファイルの形式の条件に合わない
+const int SYSCALL_ERR_NO_MEMORY = -10;           // 起動を求めた実行ファイルに必要な大きさの領域が，空きに収まらない
+const int SYSCALL_ERR_TOO_MANY_PROCESSES = -11;  // 同時に存在できるプロセスの数(ゾンビを含む)が，上限に達している
+const int SYSCALL_ERR_BAD_COMMAND = -12;         // 起動を求める1行が63文字を超えるか，コマンド名を含まない
+const int SYSCALL_ERR_NO_CHILD = -13;            // 終わりを待つ子として指定したものが，呼んだプロセスの子に見つからない
+const int SYSCALL_ERR_NOT_DIR = -14;             // 指定した名前がファイルを指す
+const int SYSCALL_ERR_PATH_TOO_LONG = -15;       // 絶対パスが255文字を超える(`..`のエントリが循環する壊れたカードでも起きる)
+const int SYSCALL_ERR_EXISTS = -16;              // 作成するディレクトリの名前か，変更後の名前を持つファイル・ディレクトリが既にある(名前を変更する機能では，変更するもの自身は含めない)
+const int SYSCALL_ERR_NOT_EMPTY = -17;           // 削除しようとしたディレクトリに，ファイル・ディレクトリが残っている
+const int SYSCALL_ERR_BUSY = -18;                // 削除しようとしたディレクトリが，シェルかいずれかのプロセスのカレントディレクトリである
 
 // ディレクトリの中身を読む機能が返す，読んだものの種類
 enum EntryType {
@@ -118,11 +116,9 @@ enum EntryType {
 };
 
 // 例外の原因の番号(EXCEPTION_NONE以外は，CPUが例外ハンドラへ飛ぶときにECAUSEへ書き込む値)
-enum ExceptionCause {
-    EXCEPTION_NONE,         // 例外で終わっていないことを表す
-    EXCEPTION_FETCH,        // 命令をフェッチする番地が範囲外である
-    EXCEPTION_ILLEGAL,      // 不正な命令である
-    EXCEPTION_PRIVILEGED,   // カーネルモードでだけ許される操作を，ユーザーモードで行おうとした
-    EXCEPTION_DIVIDE_ZERO,  // 割り算の除数が0である
-    EXCEPTION_MEMORY,       // メモリを読み書きする番地が範囲外である
-};
+const int EXCEPTION_NONE = 0;         // 例外で終わっていないことを表す
+const int EXCEPTION_FETCH = 1;        // 命令をフェッチする番地が範囲外である
+const int EXCEPTION_ILLEGAL = 2;      // 不正な命令である
+const int EXCEPTION_PRIVILEGED = 3;   // カーネルモードでだけ許される操作を，ユーザーモードで行おうとした
+const int EXCEPTION_DIVIDE_ZERO = 4;  // 割り算の除数が0である
+const int EXCEPTION_MEMORY = 5;       // メモリを読み書きする番地が範囲外である

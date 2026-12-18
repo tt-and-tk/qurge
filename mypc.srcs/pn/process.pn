@@ -48,7 +48,7 @@ struct Process {
     // このプロセスがゾンビになったときの自身の終わり方(親が子の終わりを待つ機能で回収するまで持つ．構造体のメンバに構造体を置けないため，メンバごとに持つ)
     enum Termination zombie_termination;             // 終わり方の種類
     int zombie_exit_status;                          // 終了状態
-    enum ExceptionCause zombie_exception_cause;      // 例外の原因の番号
+    int zombie_exception_cause;                      // 例外の原因の番号
 };
 
 // プロセステーブル(親・実行中のプロセスなどをプロセステーブルでの位置で指すため，各要素は動かさない)

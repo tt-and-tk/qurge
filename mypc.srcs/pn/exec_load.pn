@@ -20,11 +20,9 @@ struct ExecHeader {
 };
 
 // 実行ファイルを読み込む関数が，読み込めなかった理由を表す戻り値(FAT32の各関数の結果と重ならない値)
-enum ExecLoadError {
-    EXEC_INVALID = -1,             // 大きさかヘッダが条件に合わない
-    EXEC_NO_MEMORY = -2,           // 必要な大きさの領域が空きに収まらない
-    EXEC_TOO_MANY_PROCESSES = -3,  // プロセステーブルに空いている要素が無い
-};
+const int EXEC_INVALID = -1;             // 大きさかヘッダが条件に合わない
+const int EXEC_NO_MEMORY = -2;           // 必要な大きさの領域が空きに収まらない
+const int EXEC_TOO_MANY_PROCESSES = -3;  // プロセステーブルに空いている要素が無い
 
 // 実行ファイルのヘッダが，実行ファイルの形式の条件を満たすかを返す
 // file_size: 実行ファイル全体のバイト数(ヘッダと1命令の合計以上であること)

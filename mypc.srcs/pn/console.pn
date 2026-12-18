@@ -53,10 +53,8 @@ enum ConsoleTcpState {
 };
 
 // 入力を受け取る関数が，文字の代わりに返す値
-enum ConsoleNonChar {
-    CONSOLE_NO_CHAR = -2,         // どちらの端末からも文字が届いていない
-    CONSOLE_NEW_CONNECTION = -1,  // 受け取る前に，新たな端末がtelnetで接続した
-};
+static const int CONSOLE_NO_CHAR = -2;         // どちらの端末からも文字が届いていない
+static const int CONSOLE_NEW_CONNECTION = -1;  // 受け取る前に，新たな端末がtelnetで接続した
 
 // 1行の入力の結果
 enum ConsoleLineResult {
