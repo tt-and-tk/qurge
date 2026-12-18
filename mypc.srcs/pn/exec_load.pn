@@ -43,17 +43,17 @@ static int exec_header_valid(struct ExecHeader *header, unsigned int file_size) 
 // process: 加えたプロセスのプロセステーブルでの位置の書き込み先(読み込めた場合だけ，プロセスをプロセステーブルに加えたまま返す)
 // 戻り値: FAT_OK / 読み込めなかった理由(EXEC_INVALID・EXEC_NO_MEMORY・EXEC_TOO_MANY_PROCESSES・FAT32の各関数が返した失敗)
 static int exec_load_file(struct FatEntry *entry, int *process) {
-    struct FatFile file;        // 読み出し中の実行ファイルの位置
-    unsigned char *data;        // 読み込んだセクタの内容の先頭
-    int length;                 // 読み込んだセクタのうち内容にあたるバイト数
-    int status;                 // FAT32の各関数の結果
-    int created;                // プロセスを加えた結果
-    struct ExecHeader *header;  // 先頭のセクタの先頭にあるヘッダ
-    unsigned int *src;          // 読み込んだセクタを4バイト単位で読む位置
-    int start;                  // 読み込んだセクタのうち，書き写し始める位置(4バイト単位)
-    int is_first = 1;           // 先頭のセクタを読み込む前か(先頭のセクタにヘッダがあり，プロセスはヘッダを確かめてからプロセステーブルに加えるため)
-    unsigned int stack_size;    // 割り振るスタックの量
-    unsigned int *dst;          // 次に書き込む領域の位置
+    struct FatFile file;               // 読み出し中の実行ファイルの位置
+    unsigned char *data;               // 読み込んだセクタの内容の先頭
+    int length;                        // 読み込んだセクタのうち内容にあたるバイト数
+    enum FatResult status;             // FAT32の各関数の結果
+    enum ProcessCreateResult created;  // プロセスを加えた結果
+    struct ExecHeader *header;         // 先頭のセクタの先頭にあるヘッダ
+    unsigned int *src;                 // 読み込んだセクタを4バイト単位で読む位置
+    int start;                         // 読み込んだセクタのうち，書き写し始める位置(4バイト単位)
+    int is_first = 1;                  // 先頭のセクタを読み込む前か(先頭のセクタにヘッダがあり，プロセスはヘッダを確かめてからプロセステーブルに加えるため)
+    unsigned int stack_size;           // 割り振るスタックの量
+    unsigned int *dst;                 // 次に書き込む領域の位置
 
     // 実行ファイルを先頭から読み出せるよう開く
     status = fat_open(entry, &file);
@@ -149,7 +149,7 @@ static int exec_load_file(struct FatEntry *entry, int *process) {
 int exec_load(char *name, int *process) {
     struct FatEntry dir;    // 既定のディレクトリのエントリ
     struct FatEntry entry;  // 見つかった実行ファイルのエントリ
-    int status;             // FAT32の各関数の結果
+    enum FatResult status;  // FAT32の各関数の結果
 
     // ドットを含む名前は探さない(実行ファイルは拡張子の無いファイルに限り，データファイルを打ち間違いで命令として実行しないため)
     for (int i = 0; name[i] != '\0'; i++) {
