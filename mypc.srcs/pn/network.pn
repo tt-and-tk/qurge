@@ -10,10 +10,12 @@ static const unsigned int NET_SUBNET_MASK = 0xffffff00;  // サブネットマ�
 static const unsigned int NET_GATEWAY = 0xc0a80a01;      // ゲートウェイのIPアドレス(192.168.10.1)
 
 // 通信に使える状態にした結果
-const int NETWORK_OK = 0;                 // 成功
-const int NETWORK_NO_RESPONSE = 1;        // リセットの後にモジュールが応答しない(モジュールが接続されていない場合に起きる)
-const int NETWORK_BAD_VERSION = 2;        // 応答したがW5100Sのバージョンではない(別の機器が応答しているか，通信が乱れている)
-const int NETWORK_SETTINGS_MISMATCH = 3;  // 書き込んだ設定を読み出すと，書き込んだとおりではない
+enum NetworkSetupResult {
+    NETWORK_OK,                 // 成功
+    NETWORK_NO_RESPONSE,        // リセットの後にモジュールが応答しない(モジュールが接続されていない場合に起きる)
+    NETWORK_BAD_VERSION,        // 応答したがW5100Sのバージョンではない(別の機器が応答しているか，通信が乱れている)
+    NETWORK_SETTINGS_MISMATCH,  // 書き込んだ設定を読み出すと，書き込んだとおりではない
+};
 
 static int network_version = 0;  // 最後にリセットしたときにモジュールから読み出したバージョン
 
@@ -26,7 +28,7 @@ int network_module_responds(void) {
 
 // モジュールをリセットし，ネットワークの設定を書き込んで通信に使える状態にする
 // 戻り値: NETWORK_OK / NETWORK_NO_RESPONSE / NETWORK_BAD_VERSION / NETWORK_SETTINGS_MISMATCH
-int network_setup(void) {
+enum NetworkSetupResult network_setup(void) {
     // モジュールをリセットし，読み出したバージョンを控える(失敗の理由を伝えるときに添えるため)
     network_version = eth_reset();
 

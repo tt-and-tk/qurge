@@ -12,7 +12,7 @@
 
 // FAT32の各関数が返した失敗を，プロセスへ返すエラーの値に変換して返す
 // status: FAT32の各関数が返した，FAT_OK以外の値
-static int syscall_fat_error(int status) {
+static int syscall_fat_error(enum FatResult status) {
     // 失敗の理由ごとに対応する値を返す(FAT32の内部の区別はプロセスへ見せず，プロセスが対処を変えうる種類だけに分ける)
     switch (status) {
         case FAT_ERR_TOO_LARGE:
@@ -45,7 +45,7 @@ static int syscall_fat_error(int status) {
 static int syscall_filesize(int a) {
     char *name = process_string(a);  // ファイル名
     struct FatEntry entry;           // 見つかったファイルのエントリ
-    int status;                      // 検索の結果
+    enum FatResult status;           // 検索の結果
 
     // 名前のポインタが無効であれば探せない
     if (name == nullptr) {
@@ -77,7 +77,7 @@ static int syscall_fread(int a, int b, int c) {
     char *name = process_string(a);    // ファイル名
     char *buf = process_buffer(b, c);  // 読み込み先
     int length;                        // 読み込んだバイト数
-    int status;                        // 読み込みの結果
+    enum FatResult status;             // 読み込みの結果
 
     // 名前と読み込み先のどちらかのポインタが無効であれば読み込めない
     if (name == nullptr || buf == nullptr) {
@@ -103,7 +103,7 @@ static int syscall_fread(int a, int b, int c) {
 static int syscall_fwrite(int a, int b, int c) {
     char *name = process_string(a);     // ファイル名
     char *data = process_buffer(b, c);  // 書き込む内容
-    int status;                         // 書き込みの結果
+    enum FatResult status;              // 書き込みの結果
 
     // 名前と書き込む内容のどちらかのポインタが無効であれば書き込めない
     if (name == nullptr || data == nullptr) {
@@ -387,7 +387,7 @@ static int syscall_readproc(int a, int b) {
 static int syscall_chdir(int a) {
     char *name = process_string(a);  // 変更先のディレクトリの名前
     unsigned int cluster;            // 変更先のディレクトリの開始クラスタ
-    int status;                      // 変更先を求めた結果
+    enum FatResult status;           // 変更先を求めた結果
 
     // 名前のポインタが無効であれば探せない
     if (name == nullptr) {
@@ -428,7 +428,7 @@ static int syscall_getcwd(int a, int b) {
     char *buf = process_buffer(a, b);  // 格納先
     char path[PATH_SIZE];              // 組み立てた絶対パス
     int length = 0;                    // 絶対パスの文字数
-    int status;                        // 絶対パスを組み立てた結果
+    enum FatResult status;             // 絶対パスを組み立てた結果
 
     // 格納先のポインタが無効であるか，格納先が1バイトに満たなければ，エラーを返す
     if (buf == nullptr || b < 1) {
@@ -472,7 +472,7 @@ static int syscall_readdir(int a, int b, int c) {
     struct FatEntry entry;             // a番目のファイル・ディレクトリのエントリ
     char name[FAT_NAME_TEXT_SIZE];     // その表示用の名前
     int length = 0;                    // 名前の文字数
-    int status;                        // エントリを探した結果
+    enum FatResult status;             // エントリを探した結果
 
     // 何番目かか格納先を受け取れなければ，エラーを返す
     if (
@@ -528,7 +528,7 @@ static int syscall_readdir(int a, int b, int c) {
 // 戻り値: 0(作成した) / 作成できなかった理由のエラー
 static int syscall_mkdir(int a) {
     char *name = process_string(a);  // ディレクトリ名
-    int status;                      // 作成の結果
+    enum FatResult status;           // 作成の結果
 
     // 名前のポインタが無効であれば作成できない
     if (name == nullptr) {
@@ -553,7 +553,7 @@ static int syscall_mkdir(int a) {
 static int syscall_rmdir(int a) {
     char *name = process_string(a);  // ディレクトリ名
     struct FatEntry entry;           // 削除するディレクトリのエントリ
-    int status;                      // 検索・削除の結果
+    enum FatResult status;           // 検索・削除の結果
 
     // 名前のポインタが無効であれば探せない
     if (name == nullptr) {
@@ -591,7 +591,7 @@ static int syscall_rmdir(int a) {
 static int syscall_unlink(int a) {
     char *name = process_string(a);  // ファイル名
     struct FatEntry entry;           // 削除するファイルのエントリ
-    int status;                      // 検索・削除の結果
+    enum FatResult status;           // 検索・削除の結果
 
     // 名前のポインタが無効であれば探せない
     if (name == nullptr) {
@@ -626,7 +626,7 @@ static int syscall_rename(int a, int b) {
     char *old_name = process_string(a);  // 変更するファイル・ディレクトリの名前
     char *new_name = process_string(b);  // 新しい名前
     struct FatEntry entry;               // 名前を変更するエントリ
-    int status;                          // 検索・名前の変更の結果
+    enum FatResult status;               // 検索・名前の変更の結果
 
     // 名前のどちらかのポインタが無効であれば変更できない
     if (old_name == nullptr || new_name == nullptr) {
