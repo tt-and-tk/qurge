@@ -377,7 +377,7 @@ static int syscall_readproc(int a, int b) {
 }
 
 // 指定したPIDのプロセスを，killで終わったものとして終わらせる
-// a: 終わらせるプロセスのPID．実行中のプロセス以外であること
+// a: 終わらせるプロセスのPID
 // 戻り値: 0(終わらせたか，ゾンビのため何もしなかった) / SYSCALL_ERR_NO_PROCESS(PIDに当たるプロセスが無い)
 static int syscall_kill(int a) {
     int process = process_find_pid(a);  // 終わらせるプロセスのプロセステーブルでの位置
