@@ -317,7 +317,7 @@ static int syscall_waitpid(int a, int b, int c) {
     process_table[process_current].waitpid_result = result;
     process_table[process_current].state = PROCESS_WAITING_CHILD;
 
-    // 止まっているプロセスの状態を，フォアグラウンドのプロセスかどうかに合わせる(フォアグラウンドのプロセスになった一時停止中のプロセスは再開する)
+    // フォアグラウンドのプロセスの変化に合わせて，1行を求めているプロセスの状態を変える
     // (PIDを指定して待つと，子がフォアグラウンドのプロセスになりうるため)
     exec_update_foreground();
     return 0;
@@ -377,8 +377,7 @@ static int syscall_readproc(int a, int b) {
 }
 
 // 指定したPIDのプロセスを，killで終わったものとして終わらせる
-// 実行中のプロセス自身の指定は，システムコールの番号に対応する機能を選ぶ関数が扱うため，ここには渡さない
-// a: 終わらせるプロセスのPID
+// a: 終わらせるプロセスのPID．実行中のプロセス以外であること
 // 戻り値: 0(終わらせたか，ゾンビのため何もしなかった) / SYSCALL_ERR_NO_PROCESS(PIDに当たるプロセスが無い)
 static int syscall_kill(int a) {
     int process = process_find_pid(a);  // 終わらせるプロセスのプロセステーブルでの位置
