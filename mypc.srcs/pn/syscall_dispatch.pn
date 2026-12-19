@@ -670,7 +670,7 @@ static int syscall_rename(int a, int b) {
 // プロセスが求めたシステムコールを実行し，プロセスからカーネルへ戻った理由を返す
 // user_sp: プロセスがシステムコールの命令を実行した時点のSP(領域の中の番地)
 // exit_status: 終了状態の書き込み先(プロセスが終了を求めた場合だけ書き込む)
-// 戻り値: EXEC_REASON_EXIT(プロセスが終了を求めた) / EXEC_REASON_KILL(プロセスが自身を終わらせた) / EXEC_REASON_BLOCKED(機能がプロセスを動かせない状態にした) / EXEC_REASON_SYSCALL_DONE(それ以外)
+// 戻り値: EXEC_REASON_EXIT(プロセスが終了を求めた) / EXEC_REASON_KILL(プロセスが自身を終わらせた) / EXEC_REASON_REBOOT(プロセスがQosmosの起動し直しを求めた) / EXEC_REASON_BLOCKED(機能がプロセスを動かせない状態にした) / EXEC_REASON_SYSCALL_DONE(それ以外)
 enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
     int *args = (int *)process_buffer(user_sp, SYSCALL_ARGS_SIZE);  // SPから並べた値
     int a;                                                          // 1つ目の引数
@@ -792,6 +792,10 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
         case SYS_RENAME:
             result = syscall_rename(a, b);
             break;
+
+        // Qosmosを起動し直すよう求められたことを返す(プロセスへは戻らないため，戻り値は書き込まない)
+        case SYS_REBOOT:
+            return EXEC_REASON_REBOOT;
 
         // どの番号とも一致しなければ，未定義の番号としてエラーを返す
         default:
