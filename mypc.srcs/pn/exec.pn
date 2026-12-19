@@ -462,7 +462,7 @@ int exec_schedule(void) {
     // シェルが動く状態に戻す
     process_current = PROCESS_NONE;
 
-    // Qosmosを起動し直すよう求められていれば，呼び出し元へ伝える(起動の手順がすべてのプロセスを中断するため，ここではプロセスを終わらせない)
+    // Qosmosを起動し直すよう求められていれば，呼び出し元へ伝える(このプロセスは，ほかのすべてのプロセスとともに起動の手順が中断する)
     if (reason == EXEC_REASON_REBOOT) {
         return 1;
     }
@@ -492,7 +492,7 @@ int exec_schedule(void) {
     // 終わり方を伝える
     exec_finish(process, &result, exec_exception_pc);
 
-    // 起動し直すよう求められていないことを返す
+    // シェルの処理を続けてよいことを返す
     return 0;
 }
 
