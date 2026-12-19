@@ -106,6 +106,14 @@ int readproc(int index, struct ProcessInfo *info) {
     return syscall(SYS_READPROC, index, (int)info, 0, 0);
 }
 
+// 指定したPIDのプロセスを終わらせる
+// pid: 終わらせるプロセスのPID．呼んだプロセス自身のPIDを渡すと，この関数から戻らない
+// 戻り値: 0(終わらせた) / エラー(PIDに当たるプロセスが無ければSYSCALL_ERR_NO_PROCESS)
+int kill(int pid) {
+    // 番号SYS_KILLのシステムコールを呼び出す
+    return syscall(SYS_KILL, pid, 0, 0, 0);
+}
+
 // 呼んだプロセスのカレントディレクトリを変更する
 // 変更するのは呼んだプロセスのカレントディレクトリだけで，シェルとほかのプロセスのカレントディレクトリは変わらない
 // name: 変更先のディレクトリの名前．カレントディレクトリの直下にあるディレクトリの名前のほか，次の名前を指定できる
