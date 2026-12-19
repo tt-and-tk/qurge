@@ -18,7 +18,7 @@ static const int PS_PID_WIDTH = 5;                // psコマンドがPIDの列�
 
 static char input[INPUT_SIZE];                                // 1行分の入力バッファ
 static char cmd[INPUT_SIZE];                                  // 入力の先頭トークン(コマンド名)
-static int exit_status = 0;                                   // statusコマンドで出力する終了状態(電源を入れたときの起動の成否か，その後に実行した直前のコマンドの成否)
+static int exit_status = 0;                                   // statusコマンドで出力する終了状態(直前の起動の成否か，その後に実行した直前のコマンドの成否)
 static enum Termination exit_termination = TERMINATION_EXIT;  // 直前のコマンドの終わり方の種類(プロセスの終わりを待たないコマンドでは，TERMINATION_EXITとする)
 static int exit_exception_cause = EXCEPTION_NONE;             // 直前のコマンドを終わらせた例外の原因の番号(終わり方の種類が例外の場合だけ意味を持つ)
 
@@ -638,7 +638,7 @@ static int init_storage(void) {
     enum FatResult status;  // マウントの結果
 
     // 初期化に失敗したときもファイルシステムを外した状態で返すよう，先に外しておく
-    // rebootで呼んだときは，それまでマウントしていたファイルシステムが残っているため
+    // 起動し直すときは，それまでマウントしていたファイルシステムが残っているため
     fat_unmount();
 
     // ハードウェアの初期化として，SDカードを初期化する(各段階の行はドライバが出力する)
@@ -660,7 +660,7 @@ static int init_storage(void) {
     // マウントの成功の行を出力する
     console_print("[ OK ] FAT32: mount\n");
 
-    // シェルのカレントディレクトリをルートディレクトリにする(rebootでやり直したときも，ルートディレクトリから始めるため)
+    // シェルのカレントディレクトリをルートディレクトリにする(起動し直すときも，ルートディレクトリから始めるため)
     shell_cwd_cluster = fat_get_root_cluster();
 
     // マウントまで成功したことを返す
@@ -745,13 +745,18 @@ static void print_welcome(void) {
     }
 }
 
-// Qosmosの起動処理．プロセスを動かすためのCPUの設定をしてすべてのプロセスを終わらせ，ハードウェアを初期化してファイルシステムをマウントし，telnetでの接続を閉じてからネットワークを設定する
-// 呼ぶたびにCPUの設定とハードウェアの初期化からやり直すため，再起動にもそのまま使える．戻り値は終了状態で，マウントに成功すれば成功，失敗すれば失敗を表す
-// ネットワークの設定の成否は戻り値に含めない．失敗しても，telnetでの接続を受け付けられるまで設定をやり直すため
+// Qosmosを起動する
+// すべてのプロセスを中断し，受け取り途中の1行を捨て，telnetでの接続を閉じる
+// 電源を入れたときと起動し直すときに，プロセスが動いていない時点で呼ぶ
+// 戻り値: 終了状態．EXIT_SUCCESS(ファイルシステムをマウントできた) / EXIT_FAILURE(マウントできなかった)
+//         ネットワークの設定の成否は含めない．失敗しても，telnetでの接続を受け付けられるまで設定をやり直すため
 static int boot(void) {
     int mounted;  // ファイルシステムをマウントできたか(0:失敗，1:成功)
 
-    // ハンドラの番地と割り込み周期をCPUへ設定し，すべてのプロセスを終わらせる
+    // 1行を受け取っていた側(シェルか入力待ちのプロセス)が受け取らなくなるため，受け取り途中の1行を捨てる
+    console_discard_line();
+
+    // ハンドラの番地と割り込み周期をCPUへ設定し，すべてのプロセスを中断する
     exec_init();
 
     // ハードウェアを初期化し，ファイルシステムをマウントする
@@ -764,6 +769,9 @@ static int boot(void) {
     // SDカードとEthernetモジュールは互いに依存しないため，マウントの成否によらずネットワークを設定する
     init_network();
 
+    // Qosmosの名前を出力する
+    print_welcome();
+
     // マウントに失敗していれば，起動の失敗とする
     if (mounted == 0) {
         return EXIT_FAILURE;
@@ -773,25 +781,17 @@ static int boot(void) {
     return EXIT_SUCCESS;
 }
 
-// rebootコマンド: Qosmosを再起動する(電源投入時と同じ起動処理をやり直し，Qosmosの名前を出力する)
+// rebootコマンド: Qosmosを起動し直す
 static int handle_reboot(int pos) {
-    int status;  // 起動処理の終了状態
-
     // 引数を取らないコマンドのため，引数が指定されていれば何もしない
     if (has_extra_args(input, pos)) {
         print_error("too many arguments\n");
         return EXIT_FAILURE;
     }
 
-    // 起動処理をやり直す
-    // コマンド名を前置したエラーは出さない．ストレージの失敗は，起動時と同じ形の行と終了状態で伝わるため
-    status = boot();
-
-    // 電源を入れたときと同じく，Qosmosの名前を出力する
-    print_welcome();
-
-    // 起動処理の終了状態を返す
-    return status;
+    // 起動し直し，その終了状態を返す
+    // コマンド名を前置したエラーは出さない．ストレージの失敗は，起動の行と終了状態で伝わるため
+    return boot();
 }
 
 // exitコマンド: TCPの出力バッファの中身を送ってからtelnetでの接続を閉じる
@@ -852,7 +852,7 @@ static int handle_help(int pos) {
     return EXIT_SUCCESS;
 }
 
-// statusコマンド: 直前のコマンドの終わり方(電源を入れたときの起動の成否か，直前のコマンドの成否)を1行で出力する．出力は次のどれかである
+// statusコマンド: 直前のコマンドの終わり方(起動してからコマンドを実行していなければ，起動の成否)を1行で出力する．出力は次のどれかである
 // - 直前のコマンドが例外で終わった場合: "exception <原因の番号>"(プロセスが返しうる数値と区別するため)
 // - 直前のコマンドがkillで終わった場合: "killed"(プロセスが返しうる数値と区別するため)
 // - それ以外の場合: 保持している終了状態の10進数
@@ -891,13 +891,17 @@ static void handle_unknown(void) {
 
 // 親を持たないプロセスをフォアグラウンドのプロセスにして，終わるまで待ち，終了状態を返す
 // 例外かkillで終われば，statusコマンドで確かめられるよう終わり方の種類と例外の原因の番号を残す
+// 待つ間にプロセスがQosmosを起動し直すよう求めれば，待つのをやめて起動し直す
 // process: 待つプロセスのプロセステーブルでの位置(親を持たず，まだ終わっていないこと)
-// 戻り値: 終了のシステムコールで伝えた終了状態 / EXIT_FAILURE(例外かkillで終わった)
+// 戻り値: 終了のシステムコールで伝えた終了状態 / EXIT_FAILURE(例外かkillで終わった) / 起動の終了状態(起動し直した)
 static int wait_foreground(int process) {
     struct WaitResult result;  // 待ったプロセスの終わり方
 
     // プロセスが終わるまで，届いた文字を入力待ちのプロセスへ渡しながら，動かせるプロセスを動かす
-    exec_wait(process, &result);
+    // 待つ間にプロセスがQosmosを起動し直すよう求めれば，起動し直し，その終了状態を返す
+    if (exec_wait(process, &result)) {
+        return boot();
+    }
 
     // 例外かkillで終わっていれば，statusコマンドで確かめられるよう終わり方の種類と例外の原因の番号を残し，失敗とする
     // (終了状態は意味を持たないため使わない．例外を伝える行は，終わり方を伝える関数が出力済み)
@@ -1072,9 +1076,6 @@ void main(void) {
     // そのため，起動の成否はtelnetで接続した端末からもstatusコマンドで確かめられるよう終了状態に残す
     exit_status = boot();
 
-    // Qosmosの名前を出力する
-    print_welcome();
-
     // 1行受け取るごとに，先頭のトークンをコマンド名として取り出して処理を呼び出す
     while (1) {
         // 新たな端末がtelnetで接続していれば，プロンプトより先にQosmosの名前を出力する
@@ -1090,9 +1091,17 @@ void main(void) {
 
         // 1行がそろうまで，動かせるプロセスを1つ選んで動かす処理と，届いている文字を受け取る処理を交互に行う
         // (プロセスを動かす処理は，遅くともタイマー割り込みで戻るため，プロセスが動く間も入力できる)
-        while (line == CONSOLE_LINE_PENDING) {
-            exec_schedule();
+        // プロセスがQosmosを起動し直すよう求めれば，1行がそろうのを待たずに終える
+        while (line == CONSOLE_LINE_PENDING && !exec_schedule()) {
             line = console_poll_line(input, INPUT_SIZE);
+        }
+
+        // 1行がそろう前にプロセスがQosmosを起動し直すよう求めていれば，起動し直してからプロンプトを出し直す
+        if (line == CONSOLE_LINE_PENDING) {
+            // 終わり方の種類をプロセスの終わりを待たないコマンドの値に戻し，起動の成否を終了状態とする
+            exit_termination = TERMINATION_EXIT;
+            exit_status = boot();
+            continue;
         }
 
         // 受け取る途中で新たな端末がtelnetで接続すれば，受け取り途中の行は捨てられるため，行を改めてからプロンプトを出し直す

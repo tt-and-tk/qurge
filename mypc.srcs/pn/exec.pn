@@ -26,6 +26,7 @@ enum ExecReason {
     EXEC_REASON_EXIT,          // 終了のシステムコールで終わった
     EXEC_REASON_EXCEPTION,     // 例外で終わった
     EXEC_REASON_KILL,          // プロセスを終わらせる機能で，自身を終わらせた
+    EXEC_REASON_REBOOT,        // Qosmosを起動し直す機能を呼んだ
 };
 
 // 実行中のプロセスの退避用の変数(asm文にはコンパイル時に決まる番地しか書けないため，プロセステーブルの要素との間は，固定の番地のこの変数を経て写す)
@@ -263,7 +264,7 @@ static enum ExecReason exec_exception_entry(void) {
     return EXEC_REASON_EXCEPTION;
 }
 
-// ハンドラの番地と割り込み周期をCPUへ設定してタイマー割り込みを有効にし，すべてのプロセスを終わらせる
+// ハンドラの番地と割り込み周期をCPUへ設定してタイマー割り込みを有効にし，すべてのプロセスを中断する
 void exec_init(void) {
     // 3つのハンドラの番地を書き込む
     KENTRY = (unsigned int)exec_syscall_entry;
@@ -274,7 +275,7 @@ void exec_init(void) {
     TINTERVAL = EXEC_INTERRUPT_PERIOD;
 
     // プロセスと，それを指す値を初期の状態に戻す
-    // rebootのときは，それまで動いていたプロセスと，それを指す値が残っているため
+    // 起動し直すときは，それまで動いていたプロセスと，それを指す値が残っているため
     // すべてのプロセスをプロセステーブルから削除する
     process_destroy_all();
 
@@ -422,14 +423,15 @@ static int exec_has_finished(enum ExecReason reason) {
 // 動かせるプロセスを1つ選び，カーネルへ戻るまで動かす
 // ただし，プロセスがシステムコールの処理を終えて戻ったときは，同じプロセスを続ける
 // 動かせるプロセスが無ければ何もしない
-void exec_schedule(void) {
+// 戻り値: 1(プロセスがQosmosを起動し直すよう求めた．呼び出し元が起動の手順を実行する) / 0(それ以外)
+int exec_schedule(void) {
     int process = exec_select();  // 動かすプロセスのプロセステーブルでの位置
     enum ExecReason reason;       // カーネルへ戻った理由
     struct WaitResult result;     // 終わったプロセスの終わり方
 
     // 動かせるプロセスが無ければ何もしない
     if (process == PROCESS_NONE) {
-        return;
+        return 0;
     }
 
     // TCPの出力バッファの中身は，プロセスが動く間は送られずに残るため，動かす前に送る
@@ -460,15 +462,20 @@ void exec_schedule(void) {
     // シェルが動く状態に戻す
     process_current = PROCESS_NONE;
 
+    // Qosmosを起動し直すよう求められていれば，呼び出し元へ伝える(起動の手順がすべてのプロセスを中断するため，ここではプロセスを終わらせない)
+    if (reason == EXEC_REASON_REBOOT) {
+        return 1;
+    }
+
     // 終わっていなければ，ここで終える
     if (!exec_has_finished(reason)) {
-        return;
+        return 0;
     }
 
     // 自身を終わらせる機能で終わっていれば，killで終わったものとして終わらせる(実行中のプロセスが無い状態に戻した後のため，自身を指定できる)
     if (reason == EXEC_REASON_KILL) {
         exec_kill(process);
-        return;
+        return 0;
     }
 
     // カーネルへ戻った理由に応じて，終わり方の種類と控えた値を終わり方にまとめる
@@ -484,6 +491,9 @@ void exec_schedule(void) {
 
     // 終わり方を伝える
     exec_finish(process, &result, exec_exception_pc);
+
+    // 起動し直すよう求められていないことを返す
+    return 0;
 }
 
 // プロセスを，killで終わったものとして終わらせる
@@ -662,8 +672,9 @@ static void exec_deliver_input(void) {
 // 親を持たないプロセスの終わりをシェルが待ち，終わり方を書き込む
 // 待つ間は，そのプロセスを起点にフォアグラウンドのプロセスが決まり，そのうち一時停止中のプロセスは再開する
 // process: 待つプロセスのプロセステーブルでの位置(親を持たず，まだ終わっていないこと)
-// result: 終わり方の書き込み先
-void exec_wait(int process, struct WaitResult *result) {
+// result: 終わり方の書き込み先(プロセスが終わった場合だけ書き込む)
+// 戻り値: 0(終わった) / 1(待つ間に，プロセスがQosmosを起動し直すよう求めた．呼び出し元が起動の手順を実行する)
+int exec_wait(int process, struct WaitResult *result) {
     // 引数で受け取ったプロセスを，シェルが終わりを待つプロセスとして記録する
     exec_awaited = process;
 
@@ -678,9 +689,15 @@ void exec_wait(int process, struct WaitResult *result) {
         exec_deliver_input();
 
         // 動かせるプロセスを1つ選んで動かす
-        exec_schedule();
+        // プロセスがQosmosを起動し直すよう求めれば，待つのをやめて呼び出し元へ伝える(待っていたプロセスの記録は，起動の手順が消す)
+        if (exec_schedule()) {
+            return 1;
+        }
     }
 
     // 終わり方を伝える関数が置いた終わり方を受け取る
     *result = exec_awaited_result;
+
+    // 終わったことを返す
+    return 0;
 }

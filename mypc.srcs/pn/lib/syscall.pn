@@ -1,6 +1,6 @@
 // プロセスからQosmosの機能(システムコール)を呼び出すライブラリ．実行ファイルのソースから取り込んで使う
 // システムコールは，Pynesisの組み込み関数syscall(番号, 引数4つ)で呼ぶ．使わない引数には0を渡し，ポインタはintへキャストして渡す
-// 各関数の戻り値は，0以上が成功，負の値がエラー(値の意味はsyscall_number.pnのSYSCALL_ERR_*)を表す
+// 戻り値を持つ関数の戻り値は，0以上が成功，負の値がエラー(値の意味はsyscall_number.pnのSYSCALL_ERR_*)を表す
 // ファイル・ディレクトリの名前を受け取る関数には，呼んだプロセスのカレントディレクトリの直下の"NAME.EXT"形式の名前を渡す(パスは指定できない)
 // コンソールを扱う関数は，シェルと同じコンソール(telnetで接続した端末と，UARTで接続した端末の2つで共有する入出力)を使う
 #pragma once
@@ -184,4 +184,12 @@ int unlink(char *name) {
 int rename(char *old_name, char *new_name) {
     // 番号SYS_RENAMEのシステムコールを呼び出す
     return syscall(SYS_RENAME, (int)old_name, (int)new_name, 0, 0);
+}
+
+// Qosmosを起動し直す
+// 呼んだプロセスを含むすべてのプロセスを中断し，telnetでの接続を閉じる
+// この関数からは戻らない
+void reboot(void) {
+    // 番号SYS_REBOOTのシステムコールを呼び出す
+    syscall(SYS_REBOOT, 0, 0, 0, 0);
 }
