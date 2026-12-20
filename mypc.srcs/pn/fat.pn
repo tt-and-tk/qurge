@@ -1162,7 +1162,7 @@ enum FatResult fat_read(struct FatFile *file, unsigned char **data, int *length)
     return FAT_OK;
 }
 
-// 開始クラスタがdir_clusterのディレクトリにある"NAME.EXT"形式のファイル名file_nameのファイルの内容のうち，先頭からpositionバイト目からの最大sizeバイトをbufへ書き写し，そのバイト数をlengthへ返す(ヌル終端は付けない)
+// 開始クラスタがdir_clusterのディレクトリにある"NAME.EXT"形式のファイル名file_nameのファイルの内容のうち，positionの位置からの最大sizeバイトをbufへ書き写し，そのバイト数をlengthへ返す(ヌル終端は付けない)
 // position: 読み始める位置(ファイルの先頭からのバイト数)．ファイルの大きさ以上であれば，0バイトを書き写したとして成功を返す
 // 戻り値: FAT_OK / 失敗の理由(読み出しの途中で失敗した場合は，bufに書き写した内容が途中のまま残る)
 enum FatResult fat_read_file(unsigned int dir_cluster, char *file_name, char *buf, unsigned int size, unsigned int position, int *length) {
