@@ -500,8 +500,8 @@ void exec_kill(int process) {
 // 戻り値: FAT_OK(加えた) / 加えられなかった理由(実行ファイルを読み込む関数の戻り値)
 int exec_spawn(char *line, unsigned int cwd_cluster, int *process) {
     char name[LINE_SIZE];  // コマンド名
-    int status;                    // 読み込みの結果
-    int length = 0;                // 要素に写したコマンド名の文字数
+    int status;            // 読み込みの結果
+    int length = 0;        // 要素に写したコマンド名の文字数
 
     // 先頭のトークンをコマンド名として取り出す
     extract_arg(line, 0, name, LINE_SIZE);
