@@ -6,11 +6,11 @@
 #include "../lib/syscall.pn"
 
 static const int EXIT_SUCCESS = 0;  // コマンドが成功した場合(実行ファイルをバックグラウンドで実行する場合は，起動できた場合)の終了状態
-static const int EXIT_FAILURE = 1;  // コマンドがエラーになった場合の終了状態
+static const int EXIT_FAILURE = 1;  // コマンドがエラーになった場合と，/bin/shが終わりを待った子が例外かkillで終わった場合の終了状態
 
 static char input[LINE_SIZE];          // 1行分の入力バッファ
 static char cmd[LINE_SIZE];            // 入力の先頭トークン(コマンド名)
-static struct WaitResult last_result;  // 直前のコマンドの終わり方(組み込みコマンドの成否と，実行ファイルを起動できたかは，終了のシステムコールで終わったものとして表す)
+static struct WaitResult last_result;  // 直前のコマンドの終わり方(組み込みコマンドの成否と，実行ファイルを起動できたかは，終了のシステムコールで終わったものとして表す．例外かkillで終わった場合の終了状態は，失敗とする)
 static int exiting = 0;                // /bin/shを終えるか(0:続ける，1:終える)
 
 // エラーを"<コマンド名>: <メッセージ>"の形式で1行出力する
@@ -173,6 +173,11 @@ static void run_executable(int background) {
     // 子が終わるまで待ち，その終わり方を記録する
     // PIDを指定して待つことで，/bin/shがフォアグラウンドのプロセスであれば，子もフォアグラウンドのプロセスになって1行の入力を受け取れる
     waitpid(pid, &last_result, WAIT_BLOCK);
+
+    // 例外かkillで終わっていれば，終了状態を失敗とする
+    if (last_result.termination != TERMINATION_EXIT) {
+        last_result.exit_status = EXIT_FAILURE;
+    }
 
     // 例外で終わっていれば，原因のメッセージを出力する
     if (last_result.termination == TERMINATION_EXCEPTION) {
