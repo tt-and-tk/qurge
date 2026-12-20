@@ -148,7 +148,7 @@ static char *spawn_error_message(int error) {
         return "too many processes";
     }
 
-    // 実行ファイルの起動では起きないはずのエラー
+    // そのほかのエラー．起動を求める1行は，1行の大きさに収まりコマンド名を含むため，起きない
     return "unexpected error";
 }
 
