@@ -78,8 +78,14 @@ static int syscall_fread(int a, int b, int c, int d) {
     int length;                        // 読み込んだバイト数
     enum FatResult status;             // 読み込みの結果
 
-    // 名前と読み込み先のどちらかのポインタが無効であるか，読み始める位置が負であれば読み込めない
-    if (name == nullptr || buf == nullptr || d < 0) {
+    // 引数のいずれかが不正であれば読み込めない
+    if (
+        // 名前のポインタが無効である
+        name == nullptr
+        // または，読み込み先のポインタが無効である
+        || buf == nullptr
+        // または，読み始める位置が負である
+        || d < 0) {
         return SYSCALL_ERR_INVALID;
     }
 
