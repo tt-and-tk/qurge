@@ -506,7 +506,7 @@ static enum FatResult fat_next_cluster_loaded(unsigned int cluster, unsigned int
 // clusterの次のクラスタをnextへ返す．clusterがチェーンの最後であればFAT_ENDを返す
 // FATのセクタを読むため，fat_sectorの内容が置き換わる
 static enum FatResult fat_next_cluster(unsigned int cluster, unsigned int *next) {
-    unsigned int loaded = FAT_SECTOR_NONE;  // fat_sectorに読み込んであるFATのセクタの位置(fat_sectorはほかの読み書きにも使うため，読み込んでいないものとする)
+    unsigned int loaded = FAT_SECTOR_NONE;  // fat_sectorに読み込んであるFATのセクタの位置(fat_sectorはほかの読み書きにも使うため，読み込んでいないものから始める)
     enum FatResult status;                  // FATのセクタを読み込んだ結果
 
     // clusterの値を含むFATのセクタを読み込む
@@ -1019,7 +1019,7 @@ enum FatResult fat_find_by_index(unsigned int dir_cluster, unsigned int index, s
     return status;
 }
 
-// entryのファイルを，先頭からpositionバイト目から読み出せるようfileを設定する
+// entryのファイルを，positionの位置から読み出せるようfileを設定する
 // 読み始める位置まで進むためにFATを読むため，fat_sectorの内容が置き換わる
 // position: 読み始める位置(ファイルの先頭からのバイト数)．ファイルの大きさ以上であれば，最初のfat_readがFAT_ENDを返す
 enum FatResult fat_open(struct FatEntry *entry, unsigned int position, struct FatFile *file) {
@@ -1141,6 +1141,8 @@ enum FatResult fat_read(struct FatFile *file, unsigned char **data, int *length)
 
     // 読み込んだセクタのうち，読み出す位置からの内容の先頭の番地を返す
     *data = &fat_sector[file->offset];
+
+    // 読み出す位置からセクタの終わりまでのバイト数を求める
     available = SD_BLOCK_SIZE - file->offset;
 
     // 次のセクタは先頭から読み出す
