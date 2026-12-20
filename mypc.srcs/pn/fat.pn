@@ -454,7 +454,7 @@ enum FatResult fat_mount(void) {
     return fat_parse_bpb(fs_start);
 }
 
-// clusterのFATの値を含むFATのセクタを，fat_sectorへ読み込む
+// クラスタのFATの値を含むFATのセクタを，fat_sectorへ読み込む
 // fat_sectorをほかの読み書きに使った後は，loadedが指す値をFAT_SECTOR_NONEにしてから呼ぶ
 // loaded: fat_sectorに読み込んであるFATのセクタの，FATの先頭から数えた位置．同じ位置のセクタであれば読み直さない(連続するクラスタの値は同じセクタに並ぶため，続けて調べる際に読む回数を減らせる)．読み込めば，読み込んだセクタの位置に書き換える
 // 戻り値: FAT_OK(読み込んだか，読み込んであった) / FAT_ERR_READ(カードから読み出せなかった)
@@ -476,15 +476,17 @@ static enum FatResult fat_load_fat_sector(unsigned int cluster, unsigned int *lo
     return FAT_OK;
 }
 
-// fat_sectorに読み込んであるFATのセクタから，clusterのFATの値のうちクラスタ番号を表す下位28ビットを返す
-// clusterの値を含むセクタを読み込んでから呼ぶ
+// fat_sectorに読み込んであるFATのセクタから，クラスタのFATの値のうちクラスタ番号を表す下位28ビットを返す
+// クラスタの値を含むFATのセクタを，fat_sectorへ読み込んでから呼ぶ
 static unsigned int fat_cluster_value(unsigned int cluster) {
     // 値の上位4ビットは予約のため，下位28ビットだけを取り出す
     return fat_read_u32((cluster & (FAT_ENTRIES_PER_SECTOR - 1)) * FAT_ENTRY_SIZE) & FAT_CLUSTER_MASK;
 }
 
-// fat_sectorに読み込んであるFATのセクタから，clusterの次のクラスタをnextへ返す．clusterがチェーンの最後であればFAT_ENDを返す
-// clusterの値を含むセクタを読み込んでから呼ぶ
+// fat_sectorに読み込んであるFATのセクタから，クラスタチェーンでクラスタの次にあるクラスタを求める
+// クラスタの値を含むFATのセクタを，fat_sectorへ読み込んでから呼ぶ
+// next: 次のクラスタの書き込み先
+// 戻り値: FAT_OK / FAT_END(クラスタがチェーンの最後) / FAT_ERR_BROKEN(FATの値が実在するクラスタを指さず，チェーンが壊れている)
 static enum FatResult fat_next_cluster_loaded(unsigned int cluster, unsigned int *next) {
     unsigned int value = fat_cluster_value(cluster);  // clusterのFATの値
 
@@ -503,8 +505,10 @@ static enum FatResult fat_next_cluster_loaded(unsigned int cluster, unsigned int
     return FAT_OK;
 }
 
-// clusterの次のクラスタをnextへ返す．clusterがチェーンの最後であればFAT_ENDを返す
+// クラスタチェーンで，クラスタの次にあるクラスタを求める
 // FATのセクタを読むため，fat_sectorの内容が置き換わる
+// next: 次のクラスタの書き込み先
+// 戻り値: FAT_OK / FAT_END(クラスタがチェーンの最後) / 失敗の理由
 static enum FatResult fat_next_cluster(unsigned int cluster, unsigned int *next) {
     unsigned int loaded = FAT_SECTOR_NONE;  // fat_sectorに読み込んであるFATのセクタの位置(fat_sectorはほかの読み書きにも使うため，読み込んでいないものから始める)
     enum FatResult status;                  // FATのセクタを読み込んだ結果
@@ -1019,9 +1023,11 @@ enum FatResult fat_find_by_index(unsigned int dir_cluster, unsigned int index, s
     return status;
 }
 
-// entryのファイルを，positionの位置から読み出せるようfileを設定する
+// ファイルを，指定した位置から読み出せるよう開く
 // 読み始める位置まで進むためにFATを読むため，fat_sectorの内容が置き換わる
 // position: 読み始める位置(ファイルの先頭からのバイト数)．ファイルの大きさ以上であれば，最初のfat_readがFAT_ENDを返す
+// file: 読み出し中のファイルの位置の書き込み先．fat_readに渡して内容を読む
+// 戻り値: FAT_OK / 失敗の理由
 enum FatResult fat_open(struct FatEntry *entry, unsigned int position, struct FatFile *file) {
     unsigned int skip;                      // 読み始める位置を含むクラスタまでに，チェーンを進むクラスタの数
     unsigned int loaded = FAT_SECTOR_NONE;  // fat_sectorに読み込んであるFATのセクタの位置(fat_sectorはほかの読み書きにも使うため，読み込んでいないものから始める)
@@ -1093,9 +1099,11 @@ enum FatResult fat_open(struct FatEntry *entry, unsigned int position, struct Fa
     return FAT_OK;
 }
 
-// fileの次の1セクタを読み込み，そのうち読み出す位置からの内容の先頭の番地をdataへ，ファイルの内容にあたるバイト数をlengthへ返す．全て読み終えていればFAT_ENDを返す
-// dataが指す内容は，カードを読み書きする関数を次に呼ぶと置き換わる(全ての読み書きでセクタの領域を共用するため)．呼び出し元は書き換えないこと
-// data: 先頭(位置0)から開いたファイルでは，常にセクタの先頭を指し，4バイト境界にそろう．途中の位置から開いたファイルでは，最初に読むセクタだけセクタの途中を指す
+// 開いたファイルの次の1セクタを読み込み，そのうち読み出す位置からのファイルの内容の先頭の番地とバイト数を求める
+// 求めた番地が指す内容は，カードを読み書きする関数を次に呼ぶと置き換わる(全ての読み書きでセクタの領域を共用するため)．呼び出し元は書き換えないこと
+// data: 内容の先頭の番地の書き込み先．先頭(位置0)から開いたファイルでは，常にセクタの先頭を指し，4バイト境界にそろう．途中の位置から開いたファイルでは，最初に読むセクタだけセクタの途中を指す
+// length: 内容のバイト数の書き込み先
+// 戻り値: FAT_OK / FAT_END(全て読み終えている) / 失敗の理由
 enum FatResult fat_read(struct FatFile *file, unsigned char **data, int *length) {
     unsigned int next;       // 次のクラスタ
     enum FatResult status;   // 次のクラスタを求めた結果
@@ -1162,8 +1170,12 @@ enum FatResult fat_read(struct FatFile *file, unsigned char **data, int *length)
     return FAT_OK;
 }
 
-// 開始クラスタがdir_clusterのディレクトリにある"NAME.EXT"形式のファイル名file_nameのファイルの内容のうち，positionの位置からの最大sizeバイトをbufへ書き写し，そのバイト数をlengthへ返す(ヌル終端は付けない)
-// position: 読み始める位置(ファイルの先頭からのバイト数)．ファイルの大きさ以上であれば，0バイトを書き写したとして成功を返す
+// ディレクトリにあるファイルの内容のうち，指定した位置からの一部を読み込み先へ書き写す
+// dir_cluster: ファイルを探すディレクトリの開始クラスタ
+// file_name: "NAME.EXT"形式のファイル名
+// buf・size: 書き写す先と，書き写すバイト数の上限．ヌル終端は付けない
+// position: 読み始める位置(ファイルの先頭からのバイト数)．ファイルの大きさ以上であれば，0バイトを書き写す
+// length: 書き写したバイト数の書き込み先
 // 戻り値: FAT_OK / 失敗の理由(読み出しの途中で失敗した場合は，bufに書き写した内容が途中のまま残る)
 enum FatResult fat_read_file(unsigned int dir_cluster, char *file_name, char *buf, unsigned int size, unsigned int position, int *length) {
     struct FatEntry entry;    // 読み出すファイルのエントリ
