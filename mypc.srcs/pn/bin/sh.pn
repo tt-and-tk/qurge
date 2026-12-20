@@ -189,12 +189,14 @@ static void reap_children(void) {
     // プロセスを先頭から順に読み，終わった子を回収する
     // 読む合間にほかのプロセスが起動したり終わったりして読み飛ばした子は，次にこの関数を呼んだときに回収する
     while (readproc(index, &info) > 0) {
-        // 終わった子でなければ，次のプロセスへ進む．次のいずれかの場合が当たる
-        if (
-            // ゾンビでない
-            info.state != PROCESS_ZOMBIE
-            // または，ほかのプロセスの子のため回収できない
-            || waitpid(info.pid, &result, WNOHANG) != info.pid) {
+        // 終わっていなければ，次のプロセスへ進む
+        if (info.state != PROCESS_ZOMBIE) {
+            index++;
+            continue;
+        }
+
+        // 終わったプロセスを回収する．ほかのプロセスの子のため回収できなければ，次のプロセスへ進む
+        if (waitpid(info.pid, &result, WNOHANG) != info.pid) {
             index++;
             continue;
         }
