@@ -24,7 +24,7 @@ enum SyscallNumber {
     SYS_EXIT,      // プロセスを終える．戻り値の置き場には何も書き込まない(a: 終了状態)．Pynesisのコンパイラはmainの終了をこの番号で伝える
     SYS_SPAWN,     // /binの実行ファイルを子として起動し，子のPIDを返す(a: 半角空白で区切ったコマンド名と引数の1行)
     SYS_WAITPID,   // 呼んだプロセスの子の終わりを待ち，回収した子のPIDを返す．子の終わり方を構造体WaitResultの格納先へ書き込む(a: 待つ子のPIDかWAIT_ANY，b: 終わり方の格納先かnullptr，c: WAIT_BLOCKかWNOHANG)
-    SYS_READPROC,  // プロセスのうちa番目(0から数える．シェルを除き，呼んだプロセス自身とゾンビを含めて，Qosmosがプロセスを管理する順に数える)のものの情報を構造体ProcessInfoの格納先へ書き込み，そのPIDを返す．a番目が無ければ0を返す(a: 何番目か，b: 格納先)
+    SYS_READPROC,  // プロセスのうちa番目(0から数える．カーネルのシェルを除き，呼んだプロセス自身とゾンビを含めて，Qosmosがプロセスを管理する順に数える)のものの情報を構造体ProcessInfoの格納先へ書き込み，そのPIDを返す．a番目が無ければ0を返す(a: 何番目か，b: 格納先)
     SYS_KILL,      // プロセスを終わらせ，0を返す(a: 終わらせるプロセスのPID)
     SYS_CHDIR,     // 呼んだプロセスのカレントディレクトリを変更し，0を返す(a: 変更先のディレクトリの名前．"."・".."と，ルートディレクトリを表す"/"も受け付ける)
     SYS_GETCWD,    // 呼んだプロセスのカレントディレクトリの絶対パスをヌル終端付きで格納し，格納した文字数を返す(a: 格納先，b: 格納先のバイト数)
@@ -45,7 +45,8 @@ enum WaitOption {
     WNOHANG,     // 呼んだ時点で終わっている子だけを調べる(無ければ0を返す)
 };
 
-// 機能が格納する値に要る格納先の大きさ
+// 機能とやり取りする値の置き場に要るバイト数
+const int LINE_SIZE = 64;          // コンソールから受け取る1行と，実行ファイルの起動を求める1行の置き場に要るバイト数(1行の最大の63文字と，ヌル終端の分)
 const int PATH_SIZE = 256;         // 絶対パスの格納先に要るバイト数(格納する絶対パスの最大の255文字と，ヌル終端の分)
 const int ENTRY_NAME_SIZE = 13;    // ファイル・ディレクトリの名前の格納先に要るバイト数(8.3形式の名前の最大の12文字と，ヌル終端の分)
 const int WAIT_RESULT_SIZE = 12;   // 子の終わり方の格納先(構造体WaitResult)に要るバイト数(4バイトのメンバ3つ．Pynesisのsizeofは構造体の型名に対応しないため，値で書く)
@@ -98,18 +99,20 @@ const int SYSCALL_ERR_NOT_FOUND = -4;            // 指定した名前のファ�
 const int SYSCALL_ERR_IS_DIR = -5;               // 指定した名前がディレクトリを指す
 const int SYSCALL_ERR_BAD_NAME = -6;             // 名前が8.3形式に収まらないか，名前に使えない文字を含む
 const int SYSCALL_ERR_FULL = -7;                 // SDカードに空きが無い
-const int SYSCALL_ERR_IO = -8;                   // SDカードを読み書きできないか，ファイルシステムの記録が壊れている
-const int SYSCALL_ERR_NOT_EXECUTABLE = -9;       // 起動を求めたファイルが，実行ファイルの形式の条件に合わない
-const int SYSCALL_ERR_NO_MEMORY = -10;           // 起動を求めた実行ファイルに必要な大きさの領域が，空きに収まらない
-const int SYSCALL_ERR_TOO_MANY_PROCESSES = -11;  // 同時に存在できるプロセスの数(ゾンビを含む)が，上限に達している
-const int SYSCALL_ERR_BAD_COMMAND = -12;         // 起動を求める1行が63文字を超えるか，コマンド名を含まない
-const int SYSCALL_ERR_NO_CHILD = -13;            // 終わりを待つ子として指定したものが，呼んだプロセスの子に見つからない
-const int SYSCALL_ERR_NOT_DIR = -14;             // 指定した名前がファイルを指す
-const int SYSCALL_ERR_PATH_TOO_LONG = -15;       // 絶対パスが255文字を超える(`..`のエントリが循環する壊れたカードでも起きる)
-const int SYSCALL_ERR_EXISTS = -16;              // 作成するディレクトリの名前か，変更後の名前を持つファイル・ディレクトリが既にある(名前を変更する機能では，変更するもの自身は含めない)
-const int SYSCALL_ERR_NOT_EMPTY = -17;           // 削除しようとしたディレクトリに，ファイル・ディレクトリが残っている
-const int SYSCALL_ERR_BUSY = -18;                // 削除しようとしたディレクトリが，シェルかいずれかのプロセスのカレントディレクトリである
-const int SYSCALL_ERR_NO_PROCESS = -19;          // 終わらせるプロセスとして指定したPIDに当たるプロセスが無い
+const int SYSCALL_ERR_CARD_READ = -8;            // SDカードから読み出せない
+const int SYSCALL_ERR_CARD_WRITE = -9;           // SDカードへ書き込めない
+const int SYSCALL_ERR_BROKEN = -10;              // ファイルシステムの記録が壊れている
+const int SYSCALL_ERR_NOT_EXECUTABLE = -11;      // 起動を求めたファイルが，実行ファイルの形式の条件に合わない
+const int SYSCALL_ERR_NO_MEMORY = -12;           // 起動を求めた実行ファイルに必要な大きさの領域が，空きに収まらない
+const int SYSCALL_ERR_TOO_MANY_PROCESSES = -13;  // 同時に存在できるプロセスの数(ゾンビを含む)が，上限に達している
+const int SYSCALL_ERR_BAD_COMMAND = -14;         // 起動を求める1行がLINE_SIZEバイトに収まらないか，コマンド名を含まない
+const int SYSCALL_ERR_NO_CHILD = -15;            // 終わりを待つ子として指定したものが，呼んだプロセスの子に見つからない
+const int SYSCALL_ERR_NOT_DIR = -16;             // 指定した名前がファイルを指す
+const int SYSCALL_ERR_PATH_TOO_LONG = -17;       // 絶対パスが255文字を超える(`..`のエントリが循環する壊れたカードでも起きる)
+const int SYSCALL_ERR_EXISTS = -18;              // 作成するディレクトリの名前か，変更後の名前を持つファイル・ディレクトリが既にある(名前を変更する機能では，変更するもの自身は含めない)
+const int SYSCALL_ERR_NOT_EMPTY = -19;           // 削除しようとしたディレクトリに，ファイル・ディレクトリが残っている
+const int SYSCALL_ERR_BUSY = -20;                // 削除しようとしたディレクトリが，カーネルのシェルかいずれかのプロセスのカレントディレクトリである
+const int SYSCALL_ERR_NO_PROCESS = -21;          // 終わらせるプロセスとして指定したPIDに当たるプロセスが無い
 
 // ディレクトリの中身を読む機能が返す，読んだものの種類
 enum EntryType {

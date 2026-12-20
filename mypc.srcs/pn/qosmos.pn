@@ -1,20 +1,20 @@
-// 自作OS Qosmosの本体(ROMに書き込むプログラムの入口)．起動時にプロセスを動かすためのCPUの設定とハードウェアの初期化をした後，コンソール(telnetで接続した端末と，UARTで接続した端末の2つで共有する入出力)へQosmosの名前を表示し，シェルとして動く
-// シェルはコンソールから1行受け取り，先頭のトークンをコマンド名として解析し，対応する処理を呼び出す．行の末尾の'&'は，実行ファイルをバックグラウンドで起動することを表す
-// シェルが1行の入力を待つ間と，フォアグラウンドのプロセスの終わりを待つ間(フォアグラウンドで起動したときと，fgコマンドの間)は，次の2つの処理を交互に行う
-// - コンソールに届いた文字を，1行を受け取る側(シェルか入力待ちのプロセス)へ渡す処理
+// 自作OS Qosmosの本体(ROMに書き込むプログラムの入口)．起動時にプロセスを動かすためのCPUの設定とハードウェアの初期化をした後，コンソール(telnetで接続した端末と，UARTで接続した端末の2つで共有する入出力)へQosmosの名前を表示し，カーネルのシェルとして動く
+// カーネルのシェルはコンソールから1行受け取り，先頭のトークンをコマンド名として解析し，対応する処理を呼び出す．行の末尾の'&'は，実行ファイルをバックグラウンドで起動することを表す
+// カーネルのシェルが1行の入力を待つ間と，フォアグラウンドのプロセスの終わりを待つ間(フォアグラウンドで起動したときと，fgコマンドの間)は，次の2つの処理を交互に行う
+// - コンソールに届いた文字を，1行を受け取る側(カーネルのシェルか入力待ちのプロセス)へ渡す処理
 // - メモリに置いたプロセスを切り替えながら動かす処理
-#include "args.pn"
 #include "console.pn"
 #include "hex.pn"
 #include "sd.pn"
 #include "network.pn"
 #include "fat.pn"
 #include "exec.pn"
+#include "lib/args.pn"
 
-static const int INPUT_SIZE = CONSOLE_LINE_SIZE;  // 1行分の入力バッファの要素数(引数を取り出す配列も同じ幅で確保し，打ち切りを起こさない)
-static const int EXIT_SUCCESS = 0;                // コマンドが成功した場合(実行ファイルをバックグラウンドで実行する場合は，起動できた場合)の終了状態
-static const int EXIT_FAILURE = 1;                // コマンドがエラーになった場合と，シェルが終わりを待ったプロセスが例外かkillで終わった場合の終了状態
-static const int PS_PID_WIDTH = 5;                // psコマンドがPIDの列に取る文字数(PIDは右に揃える)
+static const int INPUT_SIZE = LINE_SIZE;  // 1行分の入力バッファの要素数(引数を取り出す配列も同じ幅で確保し，打ち切りを起こさない)
+static const int EXIT_SUCCESS = 0;        // コマンドが成功した場合(実行ファイルをバックグラウンドで実行する場合は，起動できた場合)の終了状態
+static const int EXIT_FAILURE = 1;        // コマンドがエラーになった場合と，カーネルのシェルが終わりを待ったプロセスが例外かkillで終わった場合の終了状態
+static const int PS_PID_WIDTH = 5;        // psコマンドがPIDの列に取る文字数(PIDは右に揃える)
 
 static char input[INPUT_SIZE];                                // 1行分の入力バッファ
 static char cmd[INPUT_SIZE];                                  // 入力の先頭トークン(コマンド名)
@@ -49,7 +49,7 @@ static void print_fat_error(enum FatResult status) {
 
 // ちょうど1つの引数を取るコマンドで，posより後ろの引数をargへ取り出す(argはINPUT_SIZE要素で確保すること)
 // 引数が無いか余分な引数があればエラーを出力して0を返し，取り出せれば1を返す
-// 入力行の解析を担うargs.pnに置かないのは，シェルの入力行inputとコマンド名を前置するエラー表示を使うため(args.pnはシェルに依存しない)
+// 入力行の解析を担うlib/args.pnに置かないのは，カーネルのシェルの入力行inputとコマンド名を前置するエラー表示を使うため(lib/args.pnはカーネルのシェルに依存しない)
 static int extract_only_arg(int pos, char *arg) {
     // 直後の引数を取り出す
     pos = extract_arg(input, pos, arg, INPUT_SIZE);
@@ -109,7 +109,7 @@ static int print_entry(struct FatEntry *entry) {
     return 0;
 }
 
-// lsコマンド: シェルのカレントディレクトリにあるファイル・ディレクトリの名前を順に出力する
+// lsコマンド: カーネルのシェルのカレントディレクトリにあるファイル・ディレクトリの名前を順に出力する
 static int handle_ls(int pos) {
     enum FatResult status;  // 走査の結果
 
@@ -119,7 +119,7 @@ static int handle_ls(int pos) {
         return EXIT_FAILURE;
     }
 
-    // シェルのカレントディレクトリを走査して，各エントリの名前を出力する
+    // カーネルのシェルのカレントディレクトリを走査して，各エントリの名前を出力する
     status = fat_walk(shell_cwd_cluster, print_entry);
 
     // 走査できなければ，その理由を出力して失敗を返す
@@ -367,7 +367,7 @@ static int handle_rmdir(int pos) {
     // ディレクトリ名から対象のエントリを探す
     status = fat_find(shell_cwd_cluster, name, &entry);
 
-    // シェルかいずれかのプロセスのカレントディレクトリであれば削除しない
+    // カーネルのシェルかいずれかのプロセスのカレントディレクトリであれば削除しない
     if (status == FAT_OK && process_dir_in_use(entry.cluster)) {
         print_error("directory in use\n");
         return EXIT_FAILURE;
@@ -388,7 +388,7 @@ static int handle_rmdir(int pos) {
     return EXIT_SUCCESS;
 }
 
-// cdコマンド: シェルのカレントディレクトリを，引数の名前のディレクトリへ変更する．引数が無ければルートディレクトリへ変更する
+// cdコマンド: カーネルのシェルのカレントディレクトリを，引数の名前のディレクトリへ変更する．引数が無ければルートディレクトリへ変更する
 static int handle_cd(int pos) {
     char name[INPUT_SIZE];  // 先頭の引数(変更先のディレクトリ名)
     unsigned int cluster;   // 変更先のディレクトリの開始クラスタ
@@ -416,22 +416,22 @@ static int handle_cd(int pos) {
         status = fat_find_dir(shell_cwd_cluster, name, &cluster);
     }
 
-    // 求められなければ，その理由を出力してシェルのカレントディレクトリを変えない
+    // 求められなければ，その理由を出力してカーネルのシェルのカレントディレクトリを変えない
     if (status != FAT_OK) {
         print_fat_error(status);
         return EXIT_FAILURE;
     }
 
-    // シェルのカレントディレクトリを，求めたディレクトリへ変更する
+    // カーネルのシェルのカレントディレクトリを，求めたディレクトリへ変更する
     shell_cwd_cluster = cluster;
 
     // 成功の終了状態を返す
     return EXIT_SUCCESS;
 }
 
-// pwdコマンド: シェルのカレントディレクトリの絶対パスを出力する
+// pwdコマンド: カーネルのシェルのカレントディレクトリの絶対パスを出力する
 static int handle_pwd(int pos) {
-    char path[PATH_SIZE];   // シェルのカレントディレクトリの絶対パス
+    char path[PATH_SIZE];   // カーネルのシェルのカレントディレクトリの絶対パス
     enum FatResult status;  // パスの取得の結果
 
     // 引数を取らないコマンドのため，引数が指定されていれば何もしない
@@ -440,7 +440,7 @@ static int handle_pwd(int pos) {
         return EXIT_FAILURE;
     }
 
-    // シェルのカレントディレクトリの絶対パスを組み立てる
+    // カーネルのシェルのカレントディレクトリの絶対パスを組み立てる
     status = fat_get_path(shell_cwd_cluster, path, PATH_SIZE);
 
     // 組み立てられなければ，その理由を出力して失敗を返す
@@ -622,7 +622,7 @@ static int handle_fg(int pos) {
         return EXIT_FAILURE;
     }
 
-    // 親を持つプロセスであれば，シェルが終わりを待てないため何もしない(終わり方は親へ伝わるため)
+    // 親を持つプロセスであれば，カーネルのシェルが終わりを待てないため何もしない(終わり方は親へ伝わるため)
     if (process_table[process].parent != PROCESS_NONE) {
         print_error("has a parent\n");
         return EXIT_FAILURE;
@@ -660,7 +660,7 @@ static int init_storage(void) {
     // マウントの成功の行を出力する
     console_print("[ OK ] FAT32: mount\n");
 
-    // シェルのカレントディレクトリをルートディレクトリにする(起動し直すときも，ルートディレクトリから始めるため)
+    // カーネルのシェルのカレントディレクトリをルートディレクトリにする(起動し直すときも，ルートディレクトリから始めるため)
     shell_cwd_cluster = fat_get_root_cluster();
 
     // マウントまで成功したことを返す
@@ -753,7 +753,7 @@ static void print_welcome(void) {
 static int boot(void) {
     int mounted;  // ファイルシステムをマウントできたか(0:失敗，1:成功)
 
-    // 1行を受け取っていた側(シェルか入力待ちのプロセス)が受け取らなくなるため，受け取り途中の1行を捨てる
+    // 1行を受け取っていた側(カーネルのシェルか入力待ちのプロセス)が受け取らなくなるため，受け取り途中の1行を捨てる
     console_discard_line();
 
     // ハンドラの番地と割り込み周期をCPUへ設定し，すべてのプロセスを中断する
@@ -828,7 +828,7 @@ static int handle_help(int pos) {
         return EXIT_FAILURE;
     }
 
-    // シェルが受け付けるコマンド名を1行ずつ出力する
+    // カーネルのシェルが受け付けるコマンド名を1行ずつ出力する
     console_print("echo\n");
     console_print("help\n");
     console_print("status\n");
@@ -969,7 +969,7 @@ static int run_executable(int background) {
 
 // グローバル配列cmdの内容に応じた処理を呼び出し，その終了状態を返す(streqは配列変数のみ受け付けるため，パラメータではなくグローバル配列を直接比較する)
 // 引数の取り出し対象は1行分の入力を保持するinputで固定のため，コマンド側へは位置だけを渡す
-// background: 1なら，バックグラウンドでの実行を求められた(組み込みコマンドはシェルの中で動くため，バックグラウンドでは実行できない)
+// background: 1なら，バックグラウンドでの実行を求められた(組み込みコマンドはカーネルのシェルの中で動くため，バックグラウンドでは実行できない)
 static int dispatch(int pos, int background) {
     int (*handler)(int) = nullptr;  // コマンド名と一致した組み込みコマンドの処理(一致しなければnullptr)
 
@@ -1042,30 +1042,6 @@ static int dispatch(int pos, int background) {
     return handler(pos);
 }
 
-// 入力行lineの末尾(末尾の空白を除く)が'&'なら，'&'をヌル終端に置き換えて1を返す．'&'でなければ何もせず0を返す
-// '&'は，コマンドをバックグラウンドで実行することを表す
-static int strip_background(char *line) {
-    int end = 0;  // 最後の空白でない文字の次の位置
-
-    // 最後の空白でない文字の次の位置を求める
-    for (int i = 0; line[i] != '\0'; i++) {
-        if (line[i] != ' ') {
-            end = i + 1;
-        }
-    }
-
-    // 最後の空白でない文字が'&'でなければ，何もしない(空白だけの行も含む)
-    if (end == 0 || line[end - 1] != '&') {
-        return 0;
-    }
-
-    // '&'から後ろを取り除く('&'の手前の空白は，引数の区切りとして読み飛ばされるため残してよい)
-    line[end - 1] = '\0';
-
-    // '&'があったことを返す
-    return 1;
-}
-
 void main(void) {
     int pos;                      // コマンド名の直後の位置(引数の取り出し開始位置)
     int background;               // 入力行の末尾に'&'があったか(1:あった，0:無かった)
@@ -1083,7 +1059,7 @@ void main(void) {
             print_welcome();
         }
 
-        // シェルが入力を待つことを示すプロンプトを出力する
+        // カーネルのシェルが入力を待つことを示すプロンプトを出力する
         console_print("> ");
 
         // コンソールに届いている文字を受け取り，1行がそろったかを得る

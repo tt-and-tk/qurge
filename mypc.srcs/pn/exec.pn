@@ -5,16 +5,16 @@
 // - ハンドラへ飛んだ時点のレジスタを扱う関数(フレームを確保する命令が，レジスタを書き換えるため)
 // - プロセスへ入る関数(カーネルモードのSPとして書き込むSPが，この関数の戻り先を指すようにするため)
 #pragma once
-#include "args.pn"
 #include "console.pn"
 #include "exec_load.pn"
-#include "hex.pn"
+#include "lib/args.pn"
+#include "lib/exception.pn"
 #include "lib/syscall_number.pn"
 #include "process.pn"
 #include "syscall_dispatch.pn"
 
 // argvの配列に取る要素数．1行から取り出せる文字列の数が最も多い場合(1文字と空白が交互に並ぶ場合)の数に，末尾のnullptrの1つを足す
-static const int EXEC_ARGV_SIZE = CONSOLE_LINE_SIZE / 2 + 1;
+static const int EXEC_ARGV_SIZE = LINE_SIZE / 2 + 1;
 // 割り込み周期(クロックのサイクル数．100MHzで10ms)
 static const unsigned int EXEC_INTERRUPT_PERIOD = 1000000;
 
@@ -35,13 +35,12 @@ static unsigned int exec_user_registers[PROCESS_REGISTER_COUNT];  // r0〜r15・
 
 static unsigned int exec_kernel_sp;  // ハンドラがプロセスへ入る関数の呼び出し元へ戻るときのカーネルモードのSP(プロセスへ入る関数の戻り先を指す)
 
-static int exec_exit_status;            // プロセスが終了のシステムコールで伝えた終了状態
-static int exec_exception_cause;        // プロセスを終わらせた例外の原因の番号(例外で終わった場合だけ意味を持つ)
-static unsigned int exec_exception_pc;  // プロセスを終わらせた例外を起こした命令のPC(例外で終わった場合だけ意味を持つ)
+static int exec_exit_status;      // プロセスが終了のシステムコールで伝えた終了状態
+static int exec_exception_cause;  // プロセスを終わらせた例外の原因の番号(例外で終わった場合だけ意味を持つ)
 
 static int exec_last_selected = PROCESS_NONE;  // 最後に選んだプロセスのプロセステーブルでの位置(次に動かすプロセスを，この次の要素から探す)
-static int exec_awaited = PROCESS_NONE;        // シェルが終わりを待つプロセスのプロセステーブルでの位置．シェルが入力を待つ間は，どのプロセスも指さない位置
-static struct WaitResult exec_awaited_result;  // シェルが終わりを待つプロセスが終わったときの終わり方(シェルが受け取るまで置く)
+static int exec_awaited = PROCESS_NONE;        // カーネルのシェルが終わりを待つプロセスのプロセステーブルでの位置．カーネルのシェルが入力を待つ間は，どのプロセスも指さない位置
+static struct WaitResult exec_awaited_result;  // カーネルのシェルが終わりを待つプロセスが終わったときの終わり方(カーネルのシェルが受け取るまで置く)
 
 // プロセスへ渡すコマンド名と引数(渡された1行を半角空白で区切ったもの)をプロセスの領域の末尾に置き，プロセスへ入るときのSP(領域の中の番地)を返す
 // 置く内容と，返すSPから見た位置は次のとおり．argc・argvは，CALLで呼んだ直後と同じ位置(引数の並びの先頭がSP-8)になる
@@ -249,16 +248,15 @@ static enum ExecReason exec_interrupt_entry(void) {
 
 // プロセスが例外を起こしたことを返す
 // CPUは，プロセスが例外を起こすと，カーネルモードへ移ってこの関数へ飛ぶ(例外ハンドラ)
-// 例外の原因と，例外を起こした命令のPCを控える
+// 例外の原因を控える
 // 例外を起こした命令から先は実行しない
 // フレームの大きさは0
 static enum ExecReason exec_exception_entry(void) {
     // SPをカーネルモードのSPへ切り替える
     SP = exec_kernel_sp;
 
-    // 例外の原因と，例外を起こした命令のPCを控える
+    // 例外の原因を控える
     exec_exception_cause = (int)ECAUSE;
-    exec_exception_pc = KRET;
 
     // 例外を起こしたことを返す
     return EXEC_REASON_EXCEPTION;
@@ -279,7 +277,7 @@ void exec_init(void) {
     // すべてのプロセスをプロセステーブルから削除する
     process_destroy_all();
 
-    // シェルが終わりを待つプロセスも，最後に選んだプロセスも無い状態にする
+    // カーネルのシェルが終わりを待つプロセスも，最後に選んだプロセスも無い状態にする
     exec_awaited = PROCESS_NONE;
     exec_last_selected = PROCESS_NONE;
 }
@@ -310,47 +308,14 @@ static int exec_select(void) {
     return PROCESS_NONE;
 }
 
-// プロセスを終わらせた例外の原因と，例外を起こした命令のPCを，"<原因のメッセージ> (pc 0x????????)"の形式で改行を付けてコンソールへ出力する
-// cause: 例外の原因の番号
-// pc: 例外を起こした命令のPC
-static void exec_print_exception(int cause, unsigned int pc) {
-    // 原因ごとに決めたメッセージを出力する(想定外の番号もメッセージ無しにはしない)
-    switch (cause) {
-    case EXCEPTION_FETCH:
-        console_print("instruction fetch out of range");
-        break;
-    case EXCEPTION_ILLEGAL:
-        console_print("invalid instruction");
-        break;
-    case EXCEPTION_PRIVILEGED:
-        console_print("privileged operation");
-        break;
-    case EXCEPTION_DIVIDE_ZERO:
-        console_print("division by zero");
-        break;
-    case EXCEPTION_MEMORY:
-        console_print("memory access out of range");
-        break;
-    default:
-        console_print("unknown exception");
-        break;
-    }
-
-    // 例外を起こした命令のPCを添えて，行を終える
-    console_print(" (pc ");
-    print_hex_word(pc);
-    console_print(")\n");
-}
-
-// 終わったプロセスの終わり方を，親かシェルへ伝える
+// 終わったプロセスの終わり方を，親かカーネルのシェルへ伝える
 // 終わったプロセスは，親を持ち親が待っていなければ，親が回収するまでゾンビとして残す
 //   それ以外の場合は，プロセステーブルから削除する
 // どちらの場合も，終わったプロセスの領域は空きに戻る
 // 終わったプロセスの子は，ゾンビであれば削除し，終わっていなければ親を持たないプロセスにする
 // process: 終わったプロセスのプロセステーブルでの位置
 // result: 終わり方
-// exception_pc: 例外を起こした命令のPC(例外で終わった場合だけ意味を持つ)
-static void exec_finish(int process, struct WaitResult *result, unsigned int exception_pc) {
+static void exec_finish(int process, struct WaitResult *result) {
     int parent = process_table[process].parent;  // 親のプロセステーブルでの位置(親を持たないプロセスは，どのプロセスも指さない位置)
 
     // 終わったプロセスの子を，親が無くなったプロセスとして扱う
@@ -369,17 +334,18 @@ static void exec_finish(int process, struct WaitResult *result, unsigned int exc
         }
     }
 
-    // 親を持たなければ，シェルへ伝えてプロセステーブルから削除する
+    // 親を持たなければ，カーネルのシェルへ伝えてプロセステーブルから削除する
     if (parent == PROCESS_NONE) {
-        // 例外で終わっていれば，"<コマンド名>: <原因のメッセージ> (pc 0x????????)"の1行を出力する(killで終わった場合は何も出力しない)
+        // 例外で終わっていれば，"<コマンド名>: <原因のメッセージ>"の1行を出力する(killで終わった場合は何も出力しない)
         if (result->termination == TERMINATION_EXCEPTION) {
             console_print(process_table[process].name);
             console_print(": ");
-            exec_print_exception(result->exception_cause, exception_pc);
+            console_print(exception_message(result->exception_cause));
+            console_print("\n");
         }
 
-        // シェルが終わりを待つプロセスであれば，シェルへ渡す終わり方を置き，シェルが終わりを待つプロセスが無い状態にして終わったことを伝える
-        // (シェルが終わりを待たないプロセスの終わり方は，受け取る側が無いため捨てる)
+        // カーネルのシェルが終わりを待つプロセスであれば，カーネルのシェルへ渡す終わり方を置き，カーネルのシェルが終わりを待つプロセスが無い状態にして終わったことを伝える
+        // (カーネルのシェルが終わりを待たないプロセスの終わり方は，受け取る側が無いため捨てる)
         if (process == exec_awaited) {
             exec_awaited_result = *result;
             exec_awaited = PROCESS_NONE;
@@ -459,7 +425,7 @@ int exec_schedule(void) {
         }
     } while (reason == EXEC_REASON_SYSCALL_DONE);
 
-    // シェルが動く状態に戻す
+    // カーネルのシェルが動く状態に戻す
     process_current = PROCESS_NONE;
 
     // Qosmosを起動し直すよう求められていれば，呼び出し元へ伝える(このプロセスは，ほかのすべてのプロセスとともに起動の手順が中断する)
@@ -490,9 +456,9 @@ int exec_schedule(void) {
     }
 
     // 終わり方を伝える
-    exec_finish(process, &result, exec_exception_pc);
+    exec_finish(process, &result);
 
-    // シェルの処理を続けてよいことを返す
+    // カーネルのシェルの処理を続けてよいことを返す
     return 0;
 }
 
@@ -517,8 +483,8 @@ void exec_kill(int process) {
     result.exit_status = 0;
     result.exception_cause = EXCEPTION_NONE;
 
-    // 終わり方を伝える(例外を起こした命令のPCは，killで終わった場合は意味を持たない)
-    exec_finish(process, &result, 0);
+    // 終わり方を伝える
+    exec_finish(process, &result);
 
     // フォアグラウンドのプロセスの変化に合わせて，1行を求めているプロセスの状態を変える
     // (終わらせたプロセスが待っていた子が，バックグラウンドのプロセスになりうるため)
@@ -533,12 +499,12 @@ void exec_kill(int process) {
 // process: 加えたプロセスのプロセステーブルでの位置の書き込み先(加えた場合だけ書き込む)
 // 戻り値: FAT_OK(加えた) / 加えられなかった理由(実行ファイルを読み込む関数の戻り値)
 int exec_spawn(char *line, unsigned int cwd_cluster, int *process) {
-    char name[CONSOLE_LINE_SIZE];  // コマンド名
+    char name[LINE_SIZE];  // コマンド名
     int status;                    // 読み込みの結果
     int length = 0;                // 要素に写したコマンド名の文字数
 
     // 先頭のトークンをコマンド名として取り出す
-    extract_arg(line, 0, name, CONSOLE_LINE_SIZE);
+    extract_arg(line, 0, name, LINE_SIZE);
 
     // その名前の実行ファイルを読み込む
     status = exec_load(name, process);
@@ -571,13 +537,13 @@ int exec_spawn(char *line, unsigned int cwd_cluster, int *process) {
 }
 
 // プロセスが，フォアグラウンドのプロセスかを返す
-// フォアグラウンドのプロセスは，シェルが終わりを待つプロセスと，そこから，親がPIDを指定して止まって待つ子を順にたどったプロセスである
+// フォアグラウンドのプロセスは，カーネルのシェルが終わりを待つプロセスと，そこから，親がPIDを指定して止まって待つ子を順にたどったプロセスである
 // process: 調べるプロセスのプロセステーブルでの位置
 // 戻り値: 1(フォアグラウンドのプロセス) / 0(バックグラウンドのプロセス)
 int exec_is_foreground(int process) {
     int parent;  // 調べているプロセスの親のプロセステーブルでの位置
 
-    // 子から親へたどり，シェルが終わりを待つプロセスに行き着けばフォアグラウンドのプロセスとする
+    // 子から親へたどり，カーネルのシェルが終わりを待つプロセスに行き着けばフォアグラウンドのプロセスとする
     while (process != exec_awaited) {
         // 調べているプロセスの親を求める
         parent = process_table[process].parent;
@@ -655,7 +621,7 @@ static void exec_deliver_input(void) {
 
     // 届いている文字を，エコーと1行の編集をしながら受け取り，1行がそろっていなければ入力待ちのままにする
     // 受け取る途中で新たな端末がtelnetで接続すれば，受け取り途中の行は捨てられ，次の呼び出しから受け取り直す
-    // 新たに接続した相手へは，シェルが次のプロンプトの前にQosmosの名前を出力するため，ここでは何も出力しない
+    // 新たに接続した相手へは，カーネルのシェルが次のプロンプトの前にQosmosの名前を出力するため，ここでは何も出力しない
     if (console_poll_line(buf, process_table[process].read_size) != CONSOLE_LINE_DONE) {
         return;
     }
@@ -669,20 +635,20 @@ static void exec_deliver_input(void) {
     process_wake(process, length);
 }
 
-// 親を持たないプロセスの終わりをシェルが待ち，終わり方を書き込む
+// 親を持たないプロセスの終わりをカーネルのシェルが待ち，終わり方を書き込む
 // 待つ間は，そのプロセスを起点にフォアグラウンドのプロセスが決まり，そのうち一時停止中のプロセスは再開する
 // process: 待つプロセスのプロセステーブルでの位置(親を持たず，まだ終わっていないこと)
 // result: 終わり方の書き込み先(プロセスが終わった場合だけ書き込む)
 // 戻り値: 0(終わった) / 1(待つ間に，プロセスがQosmosを起動し直すよう求めた．呼び出し元が起動の手順を実行する)
 int exec_wait(int process, struct WaitResult *result) {
-    // 引数で受け取ったプロセスを，シェルが終わりを待つプロセスとして記録する
+    // 引数で受け取ったプロセスを，カーネルのシェルが終わりを待つプロセスとして記録する
     exec_awaited = process;
 
     // フォアグラウンドのプロセスの変化に合わせて，1行を求めているプロセスの状態を変える
     exec_update_foreground();
 
-    // シェルが終わりを待つプロセスが終わるまで，プロセスを動かし続ける
-    // 終わり方を伝える関数が，シェルが終わりを待つプロセスが無い状態に戻したら終える
+    // カーネルのシェルが終わりを待つプロセスが終わるまで，プロセスを動かし続ける
+    // 終わり方を伝える関数が，カーネルのシェルが終わりを待つプロセスが無い状態に戻したら終える
     // プロセステーブルの要素の状態では判定しないのは，削除したプロセスの要素を，後で起動したプロセスが使いうるため
     while (exec_awaited != PROCESS_NONE) {
         // 届いた文字を入力待ちのプロセスへ渡す
