@@ -15,8 +15,6 @@
 static int syscall_fat_error(enum FatResult status) {
     // 失敗の理由ごとに対応する値を返す(FAT32の内部の区別はプロセスへ見せず，プロセスが対処を変えうる種類だけに分ける)
     switch (status) {
-        case FAT_ERR_TOO_LARGE:
-            return SYSCALL_ERR_TOO_LARGE;
         case FAT_ERR_NOT_FOUND:
             return SYSCALL_ERR_NOT_FOUND;
         case FAT_ERR_IS_DIR:
@@ -69,23 +67,24 @@ static int syscall_filesize(int a) {
     return entry.size;
 }
 
-// 実行中のプロセスのカレントディレクトリにあるファイルの内容を丸ごと読み込み，そのバイト数を返す
+// 実行中のプロセスのカレントディレクトリにあるファイルの内容を，読み始める位置から読み込み先に収まるだけ読み込み，そのバイト数を返す
 // a: ファイルの名前の，領域の中の番地
 // b・c: 読み込み先の，領域の中の番地とバイト数
-// 戻り値: 読み込んだバイト数 / 読み込めなかった理由のエラー
-static int syscall_fread(int a, int b, int c) {
+// d: 読み始める位置(ファイルの先頭からのバイト数)
+// 戻り値: 読み込んだバイト数(読み始める位置がファイルの大きさ以上なら0) / 読み込めなかった理由のエラー
+static int syscall_fread(int a, int b, int c, int d) {
     char *name = process_string(a);    // ファイル名
     char *buf = process_buffer(b, c);  // 読み込み先
     int length;                        // 読み込んだバイト数
     enum FatResult status;             // 読み込みの結果
 
-    // 名前と読み込み先のどちらかのポインタが無効であれば読み込めない
-    if (name == nullptr || buf == nullptr) {
+    // 名前と読み込み先のどちらかのポインタが無効であるか，読み始める位置が負であれば読み込めない
+    if (name == nullptr || buf == nullptr || d < 0) {
         return SYSCALL_ERR_INVALID;
     }
 
-    // 内容を丸ごと読み込む
-    status = fat_read_file(process_table[process_current].cwd_cluster, name, buf, c, &length);
+    // 読み始める位置から，読み込み先に収まるだけ読み込む
+    status = fat_read_file(process_table[process_current].cwd_cluster, name, buf, c, d, &length);
 
     // 読み込めなければ，失敗を返す
     if (status != FAT_OK) {
@@ -676,6 +675,7 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
     int a;                                                          // 1つ目の引数
     int b;                                                          // 2つ目の引数
     int c;                                                          // 3つ目の引数
+    int d;                                                          // 4つ目の引数
     int result;                                                     // 戻り値
 
     // 並べた値を読めなければ，戻り値も書き込めないため，何もせずに戻る
@@ -695,6 +695,7 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
     a = args[SYSCALL_ARG_A];
     b = args[SYSCALL_ARG_B];
     c = args[SYSCALL_ARG_C];
+    d = args[SYSCALL_ARG_D];
 
     // 番号に対応する機能を実行する
     // (エラーを表示するかどうかはプロセスが決めるため，ここではエラーをコンソールへ出さない)
@@ -704,9 +705,9 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
             result = syscall_filesize(a);
             break;
 
-        // ファイルの内容を丸ごと読み込む
+        // 位置を指定してファイルの内容を読み込む
         case SYS_FREAD:
-            result = syscall_fread(a, b, c);
+            result = syscall_fread(a, b, c, d);
             break;
 
         // ファイルの内容を丸ごと書き込む
