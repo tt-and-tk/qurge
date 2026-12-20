@@ -1170,13 +1170,15 @@ enum FatResult fat_read(struct FatFile *file, unsigned char **data, int *length)
     return FAT_OK;
 }
 
-// ディレクトリにあるファイルの内容のうち，指定した位置からの一部を読み込み先へ書き写す
+// ディレクトリにあるファイルの内容のうち，指定した位置からの一部を書き写す先へ書き写す
+// ファイルを読むため，fat_sectorの内容が置き換わる
 // dir_cluster: ファイルを探すディレクトリの開始クラスタ
 // file_name: "NAME.EXT"形式のファイル名
-// buf・size: 書き写す先と，書き写すバイト数の上限．ヌル終端は付けない
+// buf: 書き写す先．ヌル終端は付けない
+// size: 書き写すバイト数の上限
 // position: 読み始める位置(ファイルの先頭からのバイト数)．ファイルの大きさ以上であれば，0バイトを書き写す
 // length: 書き写したバイト数の書き込み先
-// 戻り値: FAT_OK / 失敗の理由(読み出しの途中で失敗した場合は，bufに書き写した内容が途中のまま残る)
+// 戻り値: FAT_OK / 失敗の理由(読み出しの途中で失敗した場合は，書き写す先に書き写した内容が途中のまま残る)
 enum FatResult fat_read_file(unsigned int dir_cluster, char *file_name, char *buf, unsigned int size, unsigned int position, int *length) {
     struct FatEntry entry;    // 読み出すファイルのエントリ
     struct FatFile file;      // 読み出し中のファイルの位置
