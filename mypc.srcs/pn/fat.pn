@@ -64,7 +64,6 @@ enum FatResult {
     FAT_ERR_NOT_DIR,        // ディレクトリに対する操作(検索・削除)を，ファイルに行おうとした
     FAT_ERR_NOT_EMPTY,      // 削除しようとしたディレクトリに，ファイル・ディレクトリが残っている
     FAT_ERR_PATH_TOO_LONG,  // 絶対パスが，格納先の配列に収まらない
-    FAT_ERR_TOO_LARGE,      // ファイルの内容が読み込み先に収まらない
 };
 
 // MBR(セクタ0)の形式
@@ -162,11 +161,15 @@ struct FatEntry {
 struct FatFile {
     unsigned int cluster;    // 読んでいるクラスタ
     unsigned int sector;     // クラスタ内で次に読むセクタの位置
+    int offset;              // 次に読むセクタの中で，内容を返し始めるバイト位置
     unsigned int remaining;  // まだ読んでいないバイト数
 };
 
 // セクタの読み書きに使う領域．全ての読み書きで共用するため，カードを読み書きする関数を呼ぶと内容が置き換わる
 static unsigned char fat_sector[SD_BLOCK_SIZE];
+
+// fat_sectorに読み込んであるFATのセクタの位置として，FATのセクタを読み込んでいないことを表す値(どのセクタの位置とも一致しない)
+static const unsigned int FAT_SECTOR_NONE = 0xffffffff;
 
 // マウントしたファイルシステムの情報(fat_mountが設定する)
 static int fat_mounted = 0;                   // ファイルシステムをマウントしているか(0:未マウント，1:マウント済み)．起動直後はまだマウントしていないため0から始める
@@ -451,17 +454,41 @@ enum FatResult fat_mount(void) {
     return fat_parse_bpb(fs_start);
 }
 
-// clusterの次のクラスタをnextへ返す．clusterがチェーンの最後であればFAT_ENDを返す
-static enum FatResult fat_next_cluster(unsigned int cluster, unsigned int *next) {
-    unsigned int value;  // clusterのFATの値
+// クラスタのFATの値を含むFATのセクタを，fat_sectorへ読み込む
+// fat_sectorをほかの読み書きに使った後は，loadedが指す値をFAT_SECTOR_NONEにしてから呼ぶ
+// loaded: fat_sectorに読み込んであるFATのセクタの，FATの先頭から数えた位置．同じ位置のセクタであれば読み直さない(連続するクラスタの値は同じセクタに並ぶため，続けて調べる際に読む回数を減らせる)．読み込めば，読み込んだセクタの位置に書き換える
+// 戻り値: FAT_OK(読み込んだか，読み込んであった) / FAT_ERR_READ(カードから読み出せなかった)
+static enum FatResult fat_load_fat_sector(unsigned int cluster, unsigned int *loaded) {
+    unsigned int index = cluster >> FAT_ENTRIES_PER_SECTOR_SHIFT;  // 値を含むセクタの，FATの先頭から数えた位置(値はクラスタ番号順に並ぶため，番号から決まる)
 
-    // FATの値はクラスタ番号順に並ぶため，番号から値を含むセクタとその中の位置が決まる
-    if (sd_read_block(fat_start + (cluster >> FAT_ENTRIES_PER_SECTOR_SHIFT), fat_sector) == 0) {
+    // 読み込んであるセクタであれば，読み直さない
+    if (index == *loaded) {
+        return FAT_OK;
+    }
+
+    // 値を含むセクタを読み込む
+    if (sd_read_block(fat_start + index, fat_sector) == 0) {
         return FAT_ERR_READ;
     }
 
-    // 値の上位4ビットは予約のため，クラスタ番号を表す下位28ビットだけを取り出す
-    value = fat_read_u32((cluster & (FAT_ENTRIES_PER_SECTOR - 1)) * FAT_ENTRY_SIZE) & FAT_CLUSTER_MASK;
+    // 読み込んだセクタの位置を控える
+    *loaded = index;
+    return FAT_OK;
+}
+
+// fat_sectorに読み込んであるFATのセクタから，クラスタのFATの値のうちクラスタ番号を表す下位28ビットを返す
+// クラスタの値を含むFATのセクタを，fat_sectorへ読み込んでから呼ぶ
+static unsigned int fat_cluster_value(unsigned int cluster) {
+    // 値の上位4ビットは予約のため，下位28ビットだけを取り出す
+    return fat_read_u32((cluster & (FAT_ENTRIES_PER_SECTOR - 1)) * FAT_ENTRY_SIZE) & FAT_CLUSTER_MASK;
+}
+
+// fat_sectorに読み込んであるFATのセクタから，クラスタチェーンでクラスタの次にあるクラスタを求める
+// クラスタの値を含むFATのセクタを，fat_sectorへ読み込んでから呼ぶ
+// next: 次のクラスタの書き込み先
+// 戻り値: FAT_OK / FAT_END(クラスタがチェーンの最後) / FAT_ERR_BROKEN(FATの値が実在するクラスタを指さず，チェーンが壊れている)
+static enum FatResult fat_next_cluster_loaded(unsigned int cluster, unsigned int *next) {
+    unsigned int value = fat_cluster_value(cluster);  // clusterのFATの値
 
     // チェーンの終わりを表す値であれば，次のクラスタは無い
     if (value >= FAT_CLUSTER_END) {
@@ -476,6 +503,26 @@ static enum FatResult fat_next_cluster(unsigned int cluster, unsigned int *next)
     // 実在するクラスタであれば次のクラスタとして返す
     *next = value;
     return FAT_OK;
+}
+
+// クラスタチェーンで，クラスタの次にあるクラスタを求める
+// FATのセクタを読むため，fat_sectorの内容が置き換わる
+// next: 次のクラスタの書き込み先
+// 戻り値: FAT_OK / FAT_END(クラスタがチェーンの最後) / 失敗の理由
+static enum FatResult fat_next_cluster(unsigned int cluster, unsigned int *next) {
+    unsigned int loaded = FAT_SECTOR_NONE;  // fat_sectorに読み込んであるFATのセクタの位置(fat_sectorはほかの読み書きにも使うため，読み込んでいないものから始める)
+    enum FatResult status;                  // FATのセクタを読み込んだ結果
+
+    // clusterの値を含むFATのセクタを読み込む
+    status = fat_load_fat_sector(cluster, &loaded);
+
+    // 読み込めなければ，その理由を返す
+    if (status != FAT_OK) {
+        return status;
+    }
+
+    // 読み込んだセクタから次のクラスタを求める
+    return fat_next_cluster_loaded(cluster, next);
 }
 
 // クラスタチェーン上のセクタ番号sectorを，同じチェーンの次のセクタへ進める．sectorがチェーンの最後のセクタであればFAT_ENDを返す
@@ -976,8 +1023,16 @@ enum FatResult fat_find_by_index(unsigned int dir_cluster, unsigned int index, s
     return status;
 }
 
-// entryのファイルを先頭から読み出せるようfileを設定する
-enum FatResult fat_open(struct FatEntry *entry, struct FatFile *file) {
+// ファイルを，指定した位置から読み出せるよう開く
+// 読み始める位置まで進むためにFATを読むため，fat_sectorの内容が置き換わる
+// position: 読み始める位置(ファイルの先頭からのバイト数)．ファイルの大きさ以上であれば，最初のfat_readがFAT_ENDを返す
+// file: 読み出し中のファイルの位置の書き込み先．fat_readに渡して内容を読む
+// 戻り値: FAT_OK / 失敗の理由
+enum FatResult fat_open(struct FatEntry *entry, unsigned int position, struct FatFile *file) {
+    unsigned int skip;                      // 読み始める位置を含むクラスタまでに，チェーンを進むクラスタの数
+    unsigned int loaded = FAT_SECTOR_NONE;  // fat_sectorに読み込んであるFATのセクタの位置(fat_sectorはほかの読み書きにも使うため，読み込んでいないものから始める)
+    enum FatResult status;                  // FAT32の各関数の結果
+
     // マウントしていなければ，クラスタの位置が分からない
     if (fat_mounted == 0) {
         return FAT_ERR_NOT_MOUNTED;
@@ -993,28 +1048,73 @@ enum FatResult fat_open(struct FatEntry *entry, struct FatFile *file) {
         return FAT_ERR_BROKEN;
     }
 
-    // 読み出す位置を開始クラスタの先頭セクタに置き，まだ読んでいないバイト数をファイル全体の大きさにする
+    // 読み出す位置を開始クラスタの先頭セクタに置く
     file->cluster = entry->cluster;
     file->sector = 0;
-    file->remaining = entry->size;
+    file->offset = 0;
+
+    // 読み始める位置がファイルの大きさ以上であれば，読み残しを0にする(読み始める位置を含むクラスタはチェーンに無いため，たどらない)
+    if (position >= entry->size) {
+        file->remaining = 0;
+        return FAT_OK;
+    }
+
+    // 読み始める位置を含むクラスタまでに進むクラスタの数を求める
+    skip = position >> (SD_BLOCK_SHIFT + fat_cluster_shift);
+
+    // チェーンはクラスタの数より長くならないため，それ以上進む位置はサイズの記録が壊れている(循環したチェーンを辿り続けないため)
+    if (skip >= fat_cluster_count) {
+        return FAT_ERR_BROKEN;
+    }
+
+    // 読み始める位置を含むクラスタまで，チェーンを1クラスタずつ進む
+    for (unsigned int n = 0; n < skip; n++) {
+        // 今のクラスタの値を含むFATのセクタを読み込む(連続するクラスタの値は同じセクタに並ぶため，読み込んであれば読み直さない)
+        status = fat_load_fat_sector(file->cluster, &loaded);
+
+        // 読み込めれば，次のクラスタへ進む
+        if (status == FAT_OK) {
+            status = fat_next_cluster_loaded(file->cluster, &file->cluster);
+        }
+
+        // 読み始める位置はファイルの大きさ未満のため，チェーンが先に終わるのはサイズの記録とチェーンが食い違っている
+        if (status == FAT_END) {
+            return FAT_ERR_BROKEN;
+        }
+
+        // 読み込めないか，次のクラスタを求められなければ，その理由を返す
+        if (status != FAT_OK) {
+            return status;
+        }
+    }
+
+    // 読み始める位置を，クラスタ内のセクタとセクタ内のバイト位置に分ける(クラスタ長とセクタ長は2のべき乗のため，下位ビットで求まる)
+    file->sector = (position >> SD_BLOCK_SHIFT) & (fat_sectors_per_cluster - 1);
+    file->offset = position & (SD_BLOCK_SIZE - 1);
+
+    // まだ読んでいないバイト数を，読み始める位置からファイルの終わりまでにする
+    file->remaining = entry->size - position;
 
     // 開けたことを返す
     return FAT_OK;
 }
 
-// fileの次の1セクタを読み込み，内容の先頭の番地をdataへ，そのうちファイルの内容にあたるバイト数をlengthへ返す．全て読み終えていればFAT_ENDを返す
-// dataが指す内容は，カードを読み書きする関数を次に呼ぶと置き換わる(全ての読み書きでセクタの領域を共用するため)．呼び出し元は書き換えないこと
-// 読み終わりはクラスタチェーンの終わりではなく残りのバイト数で判定する(最後のクラスタの残りのセクタには内容が無いため)
+// 開いたファイルの次の1セクタを読み込み，そのうち読み出す位置からのファイルの内容の先頭の番地とバイト数を求める
+// 求めた番地が指す内容は，カードを読み書きする関数を次に呼ぶと置き換わる(全ての読み書きでセクタの領域を共用するため)．呼び出し元は書き換えないこと
+// data: 内容の先頭の番地の書き込み先．先頭(位置0)から開いたファイルでは，常にセクタの先頭を指し，4バイト境界にそろう．途中の位置から開いたファイルでは，最初に読むセクタだけセクタの途中を指す
+// length: 内容のバイト数の書き込み先
+// 戻り値: FAT_OK / FAT_END(全て読み終えている) / 失敗の理由
 enum FatResult fat_read(struct FatFile *file, unsigned char **data, int *length) {
-    unsigned int next;      // 次のクラスタ
-    enum FatResult status;  // 次のクラスタを求めた結果
+    unsigned int next;       // 次のクラスタ
+    enum FatResult status;   // 次のクラスタを求めた結果
+    unsigned int available;  // 読み込んだセクタのうち，読み出す位置からセクタの終わりまでのバイト数
 
     // マウントしていなければ，クラスタの位置が分からない
     if (fat_mounted == 0) {
         return FAT_ERR_NOT_MOUNTED;
     }
 
-    // 読み残しが無ければ読み終えている
+    // 読み残しが無ければ読み終えている(最後のクラスタの残りのセクタには内容が無いため，クラスタチェーンの終わりではなく残りのバイト数で判定する)
     if (file->remaining == 0) {
         return FAT_END;
     }
@@ -1047,14 +1147,20 @@ enum FatResult fat_read(struct FatFile *file, unsigned char **data, int *length)
     // 位置を次のセクタへ進める
     file->sector++;
 
-    // 読み込んだ内容の先頭の番地を返す
-    *data = fat_sector;
+    // 読み込んだセクタのうち，読み出す位置からの内容の先頭の番地を返す
+    *data = &fat_sector[file->offset];
 
-    // 最後のセクタは残りのバイト数だけが内容にあたる
-    if (file->remaining < SD_BLOCK_SIZE) {
+    // 読み出す位置からセクタの終わりまでのバイト数を求める
+    available = SD_BLOCK_SIZE - file->offset;
+
+    // 次のセクタは先頭から読み出す
+    file->offset = 0;
+
+    // ファイルの終わりを含むセクタは，残りのバイト数だけが内容にあたる
+    if (file->remaining < available) {
         *length = file->remaining;
     } else {
-        *length = SD_BLOCK_SIZE;
+        *length = available;
     }
 
     // 読んだ分を読み残しから差し引く
@@ -1064,15 +1170,22 @@ enum FatResult fat_read(struct FatFile *file, unsigned char **data, int *length)
     return FAT_OK;
 }
 
-// 開始クラスタがdir_clusterのディレクトリにある"NAME.EXT"形式のファイル名file_nameのファイルの内容を，bufへ丸ごと書き写し，そのバイト数をlengthへ返す(ヌル終端は付けない)
-// 内容がsizeバイトを超えればFAT_ERR_TOO_LARGEを返し，bufへは何も書かない．読み出しの途中で失敗した場合は，bufに書き写した内容が途中のまま残る
-enum FatResult fat_read_file(unsigned int dir_cluster, char *file_name, char *buf, unsigned int size, int *length) {
-    struct FatEntry entry;  // 読み出すファイルのエントリ
-    struct FatFile file;    // 読み出し中のファイルの位置
-    unsigned char *data;    // 読み込んだセクタの内容の先頭
-    int sector_length;      // 読み込んだセクタのうち内容にあたるバイト数
-    enum FatResult status;  // FAT32の各関数の結果
-    int copied = 0;         // bufへ書き写したバイト数
+// ディレクトリにあるファイルの内容のうち，指定した位置からの一部を書き写す先へ書き写す
+// ファイルを読むため，fat_sectorの内容が置き換わる
+// dir_cluster: ファイルを探すディレクトリの開始クラスタ
+// file_name: "NAME.EXT"形式のファイル名
+// buf: 書き写す先．ヌル終端は付けない
+// size: 書き写すバイト数の上限
+// position: 読み始める位置(ファイルの先頭からのバイト数)．ファイルの大きさ以上であれば，0バイトを書き写す
+// length: 書き写したバイト数の書き込み先
+// 戻り値: FAT_OK / 失敗の理由(読み出しの途中で失敗した場合は，書き写す先に書き写した内容が途中のまま残る)
+enum FatResult fat_read_file(unsigned int dir_cluster, char *file_name, char *buf, unsigned int size, unsigned int position, int *length) {
+    struct FatEntry entry;    // 読み出すファイルのエントリ
+    struct FatFile file;      // 読み出し中のファイルの位置
+    unsigned char *data;      // 読み込んだセクタのうち，書き写す内容の先頭
+    int sector_length;        // 読み込んだセクタのうち，書き写す内容のバイト数
+    enum FatResult status;    // FAT32の各関数の結果
+    unsigned int copied = 0;  // bufへ書き写したバイト数
 
     // 名前からファイルを探す
     status = fat_find_file(dir_cluster, file_name, &entry);
@@ -1082,28 +1195,22 @@ enum FatResult fat_read_file(unsigned int dir_cluster, char *file_name, char *bu
         return status;
     }
 
-    // 途中まで書き写してから収まらないと分かることの無いよう，読み始める前に大きさを確かめる
-    if (entry.size > size) {
-        return FAT_ERR_TOO_LARGE;
-    }
-
-    // 先頭から読み出せるよう開く
-    status = fat_open(&entry, &file);
+    // 読み始める位置から読み出せるよう開く
+    status = fat_open(&entry, position, &file);
 
     // 開けなければ，その理由を返す
     if (status != FAT_OK) {
         return status;
     }
 
-    // 1セクタずつ読み込み，全て読み終えるまで書き写す
-    while (1) {
+    // sizeバイトを書き写すまで，1セクタずつ読み込んで書き写す(書き写した後に確かめると，sizeに達していても次のセクタを読むため，読む前に確かめる)
+    while (copied < size) {
         // 次の1セクタを読み込む
         status = fat_read(&file, &data, &sector_length);
 
-        // 全て読み終えていれば，書き写したバイト数を返す
+        // 全て読み終えていれば，書き写すのを終える
         if (status == FAT_END) {
-            *length = copied;
-            return FAT_OK;
+            break;
         }
 
         // 読み込めなければ，その理由を返す
@@ -1111,12 +1218,16 @@ enum FatResult fat_read_file(unsigned int dir_cluster, char *file_name, char *bu
             return status;
         }
 
-        // 内容を1バイトずつ書き写す(bufは4バイト境界にそろうとは限らないため，4バイト単位では写さない)
-        for (int i = 0; i < sector_length; i++) {
+        // 内容のうちsizeバイトに収まる分を1バイトずつ書き写す(bufは4バイト境界にそろうとは限らないため，4バイト単位では写さない)
+        for (int i = 0; i < sector_length && copied < size; i++) {
             buf[copied] = data[i];
             copied++;
         }
     }
+
+    // 書き写したバイト数を返す
+    *length = copied;
+    return FAT_OK;
 }
 
 // FSInfoセクタの空きクラスタ数を，「不明」を表す値に書き換える．FATを書き換える前に呼ぶ
@@ -1188,28 +1299,21 @@ static enum FatResult fat_set_cluster(unsigned int cluster, unsigned int value) 
 // prevが0であれば，確保したクラスタだけから成る新しいクラスタチェーンを作る(つなぐ先は呼び出し元が決める)
 static enum FatResult fat_alloc_cluster(unsigned int prev, unsigned int *cluster) {
     unsigned int candidate = fat_next_free;  // 空きかどうかを調べる対象のクラスタの番号
-    unsigned int index;                      // candidateの値を含むFATのセクタの，FATの先頭から数えた位置
-    unsigned int loaded = 0xffffffff;        // fat_sectorに読み込んであるFATのセクタの位置(まだ読んでいなければ，どのセクタの位置とも一致しない値)
-    enum FatResult status;                   // FATの書き換えの結果
+    unsigned int loaded = FAT_SECTOR_NONE;   // fat_sectorに読み込んであるFATのセクタの位置(fat_sectorはほかの読み書きにも使うため，読み込んでいないものから始める)
+    enum FatResult status;                   // FATのセクタの読み込みと書き換えの結果
 
     // 前回確保したクラスタから，全クラスタを1周するまで調べる(毎回先頭から調べると，使用中のクラスタの値を何度も読み直すため)
     for (unsigned int n = 0; n < fat_cluster_count; n++) {
-        // 調べるクラスタの値を含むFATのセクタの位置を求める
-        index = candidate >> FAT_ENTRIES_PER_SECTOR_SHIFT;
+        // 調べるクラスタの値を含むFATのセクタを読み込む(1セクタに並ぶ値はまとめて調べられるため，読み込んであれば読み直さない)
+        status = fat_load_fat_sector(candidate, &loaded);
 
-        // 1セクタに並ぶ値はまとめて調べられるため，セクタが変わるときだけ読み込む
-        if (index != loaded) {
-            // 調べるクラスタの値を含むセクタを読み込む
-            if (sd_read_block(fat_start + index, fat_sector) == 0) {
-                return FAT_ERR_READ;
-            }
-
-            // 読み込んだセクタの位置を控える
-            loaded = index;
+        // 読み込めなければ，その理由を返す
+        if (status != FAT_OK) {
+            return status;
         }
 
-        // 値の上位4ビットは予約のため，下位28ビットで空きかどうかを判定する
-        if ((fat_read_u32((candidate & (FAT_ENTRIES_PER_SECTOR - 1)) * FAT_ENTRY_SIZE) & FAT_CLUSTER_MASK) == FAT_CLUSTER_FREE) {
+        // 空きクラスタであれば確保する
+        if (fat_cluster_value(candidate) == FAT_CLUSTER_FREE) {
             // 見つかった空きクラスタに，チェーンの終わりを表す値を書く
             // 途中で失敗しても使用中のクラスタが空きクラスタを指さないよう，終わりを表す値を書いてからつなぐ
             status = fat_set_cluster(candidate, FAT_CLUSTER_LAST);
@@ -1349,7 +1453,7 @@ static enum FatResult fat_store_entry(struct FatEntry *entry, int modified) {
 // ファイルの削除と，名前の変更で古い長いファイル名のエントリを消す際に使う
 static enum FatResult fat_mark_deleted(unsigned int sector, int offset, int count) {
     unsigned int current = sector;  // 印を付けているセクタの番号
-    int position = offset;          // そのセクタ内で次に印を付けるエントリの位置
+    int current_offset = offset;    // そのセクタ内で次に印を付けるエントリの位置
     int remaining = count;          // まだ印を付けていないエントリの数
     enum FatResult status;          // 次のセクタを求めた結果
 
@@ -1361,12 +1465,12 @@ static enum FatResult fat_mark_deleted(unsigned int sector, int offset, int coun
         }
 
         // セクタに含まれる分のエントリに，削除済みの印を付ける
-        while (remaining > 0 && position < SD_BLOCK_SIZE) {
+        while (remaining > 0 && current_offset < SD_BLOCK_SIZE) {
             // 名前の先頭を削除済みの印にする
-            fat_sector[position + DIR_NAME] = DIR_DELETED;
+            fat_sector[current_offset + DIR_NAME] = DIR_DELETED;
 
             // 次のエントリへ進み，まだ印を付けていないエントリの数を減らす
-            position += DIR_ENTRY_SIZE;
+            current_offset += DIR_ENTRY_SIZE;
             remaining--;
         }
 
@@ -1394,7 +1498,7 @@ static enum FatResult fat_mark_deleted(unsigned int sector, int offset, int coun
         }
 
         // 次のセクタでは先頭のエントリから印を付ける
-        position = 0;
+        current_offset = 0;
     }
 }
 
@@ -2172,9 +2276,6 @@ void fat_print_error(enum FatResult status) {
         break;
     case FAT_ERR_PATH_TOO_LONG:
         console_print("path too long\n");
-        break;
-    case FAT_ERR_TOO_LARGE:
-        console_print("file too large\n");
         break;
     default:
         console_print("unexpected error\n");

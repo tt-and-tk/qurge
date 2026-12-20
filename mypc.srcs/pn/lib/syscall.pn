@@ -14,15 +14,16 @@ int filesize(char *name) {
     return syscall(SYS_FILESIZE, (int)name, 0, 0, 0);
 }
 
-// 呼んだプロセスのカレントディレクトリにあるファイルの内容を丸ごと読み込み，そのバイト数を返す
+// 呼んだプロセスのカレントディレクトリにあるファイルの内容を，読み始める位置から読み込み先に収まるだけ読み込み，そのバイト数を返す
+// 呼ぶたびにファイルを探して先頭からたどるため，読む合間にファイルが書き換えられると，新旧の内容が混ざりうる
 // name: 読み込むファイルの名前
 // buf: 内容を読み込む，sizeバイトの配列(ヌル終端は付けない)
 //   大きな配列は，スタックを使い切らないよう呼び出し側のグローバル変数として確保して渡す
-// 戻り値: 読み込んだバイト数 / エラー(bufへは何も読み込まない．内容がsizeバイトを超えればSYSCALL_ERR_TOO_LARGE)
-// ただし，ファイルの内容を読み込む途中で失敗したときは，bufに途中までの内容が残る
-int fread(char *name, char *buf, int size) {
+// position: 読み始める位置(ファイルの先頭からのバイト数)
+// 戻り値: 読み込んだバイト数(sizeより少なければファイルの末尾に達した．positionがファイルの大きさ以上なら0) / エラー(bufへは何も読み込まない．ただし，読み込む途中で失敗したときは，bufに途中までの内容が残る)
+int fread(char *name, char *buf, int size, int position) {
     // 番号SYS_FREADのシステムコールを呼び出す
-    return syscall(SYS_FREAD, (int)name, (int)buf, size, 0);
+    return syscall(SYS_FREAD, (int)name, (int)buf, size, position);
 }
 
 // 呼んだプロセスのカレントディレクトリにあるファイルの内容を丸ごと置き換える(ファイルが無ければ作成する)

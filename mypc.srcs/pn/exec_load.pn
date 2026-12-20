@@ -56,7 +56,7 @@ static int exec_load_file(struct FatEntry *entry, int *process) {
     unsigned int *dst;                 // 次に書き込む領域の位置
 
     // 実行ファイルを先頭から読み出せるよう開く
-    status = fat_open(entry, &file);
+    status = fat_open(entry, 0, &file);
 
     // 開けなければ，その理由を返す
     if (status != FAT_OK) {

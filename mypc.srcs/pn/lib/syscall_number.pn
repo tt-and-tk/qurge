@@ -17,7 +17,7 @@ const int SYSCALL_ARGS_SIZE = 24;  // 並べる値全体のバイト数
 // 各機能の番号
 enum SyscallNumber {
     SYS_FILESIZE,  // ファイルの大きさ(バイト数)を返す(a: 名前)
-    SYS_FREAD,     // ファイルの内容を丸ごと読み込み，そのバイト数を返す(a: 名前，b: 読み込み先，c: 読み込み先のバイト数)
+    SYS_FREAD,     // ファイルの内容を読み始める位置から読み込み先に収まるだけ読み込み，そのバイト数を返す．位置がファイルの大きさ以上なら0を返す(a: 名前，b: 読み込み先，c: 読み込み先のバイト数，d: 読み始める位置)
     SYS_FWRITE,    // ファイルの内容を丸ごと置き換え，0を返す．ファイルが無ければ作成する(a: 名前，b: 書き込む内容，c: そのバイト数)
     SYS_READ,      // コンソールから1行を受け取ってヌル終端付きで格納し，格納した文字数を返す(a: 格納先，b: 格納先のバイト数)
     SYS_WRITE,     // バイト列をコンソールへ出力し，0を返す(a: 出力するバイト列，b: そのバイト数)
@@ -93,7 +93,7 @@ struct ProcessInfo {
 // エラーを表す戻り値
 const int SYSCALL_ERR_UNKNOWN = -1;              // 未定義の番号を渡した
 const int SYSCALL_ERR_INVALID = -2;              // 引数の値が不正(番地が領域の外を指すか，intを書き込む番地が4の倍数でないか，番地以外の引数に，機能が受け付けない値を渡した)
-const int SYSCALL_ERR_TOO_LARGE = -3;            // 機能が書き込む値が読み込み先・格納先に収まらないか，ファイルの大きさがintで表せない
+const int SYSCALL_ERR_TOO_LARGE = -3;            // 機能が書き込む値が格納先に収まらないか，ファイルの大きさがintで表せない
 const int SYSCALL_ERR_NOT_FOUND = -4;            // 指定した名前のファイル・ディレクトリが無い
 const int SYSCALL_ERR_IS_DIR = -5;               // 指定した名前がディレクトリを指す
 const int SYSCALL_ERR_BAD_NAME = -6;             // 名前が8.3形式に収まらないか，名前に使えない文字を含む

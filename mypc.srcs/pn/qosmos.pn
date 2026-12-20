@@ -152,7 +152,7 @@ static int handle_cat(int pos) {
 
     // 見つかれば，そのファイルを開く
     if (status == FAT_OK) {
-        status = fat_open(&entry, &file);
+        status = fat_open(&entry, 0, &file);
     }
 
     // 探せないか開けなければ，その理由を出力して失敗を返す
