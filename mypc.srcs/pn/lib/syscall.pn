@@ -2,7 +2,7 @@
 // システムコールは，Pynesisの組み込み関数syscall(番号, 引数4つ)で呼ぶ．使わない引数には0を渡し，ポインタはintへキャストして渡す
 // 関数が返す値は，0以上が成功，負の値がエラー(値の意味はsyscall_number.pnのSYSCALL_ERR_*)を表す
 // ファイル・ディレクトリの名前を受け取る関数には，呼んだプロセスのカレントディレクトリの直下の"NAME.EXT"形式の名前を渡す(パスは指定できない)
-// コンソールを扱う関数は，シェルと同じコンソール(telnetで接続した端末と，UARTで接続した端末の2つで共有する入出力)を使う
+// コンソールを扱う関数は，カーネルのシェルと同じコンソール(telnetで接続した端末と，UARTで接続した端末の2つで共有する入出力)を使う
 #pragma once
 #include "syscall_number.pn"
 
@@ -31,7 +31,7 @@ int fread(char *name, char *buf, int size, int position) {
 // data: 書き込む内容の，lengthバイトのバイト列
 // 戻り値: 0(置き換えた) / エラー(ファイルは元の内容のまま)
 // ただし，ファイルが無かったときは，作成した空のファイルが残ることがある
-// ただし，SYSCALL_ERR_IOのときは，元の内容と新しい内容のどちらになっているか分からないことがある(SDカードへの書き込みに失敗しても，書けている場合があるため)
+// ただし，SYSCALL_ERR_CARD_READ・SYSCALL_ERR_CARD_WRITE・SYSCALL_ERR_BROKENのときは，元の内容と新しい内容のどちらになっているか分からないことがある(SDカードへの書き込みに失敗しても，書けている場合があるため)
 int fwrite(char *name, char *data, int length) {
     // 番号SYS_FWRITEのシステムコールを呼び出す
     return syscall(SYS_FWRITE, (int)name, (int)data, length, 0);
@@ -40,8 +40,8 @@ int fwrite(char *name, char *data, int length) {
 // コンソールから改行までの1行を受け取り，格納した文字数を返す
 // 打った文字の表示と1行の編集はQosmosが行う
 // バックグラウンドのプロセスから呼ぶと，フォアグラウンドのプロセスになるまで戻らない
-// 格納する文字数の上限はsize-1と63の小さい方で，超えた分は捨てる
-// buf: 1行をヌル終端付きで格納する，sizeバイトの配列(改行は格納しない)
+// 格納する文字数の上限はsize-1とLINE_SIZE-1の小さい方で，超えた分は捨てる
+// buf: 1行をヌル終端付きで格納する，sizeバイトの配列(改行は格納しない)．LINE_SIZEバイトあれば，捨てずに受け取れる
 // 戻り値: 格納した文字数 / エラー
 int read(char *buf, int size) {
     // 番号SYS_READのシステムコールを呼び出す
@@ -76,8 +76,8 @@ int print(char *text) {
 // 実行ファイルを子として起動し，子のPIDを返す
 // 子の終わり方は関数waitpidで回収する
 //   終わった子は回収されるまでゾンビとして残り，同時に存在できるプロセスの数に含まれる
-// line: 半角空白で区切ったコマンド名と引数の1行(63文字以内)．先頭のコマンド名と同じ名前の/binの実行ファイルを起動し，区切ったものをargc・argvとして渡す
-//       シェルの組み込みコマンドは起動できず，組み込みコマンドと同じ名前も/binの実行ファイルを指す
+// line: 半角空白で区切ったコマンド名と引数の1行(ヌル終端を含めてLINE_SIZEバイト以内)．先頭のコマンド名と同じ名前の/binの実行ファイルを起動し，区切ったものをargc・argvとして渡す
+//       カーネルのシェルと/bin/shの組み込みコマンドは起動できず，組み込みコマンドと同じ名前も/binの実行ファイルを指す
 // 戻り値: 子のPID(1以上) / エラー(Qosmosはエラーメッセージを出力しない)
 int spawn(char *line) {
     // 番号SYS_SPAWNのシステムコールを呼び出す
@@ -99,7 +99,7 @@ int waitpid(int pid, struct WaitResult *result, enum WaitOption options) {
 
 // プロセスの情報を1件読み，そのPIDを返す
 // 呼ぶたびに先頭から数え直すため，読む合間にプロセスが起動したり削除されたりすると，読み飛ばしや重複が起こりうる
-// index: 何番目か(0から数える)．シェルを除き，呼んだプロセス自身とゾンビを含めて，Qosmosがプロセスを管理する順(PIDの順とは限らない)に数える
+// index: 何番目か(0から数える)．カーネルのシェルを除き，呼んだプロセス自身とゾンビを含めて，Qosmosがプロセスを管理する順(PIDの順とは限らない)に数える
 // info: 読んだプロセスの情報の格納先
 // 戻り値: 読んだプロセスのPID(1以上) / 0(index番目のプロセスが無い) / エラー(0とエラーのとき，infoへは何も格納しない)
 int readproc(int index, struct ProcessInfo *info) {
@@ -116,7 +116,7 @@ int kill(int pid) {
 }
 
 // 呼んだプロセスのカレントディレクトリを変更する
-// 変更するのは呼んだプロセスのカレントディレクトリだけで，シェルとほかのプロセスのカレントディレクトリは変わらない
+// 変更するのは呼んだプロセスのカレントディレクトリだけで，カーネルのシェルとほかのプロセスのカレントディレクトリは変わらない
 // name: 変更先のディレクトリの名前．カレントディレクトリの直下にあるディレクトリの名前のほか，次の名前を指定できる
 //   ".": カレントディレクトリ(変更しない)
 //   "..": 親ディレクトリ(カレントディレクトリがルートディレクトリなら変更しない)
@@ -149,7 +149,7 @@ int readdir(int index, char *buf, int size) {
 // 作成したディレクトリには，"."・".."のエントリを作る
 // name: 作成するディレクトリの名前
 // 戻り値: 0(作成した) / エラー(何も作らない．同じ名前のファイル・ディレクトリが既にあればSYSCALL_ERR_EXISTS)
-// ただし，SYSCALL_ERR_IOのときは作成されていることがある(SDカードへの書き込みに失敗しても，書けている場合があるため)
+// ただし，SYSCALL_ERR_CARD_READ・SYSCALL_ERR_CARD_WRITE・SYSCALL_ERR_BROKENのときは作成されていることがある(SDカードへの書き込みに失敗しても，書けている場合があるため)
 int mkdir(char *name) {
     // 番号SYS_MKDIRのシステムコールを呼び出す
     return syscall(SYS_MKDIR, (int)name, 0, 0, 0);
@@ -158,8 +158,8 @@ int mkdir(char *name) {
 // 呼んだプロセスのカレントディレクトリの直下から，空のディレクトリを削除する
 // 空のディレクトリとは，"."・".."のほかにエントリを持たないディレクトリをいう
 // name: 削除するディレクトリの名前
-// 戻り値: 0(削除した) / エラー(何も削除しない．中身が残っていればSYSCALL_ERR_NOT_EMPTY，シェルかいずれかのプロセスのカレントディレクトリであれば，中身が残っていてもSYSCALL_ERR_BUSY)
-// ただし，SYSCALL_ERR_IOのときは削除されていることがある(SDカードを読み書きできなくなっても，削除までは済んでいる場合があるため)
+// 戻り値: 0(削除した) / エラー(何も削除しない．中身が残っていればSYSCALL_ERR_NOT_EMPTY，カーネルのシェルかいずれかのプロセスのカレントディレクトリであれば，中身が残っていてもSYSCALL_ERR_BUSY)
+// ただし，SYSCALL_ERR_CARD_READ・SYSCALL_ERR_CARD_WRITE・SYSCALL_ERR_BROKENのときは削除されていることがある(SDカードを読み書きできなくなっても，削除までは済んでいる場合があるため)
 int rmdir(char *name) {
     // 番号SYS_RMDIRのシステムコールを呼び出す
     return syscall(SYS_RMDIR, (int)name, 0, 0, 0);
@@ -169,7 +169,7 @@ int rmdir(char *name) {
 // ディレクトリは関数rmdirで削除する
 // name: 削除するファイルの名前
 // 戻り値: 0(削除した) / エラー(何も削除しない．名前がディレクトリを指せばSYSCALL_ERR_IS_DIR)
-// ただし，SYSCALL_ERR_IOのときは削除されていることがある(SDカードを読み書きできなくなっても，削除までは済んでいる場合があるため)
+// ただし，SYSCALL_ERR_CARD_READ・SYSCALL_ERR_CARD_WRITE・SYSCALL_ERR_BROKENのときは削除されていることがある(SDカードを読み書きできなくなっても，削除までは済んでいる場合があるため)
 int unlink(char *name) {
     // 番号SYS_UNLINKのシステムコールを呼び出す
     return syscall(SYS_UNLINK, (int)name, 0, 0, 0);
@@ -181,7 +181,7 @@ int unlink(char *name) {
 // old_name: 変更するファイル・ディレクトリの名前
 // new_name: 新しい名前．元の名前と大文字・小文字だけが異なる名前も指定でき，表示の大文字・小文字はnew_nameの書き方で決まる
 // 戻り値: 0(変更した) / エラー(何も変えない．名前がnew_nameのファイル・ディレクトリがほかに既にあればSYSCALL_ERR_EXISTS)
-// ただし，SYSCALL_ERR_IOのときは，名前が変わっているか，長いファイル名の一部か全部が削除されていることがある(SDカードへの書き込みが失敗と報告されても書けている場合や，複数の書き込みの途中で失敗する場合があるため)
+// ただし，SYSCALL_ERR_CARD_READ・SYSCALL_ERR_CARD_WRITE・SYSCALL_ERR_BROKENのときは，名前が変わっているか，長いファイル名の一部か全部が削除されていることがある(SDカードへの書き込みが失敗と報告されても書けている場合や，複数の書き込みの途中で失敗する場合があるため)
 int rename(char *old_name, char *new_name) {
     // 番号SYS_RENAMEのシステムコールを呼び出す
     return syscall(SYS_RENAME, (int)old_name, (int)new_name, 0, 0);

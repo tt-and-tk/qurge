@@ -1,6 +1,6 @@
 # qurge
 
-このリポジトリは，ハードウェアQurgeのVivadoプロジェクトと，自作OS Qosmosのソースを置く．Qurgeは，CPUを含むハードウェア全体である．Qosmosは，QurgeのROM上で動くOSであり，自作プログラミング言語Pynesisで書く．
+このリポジトリは，ハードウェアQurgeのVivadoプロジェクトと，自作OS Qosmosのソースを置く．Qurgeは，CPUを含むハードウェア全体である．Qosmosは，Qurgeで動くOSであり，自作プログラミング言語Pynesisで書く．
 
 このリポジトリは，PYNQ-Z2(Zynq-7000)上に実装する自作CPUと，それを動かすソフトウェア群(アセンブラ・コンパイラ・OS)からなる自作パソコンのプロジェクトPynthesisの一部である．
 

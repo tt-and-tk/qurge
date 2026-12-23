@@ -1,0 +1,295 @@
+// ユーザーモードで動くシェル/bin/shの本体．コンソールから1行を受け取り，組み込みコマンドか/binの実行ファイルとして実行することを，exitコマンドで終えるまで繰り返す
+// 引数posは，どの関数でも，入力行でのコマンド名の直後の位置を表す
+#include "../lib/args.pn"
+#include "../lib/decimal.pn"
+#include "../lib/exception.pn"
+#include "../lib/syscall.pn"
+
+static const int EXIT_SUCCESS = 0;  // 成功の終了状態
+static const int EXIT_FAILURE = 1;  // 失敗の終了状態
+
+static char input[LINE_SIZE];          // 1行分の入力バッファ
+static char cmd[LINE_SIZE];            // 入力の先頭トークン(コマンド名)
+static struct WaitResult last_result;  // 直前のコマンドの終わり方(組み込みコマンドの成否と，実行ファイルを起動できたかは，終了のシステムコールで終わったものとして表す)
+static int exiting = 0;                // /bin/shを終えるか(0:続ける，1:終える)
+
+// エラーを"<コマンド名>: <メッセージ>"の形式で1行出力する
+// message: メッセージ．末尾に改行を付けない
+static void print_error(char *name, char *message) {
+    // どのコマンドのエラーかが分かるよう，コマンド名を前置して出力する
+    print(name);
+    print(": ");
+    print(message);
+    print("\n");
+}
+
+// 直前のコマンドの終わり方を，終了のシステムコールで終わったものとして記録する
+// status: 終了状態
+static void set_exit_status(int status) {
+    last_result.termination = TERMINATION_EXIT;
+    last_result.exit_status = status;
+    last_result.exception_cause = EXCEPTION_NONE;
+}
+
+// 引数を取らない組み込みコマンドに，引数が指定されていないかを返す
+// 指定されていれば，エラーを出力する
+// 戻り値: 1(指定されていない) / 0(指定されている)
+static int expect_no_args(int pos) {
+    // 引数が指定されていれば，エラーを出力する
+    if (has_extra_args(input, pos)) {
+        print_error(cmd, "too many arguments");
+        return 0;
+    }
+
+    // 引数が指定されていないことを返す
+    return 1;
+}
+
+// echoコマンドとして，コマンド名以降の引数部分をそのまま出力する
+static void handle_echo(int pos) {
+    char text[LINE_SIZE];  // コマンド名を除いた引数部分
+
+    // コマンド名より後ろを丸ごと取り出す
+    extract_text_arg(input, pos, text, LINE_SIZE);
+
+    // 取り出した引数部分に改行を付けて出力する
+    print(text);
+    print("\n");
+
+    // 成功として記録する
+    set_exit_status(EXIT_SUCCESS);
+}
+
+// helpコマンドとして，使えるコマンド名の一覧を出力する
+static void handle_help(int pos) {
+    // 引数が指定されていれば，失敗として記録する
+    if (!expect_no_args(pos)) {
+        set_exit_status(EXIT_FAILURE);
+        return;
+    }
+
+    // /bin/shが受け付けるコマンド名を1行ずつ出力する
+    print("echo\n");
+    print("help\n");
+    print("status\n");
+    print("exit\n");
+
+    // 成功として記録する
+    set_exit_status(EXIT_SUCCESS);
+}
+
+// statusコマンドとして，直前のコマンドの終わり方を1行で出力する
+// 何度実行しても同じ結果を確かめられるよう，エラーの場合も含めて直前のコマンドの終わり方の記録を変えない
+static void handle_status(int pos) {
+    char text[DECIMAL_SIZE];  // 出力する10進数の文字列
+
+    // 引数が指定されていれば，エラーを出力して終える
+    if (!expect_no_args(pos)) {
+        return;
+    }
+
+    // 終わり方の種類に応じた1行を出力する
+    if (last_result.termination == TERMINATION_EXCEPTION) {
+        // 例外で終わっていれば，例外の原因の番号を出力する
+        format_decimal(last_result.exception_cause, text);
+        print("exception ");
+        print(text);
+        print("\n");
+    } else if (last_result.termination == TERMINATION_KILL) {
+        // killで終わっていれば，killで終わったことを出力する
+        print("killed\n");
+    } else {
+        // 終了のシステムコールで終わったか，組み込みコマンドなどの成否であれば，終了状態を出力する
+        format_decimal(last_result.exit_status, text);
+        print(text);
+        print("\n");
+    }
+}
+
+// exitコマンドとして，/bin/shを終えさせる
+static void handle_exit(int pos) {
+    // 引数が指定されていれば，失敗として記録し，/bin/shを続ける
+    if (!expect_no_args(pos)) {
+        set_exit_status(EXIT_FAILURE);
+        return;
+    }
+
+    // このコマンドの処理を終えた後に，/bin/shを終えさせる
+    exiting = 1;
+}
+
+// 実行ファイルを起動できなかった理由を説明するメッセージを返す
+// error: 実行ファイルを起動する関数が返したエラー
+// 戻り値: ヌル終端の文字列(改行は付かない)
+static char *spawn_error_message(int error) {
+    // エラーに対応するメッセージを選ぶ
+    switch (error) {
+    // 名前が'.'を含むか，/binか実行ファイルが無い場合と，名前がファイル名の規則に合わない場合は，組み込みコマンドとも一致しない未対応のコマンドとして扱う
+    case SYSCALL_ERR_NOT_FOUND:
+    case SYSCALL_ERR_BAD_NAME:
+        return "unknown command";
+    // 名前がディレクトリを指す
+    case SYSCALL_ERR_IS_DIR:
+        return "is a directory";
+    // カードから読み出せない
+    case SYSCALL_ERR_CARD_READ:
+        return "cannot read card";
+    // ファイルシステムの記録が壊れている
+    case SYSCALL_ERR_BROKEN:
+        return "broken file system";
+    // 大きさかヘッダが，実行ファイルの形式の条件に合わない
+    case SYSCALL_ERR_NOT_EXECUTABLE:
+        return "invalid executable";
+    // 必要な大きさの領域が空きに収まらない
+    case SYSCALL_ERR_NO_MEMORY:
+        return "not enough memory";
+    // 同時に存在できるプロセスの数が上限に達している
+    case SYSCALL_ERR_TOO_MANY_PROCESSES:
+        return "too many processes";
+    }
+
+    // そのほかのエラー．入力行はカーネルが受け取れる長さで，コマンド名を含むため，どれも起きない
+    return "unexpected error";
+}
+
+// 入力行のコマンド名と同じ名前の/binの実行ファイルを起動する
+// background: 1ならバックグラウンドで起動し，終わるのを待たない．0ならフォアグラウンドで起動し，終わるまで待つ
+static void run_executable(int background) {
+    int pid = spawn(input);  // 起動した子のPIDか，起動できなかった理由のエラー
+
+    // 起動できなければ，その理由を出力し，失敗として記録する
+    if (pid < 0) {
+        print_error(cmd, spawn_error_message(pid));
+        set_exit_status(EXIT_FAILURE);
+        return;
+    }
+
+    // バックグラウンドで起動したなら，成功として記録し，終わるのを待たない
+    if (background) {
+        set_exit_status(EXIT_SUCCESS);
+        return;
+    }
+
+    // 子が終わるまで待ち，その終わり方を受け取る
+    // PIDを指定して待つことで，/bin/shがフォアグラウンドのプロセスであれば，子もフォアグラウンドのプロセスになって1行の入力を受け取れる
+    waitpid(pid, &last_result, WAIT_BLOCK);
+
+    // 例外かkillで終わっていれば，失敗として記録する
+    if (last_result.termination != TERMINATION_EXIT) {
+        last_result.exit_status = EXIT_FAILURE;
+    }
+
+    // 例外で終わっていれば，原因のメッセージを出力する
+    if (last_result.termination == TERMINATION_EXCEPTION) {
+        print_error(cmd, exception_message(last_result.exception_cause));
+    }
+}
+
+// 終わったバックグラウンドの子をすべて回収し，例外で終わった子については原因のメッセージを出力する
+static void reap_children(void) {
+    struct ProcessInfo info;   // 見ているプロセスの情報
+    struct WaitResult result;  // 回収した子の終わり方
+    int index = 0;             // 見ているプロセスが何番目か
+
+    // プロセスを先頭から順に読み，終わった子を回収する
+    // 読む合間にほかのプロセスが起動したり終わったりして読み飛ばした子は，次にこの関数を呼んだときに回収する
+    while (readproc(index, &info) > 0) {
+        // 終わっていなければ，次のプロセスへ進む
+        if (info.state != PROCESS_ZOMBIE) {
+            index++;
+            continue;
+        }
+
+        // 終わったプロセスを回収する．ほかのプロセスの子のため回収できなければ，次のプロセスへ進む
+        if (waitpid(info.pid, &result, WNOHANG) != info.pid) {
+            index++;
+            continue;
+        }
+
+        // 例外で終わっていれば，原因のメッセージを出力する
+        if (result.termination == TERMINATION_EXCEPTION) {
+            print_error(info.name, exception_message(result.exception_cause));
+        }
+
+        // 回収した子が除かれて後ろのプロセスが1つ前に詰まるため，何番目かを進めずに読み直す
+    }
+}
+
+// 入力行のコマンドを実行する
+// background: 1なら，バックグラウンドでの実行を求められた
+static void dispatch(int pos, int background) {
+    void (*handler)(int) = nullptr;  // コマンド名と一致した組み込みコマンドの処理(一致しなければnullptr)
+
+    // コマンド名と一致する組み込みコマンドの処理を選ぶ
+    if (streq(cmd, "echo")) {
+        handler = handle_echo;
+    } else if (streq(cmd, "help")) {
+        handler = handle_help;
+    } else if (streq(cmd, "status")) {
+        handler = handle_status;
+    } else if (streq(cmd, "exit")) {
+        handler = handle_exit;
+    }
+
+    // 組み込みコマンドと一致しなければ，/binの実行ファイルを起動する
+    if (handler == nullptr) {
+        run_executable(background);
+        return;
+    }
+
+    // 組み込みコマンドは/bin/shの中で動くため，バックグラウンドでの実行を求められれば，エラーを出力して実行しない
+    if (background) {
+        print_error(cmd, "cannot run in background");
+
+        // 直前のコマンドの終わり方を変えないstatusコマンドを除き，失敗として記録する
+        if (handler != handle_status) {
+            set_exit_status(EXIT_FAILURE);
+        }
+
+        return;
+    }
+
+    // 組み込みコマンドを実行する
+    handler(pos);
+}
+
+int main(void) {
+    int pos;         // コマンド名の直後の位置(引数の取り出し開始位置)
+    int background;  // 入力行の末尾に'&'があったか(1:あった，0:無かった)
+
+    // コマンドを実行する前の終わり方を，成功とする
+    set_exit_status(EXIT_SUCCESS);
+
+    // exitコマンドで終えるまで，1行受け取るごとに，先頭のトークンをコマンド名として取り出して実行する
+    while (!exiting) {
+        // 前のプロンプトの後に終わったバックグラウンドの子を回収する
+        reap_children();
+
+        // 入力を待つことを示すプロンプトを出力し，1行を受け取る
+        print("> ");
+        read(input, LINE_SIZE);
+
+        // 末尾の'&'を取り除き，'&'があったかを控える
+        background = strip_background(input);
+
+        // '&'を取り除いた行から，コマンド名を取り出す
+        pos = extract_arg(input, 0, cmd, LINE_SIZE);
+
+        // コマンド名と'&'の有無に応じて処理する
+        // '&'もコマンド名も無い行(改行だけ・空白だけの行など)は，何もせず次のプロンプトへ戻る
+        if (cmd[0] != '\0') {
+            // コマンドを実行する
+            dispatch(pos, background);
+        } else if (background) {
+            // '&'だけの行は，実行するコマンドが無いエラーを出力し，失敗として記録する
+            print_error("&", "missing command");
+            set_exit_status(EXIT_FAILURE);
+        }
+    }
+
+    // /bin/shが終わるとゾンビの子が削除されて例外を伝えられなくなるため，終わった子を先に回収する
+    reap_children();
+
+    // 直前のコマンドの成否によらず，/bin/shの終了状態は成功とする
+    return EXIT_SUCCESS;
+}

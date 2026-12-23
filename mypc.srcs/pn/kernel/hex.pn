@@ -2,8 +2,6 @@
 #pragma once
 #include "console.pn"
 
-static const int HEX_WORD_DIGITS = 8;  // 4バイトの値を表す16進数の桁数
-
 // 0〜15の値を16進数1桁の文字へ変換する
 static char hex(int value) {
     // 0〜9は数字，10〜15は英小文字のa〜fで表す
@@ -27,26 +25,6 @@ void print_hex_byte(char value) {
 
     // 終端する
     hex_buf[4] = '\0';
-
-    // 並べた文字列を出力する
-    console_print(hex_buf);
-}
-
-// 4バイトの値を"0x"に続く8桁の16進数の形式で出力する(改行は付けない)
-void print_hex_word(unsigned int value) {
-    char hex_buf[HEX_WORD_DIGITS + 3];  // 出力用の一時バッファ("0x"・8桁・ヌル終端)
-
-    // "0x"を並べる
-    hex_buf[0] = '0';
-    hex_buf[1] = 'x';
-
-    // 上位の4ビットから順に1桁ずつ並べる
-    for (int i = 0; i < HEX_WORD_DIGITS; i++) {
-        hex_buf[2 + i] = hex((value >> ((HEX_WORD_DIGITS - 1 - i) * 4)) & 0x0f);
-    }
-
-    // 終端する
-    hex_buf[HEX_WORD_DIGITS + 2] = '\0';
 
     // 並べた文字列を出力する
     console_print(hex_buf);
