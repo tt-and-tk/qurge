@@ -5,8 +5,8 @@
 #include "../lib/exception.pn"
 #include "../lib/syscall.pn"
 
-static const int EXIT_SUCCESS = 0;  // コマンドが成功した場合(実行ファイルをバックグラウンドで実行する場合は，起動できた場合)の終了状態
-static const int EXIT_FAILURE = 1;  // コマンドがエラーになった場合(実行ファイルをフォアグラウンドで実行する場合は，例外かkillで終わった場合を含む)の終了状態
+static const int EXIT_SUCCESS = 0;  // 成功の終了状態
+static const int EXIT_FAILURE = 1;  // 失敗の終了状態
 
 static char input[LINE_SIZE];          // 1行分の入力バッファ
 static char cmd[LINE_SIZE];            // 入力の先頭トークン(コマンド名)
