@@ -7,9 +7,9 @@
 #pragma once
 #include "console.pn"
 #include "exec_load.pn"
-#include "lib/args.pn"
-#include "lib/exception.pn"
-#include "lib/syscall_number.pn"
+#include "../lib/args.pn"
+#include "../lib/exception.pn"
+#include "../lib/syscall_number.pn"
 #include "process.pn"
 #include "syscall_dispatch.pn"
 

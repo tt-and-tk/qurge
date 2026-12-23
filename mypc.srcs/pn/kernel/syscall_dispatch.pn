@@ -6,8 +6,8 @@
 #include "exec.pn"
 #include "exec_load.pn"
 #include "fat.pn"
-#include "lib/args.pn"
-#include "lib/syscall_number.pn"
+#include "../lib/args.pn"
+#include "../lib/syscall_number.pn"
 #include "process.pn"
 
 // FAT32の各関数が返した失敗を，プロセスへ返すエラーの値に変換して返す

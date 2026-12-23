@@ -4,7 +4,7 @@
 // 領域の中の番地は，命令のフェッチとメモリの読み書きのたびにCPUがメモリの番地へ変換する．カーネルモードで動くQosmosは変換されないため，変換する関数もここに置く
 // 変換する関数は，実行中のプロセスの領域(UBASE・USIZEへ設定した領域)を対象とする(システムコールを処理する間も値が保たれるため)
 #pragma once
-#include "lib/syscall_number.pn"
+#include "../lib/syscall_number.pn"
 
 static const unsigned int PROCESS_MEMORY_BASE = 0x8000;  // プロセス用の範囲の先頭のメモリの番地(カーネル用の範囲の直後．カーネルモードのCALL/RETはカーネル用の範囲にだけ戻り先を積むため，カーネルモードのスタックと重ならない)
 static const unsigned int PROCESS_MEMORY_END = 0x20000;  // プロセス用の範囲の末尾の次のメモリの番地(メモリの容量)

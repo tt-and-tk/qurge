@@ -25,8 +25,8 @@
 // - そのほかのコマンド: IACと種類を表すバイトの2バイトで送り，処理の中断や応答の確認などの指示を表す
 // 例えば，エコーをこちらで行うと申し出るには0xFF 0xFB 0x01(IAC WILL ECHO)を送り，相手は同意すれば0xFF 0xFD 0x01(IAC DO ECHO)を返す
 #pragma once
-#include "lib/decimal.pn"
-#include "lib/syscall_number.pn"
+#include "../lib/decimal.pn"
+#include "../lib/syscall_number.pn"
 #include "tcp.pn"
 #include "network.pn"
 #include "uart.pn"
