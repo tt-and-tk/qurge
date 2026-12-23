@@ -245,6 +245,7 @@ static void dispatch(int pos, int background) {
         if (handler != handle_status) {
             set_exit_status(EXIT_FAILURE);
         }
+
         return;
     }
 
