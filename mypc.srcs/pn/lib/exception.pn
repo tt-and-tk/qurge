@@ -1,0 +1,30 @@
+// 例外の原因を説明するメッセージ．プロセスを終わらせた例外を，カーネルと実行ファイルが同じ文言で伝えるために使う
+#pragma once
+#include "syscall_number.pn"
+
+// 例外の原因を説明するメッセージを返す
+// cause: 例外の原因の番号
+// 戻り値: ヌル終端の文字列(改行は付かない)．定めていない番号には，原因が不明であることを表すメッセージを返す
+char *exception_message(int cause) {
+    // 原因の番号に対応するメッセージを選ぶ
+    switch (cause) {
+    // 範囲外の番地からの命令のフェッチ
+    case EXCEPTION_FETCH:
+        return "instruction fetch out of range";
+    // 不正な命令
+    case EXCEPTION_ILLEGAL:
+        return "invalid instruction";
+    // カーネルモードでだけ許される操作
+    case EXCEPTION_PRIVILEGED:
+        return "privileged operation";
+    // 除数が0の割り算
+    case EXCEPTION_DIVIDE_ZERO:
+        return "division by zero";
+    // 範囲外の番地の読み書き
+    case EXCEPTION_MEMORY:
+        return "memory access out of range";
+    }
+
+    // 定めていない番号
+    return "unknown exception";
+}

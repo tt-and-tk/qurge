@@ -1,0 +1,52 @@
+// 整数を10進数の文字列へ変換する処理
+#pragma once
+
+const int DECIMAL_SIZE = 12;  // 10進数の文字列の格納先に要るバイト数(intで最も長い"-2147483648"とヌル終端の分)
+
+// 整数を，符号付きの10進数の文字列へ変換する
+// text: 文字列をヌル終端付きで格納する，DECIMAL_SIZEバイト以上の配列
+// 戻り値: 格納した文字数(ヌル終端を含まない)
+int format_decimal(int value, char *text) {
+    char reversed[DECIMAL_SIZE];              // 数字を下の桁から順に並べたもの
+    unsigned int rest = (unsigned int)value;  // まだ数字にしていない上位の桁の値
+    int count = 0;                            // reversedに並べた桁数
+    int length = 0;                           // textに書いた文字数
+
+    // 負の数は，符号を書いて絶対値にする
+    if (value < 0) {
+        // 符号を書く
+        text[length] = '-';
+        length++;
+
+        // 符号なしのまま反転して絶対値にする(intの最小値を符号付きで反転すると桁あふれするため)
+        rest = 0 - rest;
+    }
+
+    // 下の桁から1桁ずつ数字にする(値が0でも1桁は出力するため，判定は1桁作った後に行う)
+    while (1) {
+        // 最も下の桁を数字にして並べる
+        reversed[count] = '0' + rest % 10;
+        count++;
+
+        // 数字にした桁を除く
+        rest = rest / 10;
+
+        // 上の桁が残っていなければ終える
+        if (rest == 0) {
+            break;
+        }
+    }
+
+    // 上の桁から順になるよう並べ直す
+    while (count > 0) {
+        count--;
+        text[length] = reversed[count];
+        length++;
+    }
+
+    // 書いた文字列を終端する
+    text[length] = '\0';
+
+    // 書いた文字数を返す
+    return length;
+}

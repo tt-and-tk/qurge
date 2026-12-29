@@ -24,5 +24,9 @@ mypc.srcs/utils_1/
 .claude/worktrees/
 .worktrees/
 
-# Pynesisソースからrom_sv.svを生成する際の中間生成物(アセンブリファイル)
-mypc.srcs/pn/*.pt
+# カーネルのソースからrom_sv.svを生成する際の中間生成物(アセンブリファイル)
+mypc.srcs/pn/kernel/*.pt
+
+# 実行ファイルと，生成する際の中間生成物(アセンブリファイル)．ソースから作り直せる
+mypc.srcs/pn/bin/*
+!mypc.srcs/pn/bin/*.pn
