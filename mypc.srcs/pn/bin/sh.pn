@@ -63,13 +63,13 @@ static char *syscall_error_message(int error) {
     // ファイルシステムの記録が壊れている
     case SYSCALL_ERR_BROKEN:
         return "broken file system";
-    // 大きさかヘッダが，実行ファイルの形式の条件に合わない
+    // 起動するファイルの大きさかヘッダが，実行ファイルの形式の条件に合わない
     case SYSCALL_ERR_NOT_EXECUTABLE:
         return "invalid executable";
-    // 必要な大きさの領域が空きに収まらない
+    // 起動する実行ファイルに必要な大きさの領域が，空きに収まらない
     case SYSCALL_ERR_NO_MEMORY:
         return "not enough memory";
-    // 同時に存在できるプロセスの数が上限に達している
+    // 起動しようとしたが，同時に存在できるプロセスの数が上限に達している
     case SYSCALL_ERR_TOO_MANY_PROCESSES:
         return "too many processes";
     // 同じ名前のファイル・ディレクトリが既にある
@@ -475,7 +475,7 @@ static void dispatch(int pos, int background) {
         return;
     }
 
-    // 組み込みコマンドを実行する
+    // 組み込みコマンドを実行し，その終了状態を求める．バックグラウンドでの実行を求められれば，実行せずに失敗とする
     if (background) {
         // 組み込みコマンドは/bin/shの中で動くため，バックグラウンドでの実行を求められれば，エラーを出力して実行しない
         print_error(cmd, "cannot run in background");
