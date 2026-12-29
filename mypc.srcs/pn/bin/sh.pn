@@ -201,9 +201,10 @@ static int handle_status(int pos) {
 // lsコマンドとして，カレントディレクトリにあるファイル・ディレクトリの名前を1行ずつ出力する
 // 戻り値: EXIT_SUCCESS(成功) / EXIT_FAILURE(エラー)
 static int handle_ls(int pos) {
-    char name[ENTRY_NAME_SIZE];  // 読んだファイル・ディレクトリの名前
-    int type;                    // 読んだものの種類かエラー
-    int index = 0;               // 次に読むものが何番目か
+    char line[LINE_SIZE];  // 出力する1行(名前と，ディレクトリを示す'/'と，改行．名前はENTRY_NAME_SIZEバイト以内のため必ず収まる)
+    int type;              // 読んだものの種類かエラー
+    int length;            // 出力する1行のバイト数
+    int index = 0;         // 次に読むものが何番目か
 
     // 引数が指定されていれば，失敗を返す
     if (!expect_no_args(pos)) {
@@ -211,17 +212,26 @@ static int handle_ls(int pos) {
     }
 
     // ディレクトリの終わりに達するかエラーになるまで，1件ずつ読んで出力する
-    while ((type = readdir(index, name, ENTRY_NAME_SIZE)) > 0) {
-        // 名前を出力する
-        print(name);
+    while ((type = readdir(index, line, LINE_SIZE)) > 0) {
+        // 名前のバイト数を数える
+        length = 0;
+        while (line[length] != '\0') {
+            length++;
+        }
 
         // ディレクトリであれば，ファイルと見分けられるよう末尾に'/'を付ける
         if (type == ENTRY_DIRECTORY) {
-            print("/");
+            line[length] = '/';
+            length++;
         }
 
         // 1件を1行とする
-        print("\n");
+        line[length] = '\n';
+        length++;
+
+        // 1行を出力する
+        // まとめて1回で出力するのは，出力するたびに，telnetで接続した端末への送信の完了を待つためである
+        write(line, length);
 
         // 次の1件へ進む
         index++;
