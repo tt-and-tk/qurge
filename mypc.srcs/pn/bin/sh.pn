@@ -1,5 +1,5 @@
 // ユーザーモードで動くシェル/bin/shの本体．コンソールから1行を受け取り，組み込みコマンドか/binの実行ファイルとして実行することを，exitコマンドで終えるまで繰り返す
-// 引数posは，どの関数でも，入力行でのコマンド名の直後の位置を表す
+// 引数posは，どの関数でも，入力行のうち，まだ取り出していない引数を探し始める位置を表す
 #include "../lib/args.pn"
 #include "../lib/decimal.pn"
 #include "../lib/exception.pn"
@@ -8,10 +8,15 @@
 static const int EXIT_SUCCESS = 0;  // 成功の終了状態
 static const int EXIT_FAILURE = 1;  // 失敗の終了状態
 
-static char input[LINE_SIZE];          // 1行分の入力バッファ
-static char cmd[LINE_SIZE];            // 入力の先頭トークン(コマンド名)
-static struct WaitResult last_result;  // 直前のコマンドの終わり方(組み込みコマンドの成否と，実行ファイルを起動できたかは，終了のシステムコールで終わったものとして表す)
-static int exiting = 0;                // /bin/shを終えるか(0:続ける，1:終える)
+// catコマンドが一度に読み込むバイト数
+// 小さいほど，カードのディレクトリとFATを読み直す回数が増えて遅くなり，大きいほど，/bin/shの占めるメモリが増える
+static const int CAT_BUFFER_SIZE = 4096;
+
+static char input[LINE_SIZE];             // 1行分の入力バッファ
+static char cmd[LINE_SIZE];               // 入力の先頭トークン(コマンド名)
+static char cat_buffer[CAT_BUFFER_SIZE];  // catコマンドが読み込んだファイルの内容
+static struct WaitResult last_result;     // 直前のコマンドの終わり方(組み込みコマンドの成否と，実行ファイルを起動できたかは，終了のシステムコールで終わったものとして表す)
+static int exiting = 0;                   // /bin/shを終えるか(0:続ける，1:終える)
 
 // エラーを"<コマンド名>: <メッセージ>"の形式で1行出力する
 // message: メッセージ．末尾に改行を付けない
@@ -31,6 +36,66 @@ static void set_exit_status(int status) {
     last_result.exception_cause = EXCEPTION_NONE;
 }
 
+// システムコールのエラーを説明するメッセージを返す
+// error: システムコールを呼び出す関数が返したエラー
+// 戻り値: ヌル終端の文字列(改行は付かない)
+static char *syscall_error_message(int error) {
+    // エラーに対応するメッセージを選ぶ
+    switch (error) {
+    // 名前に当たるファイル・ディレクトリが無い
+    case SYSCALL_ERR_NOT_FOUND:
+        return "no such file or directory";
+    // 名前がディレクトリを指す
+    case SYSCALL_ERR_IS_DIR:
+        return "is a directory";
+    // 名前がファイル名の規則に合わない
+    case SYSCALL_ERR_BAD_NAME:
+        return "invalid file name";
+    // カードに空きが無い
+    case SYSCALL_ERR_FULL:
+        return "no space left";
+    // カードから読み出せない
+    case SYSCALL_ERR_CARD_READ:
+        return "cannot read card";
+    // カードへ書き込めない
+    case SYSCALL_ERR_CARD_WRITE:
+        return "cannot write card";
+    // ファイルシステムの記録が壊れている
+    case SYSCALL_ERR_BROKEN:
+        return "broken file system";
+    // 大きさかヘッダが，実行ファイルの形式の条件に合わない
+    case SYSCALL_ERR_NOT_EXECUTABLE:
+        return "invalid executable";
+    // 必要な大きさの領域が空きに収まらない
+    case SYSCALL_ERR_NO_MEMORY:
+        return "not enough memory";
+    // 同時に存在できるプロセスの数が上限に達している
+    case SYSCALL_ERR_TOO_MANY_PROCESSES:
+        return "too many processes";
+    // 同じ名前のファイル・ディレクトリが既にある
+    case SYSCALL_ERR_EXISTS:
+        return "file exists";
+    }
+
+    // そのほかのエラー．/bin/shが正しい引数でシステムコールを呼ぶ限り起きない
+    return "unexpected error";
+}
+
+// システムコールの結果に当たる終了状態を返す
+// エラーであれば，そのメッセージを出力する
+// result: システムコールを呼び出す関数の戻り値．0以上は成功，負の値はエラーを表す
+// 戻り値: EXIT_SUCCESS(成功) / EXIT_FAILURE(エラー)
+static int report_syscall_result(int result) {
+    // エラーであれば，メッセージを出力して失敗を返す
+    if (result < 0) {
+        print_error(cmd, syscall_error_message(result));
+        return EXIT_FAILURE;
+    }
+
+    // 成功を返す
+    return EXIT_SUCCESS;
+}
+
 // 引数を取らない組み込みコマンドに，引数が指定されていないかを返す
 // 指定されていれば，エラーを出力する
 // 戻り値: 1(指定されていない) / 0(指定されている)
@@ -45,8 +110,27 @@ static int expect_no_args(int pos) {
     return 1;
 }
 
+// 引数をちょうど1つ取る組み込みコマンドの，引数を取り出す
+// 引数が無いか2つ以上あれば，エラーを出力する
+// arg: 引数をヌル終端付きで格納する，LINE_SIZEバイトの配列
+// 戻り値: 1(取り出した) / 0(引数が無いか2つ以上ある)
+static int extract_only_arg(int pos, char *arg) {
+    // コマンド名の直後の引数を取り出す
+    pos = extract_arg(input, pos, arg, LINE_SIZE);
+
+    // 引数が無ければ，エラーを出力する
+    if (arg[0] == '\0') {
+        print_error(cmd, "missing argument");
+        return 0;
+    }
+
+    // 取り出した引数の後に引数が残っていれば，エラーを出力し，残っていなければ，取り出したことを返す
+    return expect_no_args(pos);
+}
+
 // echoコマンドとして，コマンド名以降の引数部分をそのまま出力する
-static void handle_echo(int pos) {
+// 戻り値: EXIT_SUCCESS(常に成功する)
+static int handle_echo(int pos) {
     char text[LINE_SIZE];  // コマンド名を除いた引数部分
 
     // コマンド名より後ろを丸ごと取り出す
@@ -56,36 +140,42 @@ static void handle_echo(int pos) {
     print(text);
     print("\n");
 
-    // 成功として記録する
-    set_exit_status(EXIT_SUCCESS);
+    // 成功を返す
+    return EXIT_SUCCESS;
 }
 
 // helpコマンドとして，使えるコマンド名の一覧を出力する
-static void handle_help(int pos) {
-    // 引数が指定されていれば，失敗として記録する
+// 戻り値: EXIT_SUCCESS(成功) / EXIT_FAILURE(エラー)
+static int handle_help(int pos) {
+    // 引数が指定されていれば，失敗を返す
     if (!expect_no_args(pos)) {
-        set_exit_status(EXIT_FAILURE);
-        return;
+        return EXIT_FAILURE;
     }
 
     // /bin/shが受け付けるコマンド名を1行ずつ出力する
     print("echo\n");
     print("help\n");
     print("status\n");
+    print("ls\n");
+    print("cat\n");
+    print("touch\n");
+    print("write\n");
+    print("rm\n");
+    print("mv\n");
     print("exit\n");
 
-    // 成功として記録する
-    set_exit_status(EXIT_SUCCESS);
+    // 成功を返す
+    return EXIT_SUCCESS;
 }
 
 // statusコマンドとして，直前のコマンドの終わり方を1行で出力する
-// 何度実行しても同じ結果を確かめられるよう，エラーの場合も含めて直前のコマンドの終わり方の記録を変えない
-static void handle_status(int pos) {
+// 戻り値: EXIT_SUCCESS(成功) / EXIT_FAILURE(エラー)
+static int handle_status(int pos) {
     char text[DECIMAL_SIZE];  // 出力する10進数の文字列
 
-    // 引数が指定されていれば，エラーを出力して終える
+    // 引数が指定されていれば，失敗を返す
     if (!expect_no_args(pos)) {
-        return;
+        return EXIT_FAILURE;
     }
 
     // 終わり方の種類に応じた1行を出力する
@@ -104,52 +194,177 @@ static void handle_status(int pos) {
         print(text);
         print("\n");
     }
+
+    // 成功を返す
+    return EXIT_SUCCESS;
+}
+
+// lsコマンドとして，カレントディレクトリにあるファイル・ディレクトリの名前を1行ずつ出力する
+// 戻り値: EXIT_SUCCESS(成功) / EXIT_FAILURE(エラー)
+static int handle_ls(int pos) {
+    char name[ENTRY_NAME_SIZE];  // 読んだファイル・ディレクトリの名前
+    int type;                    // 読んだものの種類かエラー
+    int index = 0;               // 次に読むものが何番目か
+
+    // 引数が指定されていれば，失敗を返す
+    if (!expect_no_args(pos)) {
+        return EXIT_FAILURE;
+    }
+
+    // ディレクトリの終わりに達するかエラーになるまで，1件ずつ読んで出力する
+    while ((type = readdir(index, name, ENTRY_NAME_SIZE)) > 0) {
+        // 名前を出力する
+        print(name);
+
+        // ディレクトリであれば，ファイルと見分けられるよう末尾に'/'を付ける
+        if (type == ENTRY_DIRECTORY) {
+            print("/");
+        }
+
+        // 1件を1行とする
+        print("\n");
+
+        // 次の1件へ進む
+        index++;
+    }
+
+    // ディレクトリの終わりまで読めたかに応じた終了状態を返す
+    return report_syscall_result(type);
+}
+
+// catコマンドとして，引数の名前のファイルの内容を出力する
+// 戻り値: EXIT_SUCCESS(成功) / EXIT_FAILURE(エラー)
+static int handle_cat(int pos) {
+    char name[LINE_SIZE];  // 出力するファイルの名前
+    int length;            // 読み込んだバイト数かエラー
+    int position = 0;      // 次に読み始める位置
+    char last = '\n';      // 最後に出力した文字(空のファイルでは改行を補わないよう，改行から始める)
+
+    // 引数を1つだけ取り出せなければ，失敗を返す
+    if (!extract_only_arg(pos, name)) {
+        return EXIT_FAILURE;
+    }
+
+    // ファイルの末尾に達するかエラーになるまで，内容を先頭から順に読み込んで出力する
+    while ((length = fread(name, cat_buffer, CAT_BUFFER_SIZE, position)) > 0) {
+        // 読み込んだ内容を出力する
+        write(cat_buffer, length);
+
+        // 末尾に改行を補うかを判断できるよう，最後の文字を控える
+        last = cat_buffer[length - 1];
+
+        // 読み込んだ内容の続きへ進む
+        position += length;
+
+        // 続きの位置がintの正の値で表せなければ，桁あふれで負になり読み込めないため，読むのを終える
+        if (position < 0) {
+            break;
+        }
+    }
+
+    // 内容が改行で終わっていなければ，続く出力が同じ行に並ばないよう改行を補う
+    if (last != '\n') {
+        print("\n");
+    }
+
+    // 続きの位置を表せずに読むのを終えていれば，ファイルが大きすぎるエラーを出力し，失敗を返す
+    if (position < 0) {
+        print_error(cmd, "file too large");
+        return EXIT_FAILURE;
+    }
+
+    // ファイルの末尾まで読めたかに応じた終了状態を返す
+    return report_syscall_result(length);
+}
+
+// touchコマンドとして，引数の名前で空のファイルを作成する
+// 戻り値: EXIT_SUCCESS(成功) / EXIT_FAILURE(エラー)
+static int handle_touch(int pos) {
+    char name[LINE_SIZE];  // 作成するファイルの名前
+
+    // 引数を1つだけ取り出せなければ，失敗を返す
+    if (!extract_only_arg(pos, name)) {
+        return EXIT_FAILURE;
+    }
+
+    // ファイルを作成し，その結果に応じた終了状態を返す
+    return report_syscall_result(create(name));
+}
+
+// writeコマンドとして，先頭の引数の名前のファイルの内容を，その後ろの引数部分で丸ごと置き換える
+// ファイルが無ければ作成する
+// 戻り値: EXIT_SUCCESS(成功) / EXIT_FAILURE(エラー)
+static int handle_write(int pos) {
+    char name[LINE_SIZE];     // 書き込むファイルの名前
+    char content[LINE_SIZE];  // 書き込む内容
+    int length = 0;           // 書き込む内容のバイト数
+
+    // 先頭の引数を，ファイルの名前として取り出す
+    pos = extract_arg(input, pos, name, LINE_SIZE);
+
+    // 名前が無ければ，エラーを出力して失敗を返す
+    if (name[0] == '\0') {
+        print_error(cmd, "missing argument");
+        return EXIT_FAILURE;
+    }
+
+    // 名前より後ろを丸ごと，書き込む内容として取り出す
+    extract_text_arg(input, pos, content, LINE_SIZE);
+
+    // 書き込む内容のバイト数を数える
+    while (content[length] != '\0') {
+        length++;
+    }
+
+    // ファイルの内容を置き換え，その結果に応じた終了状態を返す
+    return report_syscall_result(fwrite(name, content, length));
+}
+
+// rmコマンドとして，引数の名前のファイルを削除する
+// 戻り値: EXIT_SUCCESS(成功) / EXIT_FAILURE(エラー)
+static int handle_rm(int pos) {
+    char name[LINE_SIZE];  // 削除するファイルの名前
+
+    // 引数を1つだけ取り出せなければ，失敗を返す
+    if (!extract_only_arg(pos, name)) {
+        return EXIT_FAILURE;
+    }
+
+    // ファイルを削除し，その結果に応じた終了状態を返す
+    return report_syscall_result(unlink(name));
+}
+
+// mvコマンドとして，1つ目の引数の名前のファイル・ディレクトリの名前を，2つ目の引数の名前に変更する
+// 戻り値: EXIT_SUCCESS(成功) / EXIT_FAILURE(エラー)
+static int handle_mv(int pos) {
+    char old_name[LINE_SIZE];  // 変更するファイル・ディレクトリの名前
+    char new_name[LINE_SIZE];  // 新しい名前
+
+    // 1つ目の引数を，変更するファイル・ディレクトリの名前として取り出す
+    pos = extract_arg(input, pos, old_name, LINE_SIZE);
+
+    // 2つ目の引数だけが残っていなければ，失敗を返す(引数が1つも無い場合も，2つ目の引数が無いエラーになる)
+    if (!extract_only_arg(pos, new_name)) {
+        return EXIT_FAILURE;
+    }
+
+    // 名前を変更し，その結果に応じた終了状態を返す
+    return report_syscall_result(rename(old_name, new_name));
 }
 
 // exitコマンドとして，/bin/shを終えさせる
-static void handle_exit(int pos) {
-    // 引数が指定されていれば，失敗として記録し，/bin/shを続ける
+// 戻り値: EXIT_SUCCESS(成功) / EXIT_FAILURE(エラー)
+static int handle_exit(int pos) {
+    // 引数が指定されていれば，/bin/shを続け，失敗を返す
     if (!expect_no_args(pos)) {
-        set_exit_status(EXIT_FAILURE);
-        return;
+        return EXIT_FAILURE;
     }
 
     // このコマンドの処理を終えた後に，/bin/shを終えさせる
     exiting = 1;
-}
 
-// 実行ファイルを起動できなかった理由を説明するメッセージを返す
-// error: 実行ファイルを起動する関数が返したエラー
-// 戻り値: ヌル終端の文字列(改行は付かない)
-static char *spawn_error_message(int error) {
-    // エラーに対応するメッセージを選ぶ
-    switch (error) {
-    // 名前が'.'を含むか，/binか実行ファイルが無い場合と，名前がファイル名の規則に合わない場合は，組み込みコマンドとも一致しない未対応のコマンドとして扱う
-    case SYSCALL_ERR_NOT_FOUND:
-    case SYSCALL_ERR_BAD_NAME:
-        return "unknown command";
-    // 名前がディレクトリを指す
-    case SYSCALL_ERR_IS_DIR:
-        return "is a directory";
-    // カードから読み出せない
-    case SYSCALL_ERR_CARD_READ:
-        return "cannot read card";
-    // ファイルシステムの記録が壊れている
-    case SYSCALL_ERR_BROKEN:
-        return "broken file system";
-    // 大きさかヘッダが，実行ファイルの形式の条件に合わない
-    case SYSCALL_ERR_NOT_EXECUTABLE:
-        return "invalid executable";
-    // 必要な大きさの領域が空きに収まらない
-    case SYSCALL_ERR_NO_MEMORY:
-        return "not enough memory";
-    // 同時に存在できるプロセスの数が上限に達している
-    case SYSCALL_ERR_TOO_MANY_PROCESSES:
-        return "too many processes";
-    }
-
-    // そのほかのエラー．入力行はカーネルが受け取れる長さで，コマンド名を含むため，どれも起きない
-    return "unexpected error";
+    // 成功を返す
+    return EXIT_SUCCESS;
 }
 
 // 入力行のコマンド名と同じ名前の/binの実行ファイルを起動する
@@ -157,10 +372,16 @@ static char *spawn_error_message(int error) {
 static void run_executable(int background) {
     int pid = spawn(input);  // 起動した子のPIDか，起動できなかった理由のエラー
 
-    // 起動できなければ，その理由を出力し，失敗として記録する
-    if (pid < 0) {
-        print_error(cmd, spawn_error_message(pid));
+    // 名前が'.'を含むか，/binか実行ファイルが無いか，名前がファイル名の規則に合わなければ，未対応のコマンドとしてエラーを出力し，失敗として記録する
+    if (pid == SYSCALL_ERR_NOT_FOUND || pid == SYSCALL_ERR_BAD_NAME) {
+        print_error(cmd, "unknown command");
         set_exit_status(EXIT_FAILURE);
+        return;
+    }
+
+    // そのほかの理由で起動できなければ，その理由を出力し，失敗として記録する
+    if (pid < 0) {
+        set_exit_status(report_syscall_result(pid));
         return;
     }
 
@@ -218,7 +439,8 @@ static void reap_children(void) {
 // 入力行のコマンドを実行する
 // background: 1なら，バックグラウンドでの実行を求められた
 static void dispatch(int pos, int background) {
-    void (*handler)(int) = nullptr;  // コマンド名と一致した組み込みコマンドの処理(一致しなければnullptr)
+    int (*handler)(int) = nullptr;  // コマンド名と一致した組み込みコマンドの処理(一致しなければnullptr)
+    int status;                     // 組み込みコマンドの終了状態
 
     // コマンド名と一致する組み込みコマンドの処理を選ぶ
     if (streq(cmd, "echo")) {
@@ -227,6 +449,18 @@ static void dispatch(int pos, int background) {
         handler = handle_help;
     } else if (streq(cmd, "status")) {
         handler = handle_status;
+    } else if (streq(cmd, "ls")) {
+        handler = handle_ls;
+    } else if (streq(cmd, "cat")) {
+        handler = handle_cat;
+    } else if (streq(cmd, "touch")) {
+        handler = handle_touch;
+    } else if (streq(cmd, "write")) {
+        handler = handle_write;
+    } else if (streq(cmd, "rm")) {
+        handler = handle_rm;
+    } else if (streq(cmd, "mv")) {
+        handler = handle_mv;
     } else if (streq(cmd, "exit")) {
         handler = handle_exit;
     }
@@ -237,20 +471,21 @@ static void dispatch(int pos, int background) {
         return;
     }
 
-    // 組み込みコマンドは/bin/shの中で動くため，バックグラウンドでの実行を求められれば，エラーを出力して実行しない
+    // 組み込みコマンドを実行する
     if (background) {
+        // 組み込みコマンドは/bin/shの中で動くため，バックグラウンドでの実行を求められれば，エラーを出力して実行しない
         print_error(cmd, "cannot run in background");
-
-        // 直前のコマンドの終わり方を変えないstatusコマンドを除き，失敗として記録する
-        if (handler != handle_status) {
-            set_exit_status(EXIT_FAILURE);
-        }
-
-        return;
+        status = EXIT_FAILURE;
+    } else {
+        // 一致した処理を呼び出す
+        status = handler(pos);
     }
 
-    // 組み込みコマンドを実行する
-    handler(pos);
+    // 終了状態を，直前のコマンドの終わり方として記録する
+    // statusコマンドは，何度実行しても同じ結果を確かめられるよう，エラーの場合も含めて記録を変えない
+    if (handler != handle_status) {
+        set_exit_status(status);
+    }
 }
 
 int main(void) {
