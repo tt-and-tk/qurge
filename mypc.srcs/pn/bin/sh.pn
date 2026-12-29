@@ -117,7 +117,7 @@ static int extract_only_arg(int pos, char *arg) {
     // 残っている最初の引数を取り出す
     pos = extract_arg(input, pos, arg, LINE_SIZE);
 
-    // 引数が無ければ，エラーを出力する
+    // 引数が残っていなければ，エラーを出力する
     if (arg[0] == '\0') {
         print_error(cmd, "missing argument");
         return 0;
