@@ -8,9 +8,8 @@
 static const int EXIT_SUCCESS = 0;  // 成功の終了状態
 static const int EXIT_FAILURE = 1;  // 失敗の終了状態
 
-// catコマンドが一度に読み込むバイト数
 // 小さいほど，カードのディレクトリとFATを読み直す回数が増えて遅くなり，大きいほど，/bin/shの占めるメモリが増える
-static const int CAT_BUFFER_SIZE = 4096;
+static const int CAT_BUFFER_SIZE = 4096;  // catコマンドが一度に読み込むバイト数
 
 static char input[LINE_SIZE];             // 1行分の入力バッファ
 static char cmd[LINE_SIZE];               // 入力の先頭トークン(コマンド名)
@@ -295,7 +294,7 @@ static int handle_touch(int pos) {
     return report_syscall_result(create(name));
 }
 
-// writeコマンドとして，先頭の引数の名前のファイルの内容を，その後ろの引数部分で丸ごと置き換える
+// writeコマンドとして，1つ目の引数の名前のファイルの内容を，その後ろの引数部分で丸ごと置き換える
 // ファイルが無ければ作成する
 // 戻り値: EXIT_SUCCESS(成功) / EXIT_FAILURE(エラー)
 static int handle_write(int pos) {
@@ -303,7 +302,7 @@ static int handle_write(int pos) {
     char content[LINE_SIZE];  // 書き込む内容
     int length = 0;           // 書き込む内容のバイト数
 
-    // 先頭の引数を，ファイルの名前として取り出す
+    // 1つ目の引数を，ファイルの名前として取り出す
     pos = extract_arg(input, pos, name, LINE_SIZE);
 
     // 名前が無ければ，エラーを出力して失敗を返す
@@ -477,7 +476,8 @@ static void dispatch(int pos, int background) {
 
     // 組み込みコマンドを実行し，その終了状態を求める．バックグラウンドでの実行を求められれば，実行せずに失敗とする
     if (background) {
-        // 組み込みコマンドは/bin/shの中で動くため，バックグラウンドでの実行を求められれば，エラーを出力して実行しない
+        // エラーを出力する
+        // 実行しないのは，組み込みコマンドが/bin/shの中で動き，プロセスとして起動できないためである
         print_error(cmd, "cannot run in background");
         status = EXIT_FAILURE;
     } else {
