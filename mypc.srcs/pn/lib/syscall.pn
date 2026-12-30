@@ -165,6 +165,14 @@ int rmdir(char *name) {
     return syscall(SYS_RMDIR, (int)name, 0, 0, 0);
 }
 
+// 呼んだプロセスのカレントディレクトリの直下に，空のファイルを作成する
+// name: 作成するファイルの名前
+// 戻り値: 0(作成した) / エラー(何も作らない．同じ名前のファイル・ディレクトリが既にあればSYSCALL_ERR_EXISTS．ただし，SYSCALL_ERR_CARD_READ・SYSCALL_ERR_CARD_WRITE・SYSCALL_ERR_BROKENのときは，SDカードへの書き込みに失敗しても書けている場合があるため，作成されていることがある)
+int create(char *name) {
+    // 番号SYS_CREATEのシステムコールを呼び出す
+    return syscall(SYS_CREATE, (int)name, 0, 0, 0);
+}
+
 // 呼んだプロセスのカレントディレクトリの直下から，ファイルを削除する
 // ディレクトリは関数rmdirで削除する
 // name: 削除するファイルの名前

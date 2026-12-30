@@ -608,6 +608,31 @@ static int syscall_rmdir(int a) {
     return 0;
 }
 
+// 実行中のプロセスのカレントディレクトリの直下に，空のファイルを作成する
+// a: 作成するファイルの名前の，領域の中の番地
+// 戻り値: 0(作成した) / 作成できなかった理由のエラー
+static int syscall_create(int a) {
+    char *name = process_string(a);  // ファイル名
+    struct FatEntry entry;           // 作成したファイルのエントリ
+    enum FatResult status;           // 作成の結果
+
+    // 名前のポインタが無効であれば作成できない
+    if (name == nullptr) {
+        return SYSCALL_ERR_INVALID;
+    }
+
+    // 空のファイルを作成する(同じ名前のファイル・ディレクトリが既にあれば，何も作らずに失敗する)
+    status = fat_create(process_table[process_current].cwd_cluster, name, &entry);
+
+    // 作成できなければ，失敗を返す
+    if (status != FAT_OK) {
+        return syscall_fat_error(status);
+    }
+
+    // 作成したことを返す
+    return 0;
+}
+
 // 実行中のプロセスのカレントディレクトリの直下から，ファイルを削除する
 // a: 削除するファイルの名前の，領域の中の番地
 // 戻り値: 0(削除した) / 削除できなかった理由のエラー
@@ -793,6 +818,11 @@ enum ExecReason syscall_handle(unsigned int user_sp, int *exit_status) {
         // 実行中のプロセスのカレントディレクトリの直下から空のディレクトリを削除する
         case SYS_RMDIR:
             result = syscall_rmdir(a);
+            break;
+
+        // 実行中のプロセスのカレントディレクトリの直下に空のファイルを作成する
+        case SYS_CREATE:
+            result = syscall_create(a);
             break;
 
         // 実行中のプロセスのカレントディレクトリの直下からファイルを削除する
